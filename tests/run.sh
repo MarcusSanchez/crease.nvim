@@ -18,20 +18,36 @@ trap 'rm -rf "$work"' EXIT
 export XDG_STATE_HOME="$work/state" XDG_DATA_HOME="$work/data" XDG_CACHE_HOME="$work/cache"
 status=0
 
+# The plugin joins the runtimepath and the suite is loaded from Lua, with the
+# paths passed in the environment: they may hold spaces, or commas (escaped
+# for 'runtimepath', which is a comma-separated list). A suite that fails
+# to load (a syntax error) is logged and ends the run at once.
+prepend='lua vim.opt.runtimepath:prepend((vim.env.CREASE_ROOT:gsub(",", "\\,")))'
+load='lua local ok, err = pcall(dofile, vim.env.CREASE_SUITE)
+  if not ok then
+    local f = assert(io.open(vim.env.CREASE_LOG, "a"))
+    f:write("ERROR: ", tostring(err), "\n")
+    f:close()
+    vim.cmd("qall!")
+  end'
+
 run() { # suite name: a headless nvim, killed after 60s (macOS ships no `timeout`)
   local name=$1 log="$work/$1.log"
-  (cd "$work" && CREASE_LOG="$log" exec nvim --clean --headless \
-    --cmd "set rtp^=$root" -c "luafile $here/$name.lua" >/dev/null 2>&1) &
+  (cd "$work" && CREASE_ROOT="$root" CREASE_SUITE="$here/$name.lua" CREASE_LOG="$log" \
+    exec nvim --clean --headless --cmd "$prepend" -c "$load" >/dev/null 2>&1) &
   local pid=$!
   for _ in $(seq 1 600); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
   kill -9 "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
   echo "== $name"
-  if [[ -f $log ]]; then
-    cat "$log"
-    grep -qE '^(FAIL|ERROR)' "$log" && status=1
-    grep -qx 'DONE' "$log" || { echo "did not finish"; status=1; }
-  else
+  if [[ ! -f $log ]]; then
     echo "no result written"; status=1
+    return
+  fi
+  cat "$log"
+  if grep -qE '^(FAIL|ERROR)' "$log"; then
+    status=1
+  elif ! grep -qx 'DONE' "$log"; then
+    echo "did not finish"; status=1
   fi
 }
 
