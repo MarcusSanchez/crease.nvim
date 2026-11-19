@@ -62,6 +62,20 @@ lib.run(function(t)
     shapes({ { 1, 2 } }, { "<div>", "  a={1}", "  b={2}", "/>" }),
     "2..3"
   )
+  for _, tag in ipairs({ "Foo.Bar", "my-element", "a_b" }) do
+    local lines = { "<" .. tag .. ">", "  a", "</" .. tag .. ">" }
+    check("a tag named " .. tag .. " closes like any other", shapes({ { 0, 1 } }, lines), "1..3")
+  end
+  check(
+    "a range that starts on a tag isn't moved up to the tag above",
+    shapes({ { 1, 2 } }, { "<a", "<b", "  x", "/>" }),
+    "2..4"
+  )
+  check(
+    "a line starting with `>` under plain code ends no tag",
+    shapes({ { 1, 2 } }, { "foo(", "  a,", "  b", "> c" }),
+    "2..3"
+  )
   -- block comments: only a comment range that starts on the `/*` grows
   local comment = { "/*", " * one", " * two", " */" }
   check("a comment range inside a block comment is left alone", shapes({ { 1, 2, kind = "comment" } }, comment), "2..3")
@@ -125,17 +139,23 @@ lib.run(function(t)
       { "local f = function()", "lua" },
       { "for f in *; do", "sh" },
       { "while read l; do", "zsh" },
+      { "local t = {", "lua" }, -- an open bracket counts too
       { "if x then return end", "lua" }, -- closed on the line
       { "x = 1", "lua" },
       { "done", "bash" },
       { "if x then", "go" },
     }),
-    "true true true true true false false false false"
+    "true true true true true true false false false false"
   )
   -- resolve
   local function resolved(list, owners)
     return span(ranges.resolve(list, owners))
   end
+  check(
+    "an owner named for a row where no range starts changes nothing",
+    resolved({ { s = 0, e = 3 } }, { [3] = "start" }),
+    "1..4"
+  )
   check(
     "a range left with one row is no fold",
     resolved({ { s = 0, e = 1 }, { s = 1, e = 3 } }, { [1] = "start" }),
