@@ -7,7 +7,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
-suites="setup ranges rules"
+suites="setup languages ranges rules"
 want=${1:-all}
 if [[ $want != all ]] && ! grep -qw -- "$want" <<< "$suites"; then
   echo "usage: tests/run.sh [all | $(echo $suites | tr ' ' '|')]" >&2; exit 2

@@ -16,6 +16,8 @@
 -- a line to one fold. M.resolve hands each shared line to one of the two,
 -- as an owners table says, and M.levels turns what is left into the levels
 -- a fold expression returns.
+local languages = require("crease.languages")
+
 local M = {}
 
 ---@class crease.Range 0-based rows, closer included
@@ -31,31 +33,6 @@ local function code(text)
   text = text:gsub('"[^"]*"', '""'):gsub("`[^`]*`", "``"):gsub("'.'", "''")
   return (text:gsub("//.*$", ""))
 end
-
---- Blocks delimited by keywords, per filetype: `open` and `close` count
---- toward a range's balance the way brackets do, and a line starting
---- with one of `lead` closes the region above it the way a `}` line does
---- (`end`, `fi`; `else` and `elseif` close a branch and open the next).
-local function set(words)
-  local out = {}
-  for _, w in ipairs(words) do
-    out[w] = true
-  end
-  return out
-end
-local keywords = {
-  lua = {
-    open = set({ "function", "then", "do", "repeat", "else" }),
-    close = set({ "end", "until" }),
-    lead = set({ "end", "until", "else", "elseif" }),
-  },
-  sh = {
-    open = set({ "then", "do", "case", "else", "elif" }),
-    close = set({ "fi", "done", "esac" }),
-    lead = set({ "fi", "done", "esac", "else", "elif" }),
-  },
-}
-keywords.bash, keywords.zsh = keywords.sh, keywords.sh
 
 --- The word a line starts with, when it is one.
 local function leading_word(text)
@@ -76,7 +53,7 @@ end
 --- The closing keyword the line starts with in the filetype's blocks
 --- (`end`, `fi`, an `elseif`), for the fold line's closer.
 function M.closing_keyword(text, filetype)
-  local kw = keywords[filetype]
+  local kw = languages.keywords(filetype)
   if not kw then
     return nil
   end
@@ -138,7 +115,7 @@ end
 --- Whether the line opens a keyword block it doesn't close (`if x then`,
 --- `function f()`, `else`), in the filetype's blocks.
 function M.opens_block(text, filetype)
-  local kw = keywords[filetype]
+  local kw = languages.keywords(filetype)
   return kw ~= nil and balance({ text }, 0, 0, kw) > 0
 end
 
@@ -249,7 +226,7 @@ end
 ---@param filetype? string for the keyword-delimited languages
 ---@return crease.Range[]
 function M.normalize(ranges, lines, filetype)
-  local kw = filetype and keywords[filetype] or nil
+  local kw = languages.keywords(filetype)
   local list = {}
   for _, r in ipairs(ranges) do
     if r.endLine > r.startLine then
