@@ -1,5 +1,5 @@
--- What the plugin knows about each language, by filetype. The one place
--- to add a language or change what it is told about one.
+-- What the plugin knows about each language, by filetype: so far, the
+-- keywords that delimit its blocks.
 local M = {}
 
 --- Blocks delimited by keywords, as sets of words: `open` and `close` count
