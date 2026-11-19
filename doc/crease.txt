@@ -1,0 +1,46 @@
+*crease.txt*	Folds that read like the code they hide
+
+==============================================================================
+CONTENTS                                                              *crease*
+
+    Requirements ........................ |crease-requirements|
+    Setup ............................... |crease-setup|
+    Options ............................. |crease-options|
+
+==============================================================================
+REQUIREMENTS                                             *crease-requirements*
+
+Neovim 0.11 or newer.
+
+==============================================================================
+SETUP                                                           *crease-setup*
+
+Nothing happens until `setup()` is called: >lua
+
+    require("crease").setup()
+<
+Run |:checkhealth| `crease` to check the installation.
+
+==============================================================================
+OPTIONS                                                       *crease-options*
+
+Every option is optional. The defaults: >lua
+
+    require("crease").setup({
+      -- where folds come from, in order of preference
+      sources = { lsp = true, treesitter = true, indent = true },
+      -- close import runs when a file opens
+      close_imports = true,
+      -- closed folds survive closing the file
+      persist = { enabled = true, dir = vim.fn.stdpath("state") .. "/crease" },
+      -- draw the fold line
+      line = { enabled = true },
+      -- a caret that walks the fold line
+      caret = { enabled = true, hide_cursor = true },
+      -- a search opens a fold only while the cursor is in it
+      search = { visit = true },
+      -- "auto" | true | false
+      integrations = { flash = "auto" },
+    })
+<
+ vim:tw=78:ts=8:noet:ft=help:norl:
