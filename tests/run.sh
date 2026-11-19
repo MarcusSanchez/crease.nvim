@@ -9,7 +9,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
 suites="setup languages ranges rules"
 want=${1:-all}
-if [[ $want != all ]] && ! grep -qw -- "$want" <<< "$suites"; then
+known=no
+for suite in $suites; do [[ $suite == "$want" ]] && known=yes; done
+if [[ $want != all && $known == no ]]; then
   echo "usage: tests/run.sh [all | $(echo $suites | tr ' ' '|')]" >&2; exit 2
 fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/crease-tests.XXXXXX")
