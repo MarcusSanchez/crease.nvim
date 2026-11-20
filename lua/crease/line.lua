@@ -462,8 +462,12 @@ local function trailing_openers(line)
 end
 
 --- The line holding the opener that the bracket at (lnum, col) closes,
---- via the treesitter node ending at that bracket.
-local function opening_line(buf, lnum, col)
+--- via the treesitter node ending at that bracket; and whether that line
+--- is the rest of the statement that line `from` begins (a condition's
+--- brace, the last call of a chain) and not a statement of its own inside
+--- it: nothing between the two in the tree begins a line.
+---@return integer? opener, boolean? rest
+local function opening_line(buf, lnum, col, from)
   local node = node_at(buf, lnum, col)
   if not node then
     return
@@ -478,7 +482,20 @@ local function opening_line(buf, lnum, col)
   if not node then
     return
   end
-  return node:start() + 1
+  local rest, above = true, node:parent()
+  while above do
+    local row, column = above:start()
+    if row + 1 <= from then
+      break
+    end
+    local text = vim.api.nvim_buf_get_lines(buf, row, row + 1, false)[1] or ""
+    if column == #text:match("^%s*") then
+      rest = false -- (a statement that begins a line of its own: a clause's last, an if's only one)
+      break
+    end
+    above = above:parent()
+  end
+  return node:start() + 1, rest
 end
 
 --- For a line that starts an opening tag whose attributes wrap (`<a`
@@ -658,6 +675,16 @@ local function keyword_closing_line(f, l, text)
   end
 end
 
+--- Whether a line begins by closing or opening something: a bracket, a
+--- tag's end, a closing keyword. A fold line goes on with such a line
+--- (`) -> R {`, `} else {`, `{`, `elseif x then`), not with one that
+--- begins a statement of its own.
+local function continues(line, filetype)
+  return line:match("^%s*[%)%]}%({%[]") ~= nil
+    or line:match("^%s*/?>") ~= nil
+    or ranges.closing_keyword(line, filetype) ~= nil
+end
+
 --- Walk the fold: the first line, then each line whose opener closes
 --- *before* the fold's last line (a wrapped parameter list, a call
 --- spanning lines, an if branch up to its `elseif`) followed by ` ... `
@@ -670,7 +697,18 @@ local function walk(f)
   local lnum, line = f.first, f.head
   vim.list_extend(f.chunks, (highlighted(f.buf, lnum, line, (trailing_openers(line)))))
   for _ = 1, 6 do
-    if not select(2, trailing_openers(line)) then
+    local hides = select(2, trailing_openers(line)) ~= nil
+    local goes_on, dim
+    -- The folds inside the fold say where this stretch of it ends: the
+    -- parameters on the line the body starts on, a branch on the line
+    -- the next begins. They are there whenever a server folds the
+    -- buffer, parser or no parser. (Only a line that begins by closing
+    -- or opening something is one to go on with: a fold may end where a
+    -- statement inside it begins, and that is no part of this line.)
+    local inside = ranges.inside(f.buf, lnum, f.last)
+    if inside and continues(f.line(inside), f.filetype) then
+      goes_on, dim = inside, hidden_brackets(f.line(inside), hides)
+    elseif not hides then
       -- an opening tag whose attributes wrap: elide them up to its `>`, so
       -- `<a`, `>`, `</a>` reads `<a ... > ... </a>`
       local tag_end = tag_end_line(f.buf, lnum, line)
@@ -682,20 +720,19 @@ local function walk(f)
       -- a keyword block closed before the fold's end: the fold line goes
       -- on with the line that closes it, so a Lua if reads
       -- `if x then ... elseif y then ... else ... end`
-      local closes = keyword_closing_line(f, lnum, line)
-      if not closes then
-        break
-      end
-      continue_with(f, closes, {})
-      lnum, line = closes, f.line(closes)
+      goes_on, dim = keyword_closing_line(f, lnum, line), {}
     else
-      local closes = closing_line(f.buf, lnum, #line:gsub("%s+$", ""))
-      if not closes or closes >= f.last or closes <= lnum then
-        break
+      -- no fold says: the syntax tree, for where the bracket closes
+      local closes_on = closing_line(f.buf, lnum, #line:gsub("%s+$", ""))
+      if closes_on and closes_on < f.last and closes_on > lnum then
+        goes_on, dim = closes_on, hidden_brackets(f.line(closes_on), true)
       end
-      continue_with(f, closes, hidden_brackets(f.line(closes), true))
-      lnum, line = closes, f.line(closes)
     end
+    if not goes_on then
+      break
+    end
+    continue_with(f, goes_on, dim)
+    lnum, line = goes_on, f.line(goes_on)
   end
   return lnum, line
 end
@@ -737,18 +774,42 @@ local function tail(f, lnum, line)
   end
   local chunks = f.chunks
 
-  -- a head that does not open what the last line closes (a condition
-  -- wrapped over lines before its `{`) is followed by the line that does,
-  -- so `if self`, `{`, `}` reads `if self ... { ... }`. The head may have
-  -- a bracket of its own still open: `if (a &&`, `b)`, `{`, `}`.
+  -- The last line may close something this line did not open, opened on
+  -- a line in between (the syntax tree says which, or the folds do: the
+  -- smallest fold that ends there).
+  --  - A condition wrapped over lines before its `{`, a brace on a line
+  --    of its own, the last call of a chain: that line is the rest of the
+  --    statement this line begins, and the fold line goes on with it.
+  --    `if self`, `{`, `}` reads `if self ... { ... }`.
+  --  - This line leaves a bracket of its own open (`use(`, `if (a &&`):
+  --    what the last line closes is inside it, and the fold line goes on
+  --    with the line that opens it. `use( ... () => { ... }, [])`.
+  --  - Else it is a statement inside a fold that nothing closes (a case
+  --    clause that ends in an if): the bracket is that statement's, and
+  --    the fold reads `case x: ...`, as its neighbours do.
   local open = unmatched_openers(line)
   local innermost = open[#open] and line:sub(open[#open], open[#open])
   local ccol = f.foot:find("[%)%]}]")
   if closers and ccol and innermost ~= pairs_of[f.foot:sub(ccol, ccol)] then
-    local opener = opening_line(f.buf, f.last, ccol)
+    local opener, is_rest = opening_line(f.buf, f.last, ccol, lnum)
+    if not opener then
+      opener = select(2, ranges.inside(f.buf, lnum, f.last))
+      -- (no tree to ask: a line that begins with a word begins a statement
+      -- of its own, unless this line ends in what carries a statement on)
+      is_rest = opener ~= nil
+        and (
+          not f.line(opener):match("^%s*[%w_]")
+          or line:match("[&|,+%-*/=.\\]%s*$") ~= nil
+          or line:match("=>%s*$") ~= nil
+        )
+    end
     if opener and opener > lnum and opener < f.last then
-      continue_with(f, opener, hidden_brackets(f.line(opener), false))
-      lnum, line = opener, f.line(opener)
+      if innermost or is_rest then
+        continue_with(f, opener, hidden_brackets(f.line(opener), false))
+        lnum, line = opener, f.line(opener)
+      else
+        closers, rest = nil, nil
+      end
     end
   end
 

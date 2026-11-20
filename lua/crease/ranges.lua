@@ -450,6 +450,33 @@ function M.has(buf)
   return st ~= nil and st.levels ~= nil
 end
 
+--- What the buffer's folds say about the lines `lnum..last` of a fold: a
+--- fold inside another tells where a stretch of it ends, which is what its
+--- fold line needs to know and would else ask a syntax tree. A function's
+--- parameters end on the line its body starts on; an if's first branch
+--- ends on the line the next one begins.
+---@param buf integer
+---@param lnum integer a line of the fold, 1-based: its first, or one its fold line has gone on with
+---@param last integer the fold's last line
+---@return integer? goes_on the last line of the smallest fold that starts on `lnum` and ends before `last`
+---@return integer? opens the first line of the smallest fold that ends on `last` and starts after `lnum`
+function M.inside(buf, lnum, last)
+  local st = state_of(buf)
+  if not (st and st.levels) then
+    return
+  end
+  local goes_on, opens
+  for _, r in ipairs(st.ranges) do
+    if r.s == lnum - 1 and r.e < last - 1 and (not goes_on or r.e + 1 < goes_on) then
+      goes_on = r.e + 1
+    end
+    if r.e == last - 1 and r.s > lnum - 1 and (not opens or r.s + 1 > opens) then
+      opens = r.s + 1
+    end
+  end
+  return goes_on, opens
+end
+
 -- keeping the levels current ------------------------------------------------------
 
 --- Re-evaluate the folds in every window showing the buffer. Only what was

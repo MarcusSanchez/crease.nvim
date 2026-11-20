@@ -282,8 +282,52 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   s.shape("the function, from a line that is in nothing smaller", 30, "5..31", "func f(n int) int { ... }")
   done(buf, "more.go")
 
+  -- a clause is closed by nothing: where its last statement is a block,
+  -- that block's brace is not the clause's
+  buf = file("clause.go", {
+    "package main", --                   1
+    "", --                               2
+    "func f(n int, err error) {", --     3
+    "\tswitch n {", --                   4
+    "\tcase 1:", --                      5
+    "\t\tg()", --                        6
+    "\t\tif err != nil {", --            7
+    "\t\t\tg()", --                      8
+    "\t\t}", --                          9
+    "\tcase 2:", --                     10
+    "\t\tif err != nil {", --           11
+    "\t\t\tg()", --                     12
+    "\t\t}", --                         13
+    "\tdefault:", --                    14
+    "\t\tg()", --                       15
+    "\t}", --                           16
+    "}", --                             17
+  })
+  s.shape("a clause that is one block reads as its neighbours do", 10, "10..13", "    case 2: ...")
+  s.shape("the block in it, from inside", 12, "11..13", "        if err != nil { ... }")
+  s.shape("a clause with nothing of the kind", 15, "14..15", "    default: ...")
+  vim.cmd("normal! zR")
+  local ranges_go = require("crease.ranges")
+  local first_line, last_line = ranges_go.fold(buf, vim.api.nvim_get_current_win(), 4, 8)
+  require("crease.folds").close_exact(first_line, last_line)
+  check(
+    "a clause with a statement and then a block, closed whole",
+    s.span(5) .. " " .. s.text(5),
+    "5..9     case 1: ..."
+  )
+  -- (the fold from the clause's first line to the line its last block
+  -- begins on is one the clause should not have)
+  s.shape(
+    "known limit: a toggle on a clause's statement before its last block folds down to that block's first line",
+    6,
+    "5..7",
+    "    case 1: ..."
+  )
+  done(buf, "clause.go")
+
   -- gopls and no parser for Go, as on a Neovim with nothing added but the
-  -- server. Where a bracket closes cannot be asked of a syntax tree there
+  -- server: where a bracket closes cannot be asked of a syntax tree, and
+  -- the folds inside the fold say it
   vim.treesitter.language.register("crease_test_none", "go")
   buf = file("bare.go", { "package main", "", "func h(", "\ta int,", "\tb int,", ") int {", "\treturn a + b", "}" })
   check("without a parser: treesitter colours nothing, gopls folds", {
@@ -295,11 +339,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   vim.cmd("normal! zR")
   s.fold(7)
   s.fold(3)
-  check(
-    "known limit, without a parser: the whole function loses the line its parameters close on",
-    s.span(3) .. " " .. s.text(3),
-    "3..8 func h( ... }"
-  )
+  check("without a parser: the whole function", s.span(3) .. " " .. s.text(3), "3..8 func h( ... ) int { ... }")
   vim.treesitter.language.register("go", "go")
   done(buf, "bare.go")
 

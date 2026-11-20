@@ -645,6 +645,176 @@ lib.run(function(t)
     #line.cells(line.build(buf, 1, 3)),
   }, { "/* ... */", 9 })
 
+  -- what a fold line goes on with: by the folds inside the fold ---------------------------------
+
+  -- A function's parameters end on the line its body starts on; an if's
+  -- first branch on the line the next begins. The folds a server gives
+  -- say so, parser or no parser. (A file with no parser here.)
+  --- The file's lines, folded as a server would answer: pairs of 0-based rows.
+  local function served(lines, rows)
+    local b = file("txt", lines)
+    local folder = standin.new()
+    folder.ranges = standin.ranges(rows)
+    folder.attach(b)
+    vim.wait(2000, function()
+      return require("crease.ranges").has(b)
+    end, 5)
+    local known = {}
+    for _, r in ipairs(require("crease.ranges").ranges(b)) do
+      known[#known + 1] = r[1] .. ".." .. r[2]
+    end
+    return table.concat(known, " "),
+      function()
+        vim.lsp.get_client_by_id(folder.client_id):stop()
+        vim.wait(2000, function()
+          return vim.lsp.get_client_by_id(folder.client_id) == nil
+        end, 5)
+        t.wait(30)
+      end
+  end
+  local known, over = served({ "func h(", "  a int,", ") int {", "  return a", "}" }, { { 0, 1 }, { 2, 3 } })
+  check(
+    "no parser: a wrapped signature, by the folds the server gives",
+    { known, reads(1, 5), reads(1, 3), reads(3, 5) },
+    {
+      "1..5 1..3 3..5",
+      "func h( ... ) int { ... }",
+      "func h( ... ) int {",
+      ") int { ... }",
+    }
+  )
+  check("no parser: the line it goes on with has its closer and its bracket dim", {
+    piece(chunks(1, 5), ")"),
+    piece(chunks(1, 5), "{"),
+    piece(chunks(1, 5), " int "),
+  }, { { "CreaseEllipsis", 3, 0 }, { "CreaseEllipsis", 3, 6 }, { "CreaseText", 3, 1 } })
+  over()
+  known, over = served(
+    { "if a {", "  x", "} else if b {", "  y", "} else {", "  z", "}" },
+    { { 0, 1 }, { 2, 3 }, { 4, 5 } }
+  )
+  check("no parser: a chain of three branches, each through the next one's first line", { reads(1, 7), reads(1, 3) }, {
+    "if a { ... } else if b { ... } else { ... }",
+    "if a { ... } else if b {",
+  })
+  over()
+  known, over = served({ "if x", "  .y()", "{", "  z", "}" }, { { 0, 3 }, { 2, 3 } })
+  check("no parser: a condition wrapped before its brace", { known, reads(1, 5), reads(1, 3) }, {
+    "1..5 1..3 3..5",
+    "if x ... { ... }",
+    "if x ... {",
+  })
+  over()
+  known, over = served({ "if x", "  .y()", "{", "  z", "} else {", "  w", "}" }, { { 0, 3 }, { 2, 3 }, { 4, 5 } })
+  check(
+    "no parser: a condition wrapped before its brace, and an else after",
+    reads(1, 7),
+    "if x ... { ... } else { ... }"
+  )
+  over()
+  -- a fold that nothing closes, whose last statement is a block: the
+  -- bracket on its last line closes that statement, not the fold
+  known, over = served(
+    { "case a:", "  x()", "  if b {", "    y()", "  }", "case c:", "  z()" },
+    { { 0, 4 }, { 2, 3 }, { 5, 6 } }
+  )
+  check(
+    "no parser: a clause that ends in a block is not closed by that block's bracket",
+    { known, reads(1, 5), reads(3, 5) },
+    {
+      -- (1..3 is a fold the clause should not have: from its first line to
+      -- the line its last statement begins on. Known, and for later.)
+      "1..5 1..3 3..5 6..7",
+      "case a: ...",
+      "  if b { ... }",
+    }
+  )
+  over()
+  -- a bracket the first line leaves open, with a block inside it that
+  -- ends on the last line: the fold line goes on with that block's line
+  known, over = served({ "use(", "  () => {", "    x", "  }, [])" }, { { 0, 3 }, { 1, 2 } })
+  check("no parser: a call left open whose last argument is a block", { known, reads(1, 4) }, {
+    "1..4 2..4",
+    "use( ... () => { ... }, [])",
+  })
+  over()
+
+  known, over = served({ "use(", "  a(", "    f = () => {", "      x", "    }))" }, { { 0, 4 }, { 1, 4 }, { 2, 3 } })
+  check(
+    "no parser: of two things that end on the last line, the one its first bracket closes",
+    { known, reads(1, 5) },
+    {
+      "1..5 1..3 2..5 3..5",
+      "use( ... f = () => { ... }))",
+    }
+  )
+  over()
+  -- three brackets opened on one line, each closed on a line of its own:
+  -- the fold line goes on with each of those lines in turn, the innermost
+  -- bracket's first
+  known, over = served({ "a(b(c(", "  1", "), 2", "), 3", ")" }, { { 0, 1 }, { 0, 2 }, { 0, 3 } })
+  check("no parser: of the folds that start on a line, the one that ends soonest", { known, reads(1, 5) }, {
+    "1..5 1..4 1..3 3..5 3..4 4..5",
+    "a(b(c( ... ), 2 ... ), 3 ... )",
+  })
+  over()
+
+  -- a chain of calls that ends in a block is one statement: the line the
+  -- block opens on is the rest of it, and the fold is closed where it ends
+  known, over = served({ "x = foo", "  .bar(() => {", "    y", "  });" }, { { 0, 3 }, { 1, 2 } })
+  check("no parser: a chain of calls that ends in a block goes on with the last call", { known, reads(1, 4) }, {
+    "1..4 2..4",
+    "x = foo ... .bar(() => { ... });",
+  })
+  over()
+  -- a condition that goes on after an operator, its brace on the last line of it
+  known, over = served({ "if a &&", "  b {", "  x", "}" }, { { 0, 2 }, { 1, 2 } })
+  check("no parser: a line that ends in an operator is carried on by the next", { known, reads(1, 4) }, {
+    "1..4 2..4",
+    "if a && ... b { ... }",
+  })
+  over()
+
+  known, over = served({ "None =>", "  foo(a, {", "    x", "  })," }, { { 0, 3 }, { 1, 2 } })
+  check("no parser: a match arm whose value begins on the next line", { known, reads(1, 4) }, {
+    "1..4 2..4",
+    "None => ... foo(a, { ... }),",
+  })
+  over()
+
+  -- the same with a parser and no server: by the syntax tree
+  file("c", {
+    "switch (n) {", --        1
+    "case 1:", --             2
+    "    x();", --            3
+    "    if (b) {", --        4
+    "        y();", --        5
+    "    }", --               6
+    "default:", --            7
+    "    z();", --            8
+    "}", --                   9
+    "r = use(", --           10
+    "    f(a, {", --         11
+    "        1,", --         12
+    "    }));", --           13
+  }, true)
+  check("c: a clause that ends in a block is not closed by that block's bracket", reads(2, 6), "case 1: ...")
+  check(
+    "c: a call left open whose last argument ends on the last line goes on with it",
+    reads(10, 13),
+    "r = use( ... f(a, { ... }));"
+  )
+  file("lua", { "local x = foo", "  :bar(function()", "    return 1", "  end)", "y = 1" })
+  check(
+    "lua: a chain of calls that ends in a block goes on with the last call",
+    reads(1, 4),
+    "local x = foo ... :bar(function() ... end)"
+  )
+  file("c", { "if (a)", "    for (;;) {", "        f();", "    }", "g();" }, true)
+  check("c: a statement under an if with no braces is no part of the if's line", reads(1, 4), "if (a) ...")
+  file("c", { "if (a)", "{", "    f();", "}" }, true)
+  check("c: a brace on a line of its own is the rest of the statement above it", reads(1, 4), "if (a) ... { ... }")
+
   -- what looks like a closer and closes nothing ---------------------------------------------------
 
   -- a quote, a backtick or a `>` closes what one of its kind opened; a `#` alone closes nothing

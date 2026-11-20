@@ -208,8 +208,8 @@ lib.suite({ server = "rust_analyzer", dir = "rust", file = "src/lib.rs", timeout
   vim.fn.delete("src/more.rs")
 
   -- rust-analyzer and no parser for Rust, as on a Neovim with nothing
-  -- added but the server. Where a bracket closes cannot be asked of a
-  -- syntax tree there
+  -- added but the server: where a bracket closes cannot be asked of a
+  -- syntax tree, and the folds inside the fold say it
   vim.treesitter.language.register("crease_test_none", "rust")
   vim.fn.writefile({
     "fn send(", --                  1
@@ -232,11 +232,11 @@ lib.suite({ server = "rust_analyzer", dir = "rust", file = "src/lib.rs", timeout
   vim.cmd("normal! zR")
   s.fold(5)
   s.fold(7)
-  check(
-    "known limit, without a parser: the whole chain loses the line its first branch closes on",
-    s.span(5) .. " " .. s.text(4),
-    "4..8     if a > 0 { ... }"
-  )
+  check("without a parser: the whole chain", s.span(5) .. " " .. s.text(4), "4..8     if a > 0 { ... } else { ... }")
+  vim.cmd("normal! zR")
+  s.fold(2)
+  s.fold(9) -- (its last line: in the body and in nothing smaller)
+  check("without a parser: the whole function", s.span(2) .. " " .. s.text(1), "1..9 fn send( ... ) -> u8 { ... }")
   vim.treesitter.language.register("rust", "rust")
   vim.cmd("normal! zR")
   vim.cmd("buffer src/lib.rs")
