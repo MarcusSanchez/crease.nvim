@@ -1,0 +1,356 @@
+-- Folding by the toggle, where regions share a line: `} else {` ends the
+-- if and starts the else, `) {` ends the parameters and starts the body.
+-- The line goes to the region that is folded, so an else folds without its
+-- if and a body without its parameters; and when the neighbour holding the
+-- line is already closed, the fold is the chain they both belong to. On
+-- the stand-in server.
+local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
+local lib = dofile(here .. "/lib.lua")
+local standin = dofile(here .. "/server.lua")
+lib.run(function(t)
+  local check = t.check
+  local crease = require("crease")
+  local ranges = require("crease.ranges")
+  local folds = require("crease.folds")
+  crease.setup()
+  local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")
+  local text = {
+    "fn h(", --            1   parameters 1..4, body 4..15, the two a chain 1..15
+    "  a,", --             2
+    "  b,", --             3
+    ") {", --              4
+    "  if x {", --         5   branches 5..7, 7..9, 9..11; the chain 5..11, and of the last two 7..11
+    "    one", --          6
+    "  } else if y {", --  7
+    "    two", --          8
+    "  } else {", --       9
+    "    three", --       10
+    "  }", --             11
+    "  v = {", --         12   a literal 12..14
+    "    k,", --          13
+    "  }", --             14
+    "}", --               15
+    "", --                16
+    "fn g() {", --        17   17..23
+    "  if p {", --        18   branches 18..20, 20..22; the chain 18..22
+    "    q", --           19
+    "  } else {", --      20
+    "    r", --           21
+    "  }", --             22
+    "}", --               23
+  }
+  -- as a server sends them: 0-based, each a line short of its closer
+  local answer = {
+    { 0, 2 },
+    { 3, 13 },
+    { 4, 5 },
+    { 6, 7 },
+    { 8, 9 },
+    { 11, 12 },
+    { 16, 21 },
+    { 17, 18 },
+    { 19, 20 },
+  }
+  local function spans(list)
+    local out = {}
+    for _, r in ipairs(list or {}) do
+      out[#out + 1] = (r[1] or r.start) .. ".." .. (r[2] or r.stop)
+    end
+    return table.concat(out, " ")
+  end
+  local function closed(win)
+    return spans(folds.closed(win or 0))
+  end
+  local function settle()
+    t.wait(30)
+  end
+  vim.cmd.edit(vim.fn.fnameescape(dir .. "/toggle.txt"))
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, text)
+  vim.cmd("silent write")
+  local buf = vim.api.nvim_get_current_buf()
+  local server = standin.new()
+  server.ranges = standin.ranges(answer)
+  server.attach(buf)
+  settle()
+  vim.cmd("normal! zR")
+  local last = #text
+  --- Do Vim's folds agree with what the plugin tells it? The lines whose
+  --- fold level in the window is not the level the fold expression gives.
+  --- (Not the lines marked as the end of a fold: the mark names the
+  --- shallowest fold ending there, and Vim counts the deepest.)
+  local function out_of_step()
+    local bad = {}
+    for line = 1, vim.api.nvim_buf_line_count(buf) do
+      local level = crease.foldexpr(line)
+      if not level:find("<", 1, true) and vim.fn.foldlevel(line) ~= tonumber((level:gsub(">", ""))) then
+        bad[#bad + 1] = line
+      end
+    end
+    return bad
+  end
+  local is_range = {} -- every region the toggle may fold, by its lines
+  for _, r in ipairs(ranges.ranges(0)) do
+    is_range[r[1] .. ".." .. r[2]] = true
+  end
+  --- Toggle with the cursor on each of the lines in turn, from everything
+  --- open; what is closed after the last.
+  local function toggled(...)
+    vim.cmd("normal! zR")
+    for _, line in ipairs({ ... }) do
+      vim.api.nvim_win_set_cursor(0, { line, 0 })
+      ranges.toggle()
+    end
+    return closed()
+  end
+
+  check(
+    "the ranges: parameters and body, three branches, two branches, and their chains",
+    spans(ranges.ranges(0)),
+    "1..15 1..4 4..15 5..11 5..7 7..11 7..9 9..11 12..14 17..23 18..22 18..20 20..22"
+  )
+  check("Vim's folds agree with the fold expression", out_of_step(), {})
+
+  -- one region at a time ------------------------------------------------------------------------
+
+  check("on a branch's first line: that branch, through `} else {`", toggled(18), "18..20")
+  check("inside the if: the same", toggled(19), "18..20")
+  check("inside the else: the else, from `} else {`, without the if", toggled(21), "20..22")
+  check("on `} else {` itself: the region that starts there", toggled(20), "20..22")
+  check("on the else's closer: the else", toggled(22), "20..22")
+  check("on the parameters: they alone, through `) {`", toggled(2), "1..4")
+  check("on the signature's first line: the parameters, the smallest region starting there", toggled(1), "1..4")
+  check("on `) {`: the body, from there", toggled(4), "4..15")
+  check("on the function's closer: the body", toggled(15), "4..15")
+  check("inside a literal in the body: the literal", toggled(13), "12..14")
+  check("on a function without parameters to fold: the function", toggled(17), "17..23")
+  check("a second toggle on a closed fold opens it", toggled(21, 21), "")
+  check("from any line of the closed fold", toggled(21, 22), "")
+
+  -- the shared line goes with what is folded, and Vim is told
+  toggled(21)
+  check("with the else folded, the if's lines are not in a fold that is closed", {
+    vim.fn.foldclosed(18),
+    vim.fn.foldclosed(19),
+    vim.fn.foldclosed(20),
+  }, { -1, -1, 20 })
+  check("and Vim's folds agree with the fold expression", out_of_step(), {})
+  check("the else opened, then the if folded: the line goes back to the if", toggled(21, 21, 19), "18..20")
+  check("and Vim's folds agree again", out_of_step(), {})
+
+  -- two regions ----------------------------------------------------------------------------------
+
+  check("the if, then the else beside it: the chain of both", toggled(19, 21), "18..22")
+  check("the else, then the if beside it: the chain", toggled(21, 19), "18..22")
+  toggled(21, 19)
+  vim.cmd("18foldopen")
+  check("the chain opened: the branch folded first is still closed inside it", closed(), "20..22")
+  check("a toggle on a closed chain opens it one level, like that", toggled(21, 19, 19), "20..22")
+  check("the parameters, then the body: the whole function", toggled(2, 15), "1..15")
+  check("the body, then the parameters: the whole function", toggled(15, 2), "1..15")
+  check("regions that share no line fold side by side", toggled(2, 13, 21), "1..4 12..14 20..22")
+  check("a fold inside the region is no neighbour: the body closes over a closed literal", toggled(13, 15), "4..15")
+  check("nor one around it", toggled(15, 15, 13), "12..14")
+
+  -- three branches, in every order
+  check("if, else if: the whole chain", toggled(6, 8), "5..11")
+  check("else if, if: the whole chain", toggled(8, 6), "5..11")
+  check("if, else: they share no line, and fold side by side", toggled(6, 10), "5..7 9..11")
+  check("else, if: side by side", toggled(10, 6), "5..7 9..11")
+  check("else if, else: the chain of the last two, the if left open", toggled(8, 10), "7..11")
+  check("else, else if: the chain of the last two", toggled(10, 8), "7..11")
+  check("if, else, else if: the whole chain", toggled(6, 10, 8), "5..11")
+  check("else if, else, if: the whole chain", toggled(8, 10, 6), "5..11")
+  check("Vim's folds agree with the fold expression after all that", out_of_step(), {})
+
+  -- what the toggle leaves alone ---------------------------------------------------------------------
+
+  local said, notify = {}, vim.notify
+  vim.notify = function(message, level)
+    said[#said + 1] = { message, level }
+  end
+  check("where there is nothing to fold, nothing closes", toggled(16), "")
+  vim.notify = notify
+  check("and that is said, as information", said, { { "Nothing to fold here", vim.log.levels.INFO } })
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 13, 3 })
+  ranges.toggle()
+  check("the cursor stays where it was", vim.api.nvim_win_get_cursor(0), { 13, 3 })
+
+  -- the function under the toggle, by itself: rows as the server counts
+  -- them in, the lines of the fold to close out, the shared line claimed
+  vim.cmd("normal! zR")
+  local win = vim.api.nvim_get_current_win()
+  check("fold() names the fold for a region and closes nothing", {
+    { ranges.fold(buf, win, 19, 21) },
+    closed(),
+  }, { { 20, 22 }, "" })
+  check("with 0 for the current buffer", { ranges.fold(0, win, 17, 19) }, { 18, 20 })
+  check("rows that are no region: nothing", { ranges.fold(buf, win, 18, 21) }, {})
+  check("a buffer no server folds: nothing", { ranges.fold(vim.api.nvim_create_buf(false, true), win, 19, 21) }, {})
+  folds.close_exact(18, 20)
+  check("beside a closed neighbour it names the chain", { ranges.fold(buf, win, 19, 21) }, { 18, 22 })
+  vim.cmd("normal! zR")
+  folds.close_exact(4, 15)
+  check("a closed fold around the region is no neighbour", { ranges.fold(buf, win, 6, 8) }, { 7, 9 })
+  vim.cmd("normal! zR")
+
+  -- ownership is kept through the server's next answer
+  toggled(21)
+  local asked = #server.asked()
+  vim.api.nvim_buf_set_text(buf, 15, 0, 15, 0, { " " })
+  vim.wait(2000, function()
+    return #server.asked() > asked
+  end, 5)
+  settle()
+  check("after the server's next answer the else still has its line", { closed(), out_of_step() }, { "20..22", {} })
+
+  -- every toggle, whatever went before ------------------------------------------------------------------
+
+  -- A toggle on a closed fold opens that fold and no other. A toggle on an
+  -- open line closes one fold around the cursor, and whatever was closed
+  -- before is closed as it was, or lies inside the new fold. Vim's folds
+  -- agree with the fold expression afterwards.
+  local function holds(list, fold)
+    for _, f in ipairs(list) do
+      if f.start == fold.start and f.stop == fold.stop then
+        return true
+      end
+    end
+    return false
+  end
+  local function inside(fold, outer)
+    return outer ~= nil and outer.start <= fold.start and fold.stop <= outer.stop
+  end
+  --- One toggle at `line`; what is wrong with it, if anything.
+  local function step(line)
+    local before = folds.closed(0)
+    local was = vim.fn.foldclosed(line)
+    vim.api.nvim_win_set_cursor(0, { line, 0 })
+    ranges.toggle()
+    local after = folds.closed(0)
+    if #out_of_step() > 0 then
+      return "Vim's folds out of step at " .. table.concat(out_of_step(), ",")
+    elseif vim.api.nvim_win_get_cursor(0)[1] ~= line then
+      return "the cursor moved"
+    end
+    if was ~= -1 then
+      local opened
+      for _, f in ipairs(before) do
+        if f.start <= line and line <= f.stop then
+          opened = f
+        end
+      end
+      if holds(after, opened) then
+        return "the closed fold did not open"
+      end
+      for _, f in ipairs(before) do
+        if f ~= opened and not holds(after, f) then
+          return "another fold opened: " .. spans({ f })
+        end
+      end
+      for _, f in ipairs(after) do
+        if not holds(before, f) and not inside(f, opened) then
+          return "a fold closed elsewhere: " .. spans({ f })
+        end
+      end
+      return nil
+    end
+    local new
+    for _, f in ipairs(after) do
+      if f.start <= line and line <= f.stop then
+        new = f
+      end
+    end
+    if not new then -- right only on the blank line between the functions, with nothing changed
+      if line == 16 and spans(after) == spans(before) then
+        return nil
+      end
+      return "nothing closed around the cursor"
+    end
+    if not is_range[spans({ new })] then
+      return "what closed is no region, shared lines and all: " .. spans({ new })
+    end
+    for _, f in ipairs(before) do
+      if not holds(after, f) and not inside(f, new) then
+        return "a closed fold changed: " .. spans({ f })
+      end
+    end
+    for _, f in ipairs(after) do
+      if f ~= new and not holds(before, f) then
+        return "a second fold closed: " .. spans({ f })
+      end
+    end
+    return nil
+  end
+  vim.notify = function() end
+  local wrong, tried = {}, 0
+  for first = 1, last do
+    for second = 1, last do
+      vim.cmd("normal! zR")
+      for _, line in ipairs({ first, second }) do
+        local fault = step(line)
+        tried = tried + 1
+        if fault then
+          wrong[#wrong + 1] = ("%d then %d, at %d: %s (closed %s)"):format(first, second, line, fault, closed())
+          break
+        end
+      end
+    end
+  end
+  check("every two toggles, on every pair of lines", { tried, #wrong, wrong[1] }, { 2 * last * last, 0, nil })
+  math.randomseed(20261121)
+  wrong, tried = {}, 0
+  for _ = 1, 150 do
+    vim.cmd("normal! zR")
+    local path = {}
+    for _ = 1, 8 do
+      local line = math.random(1, last)
+      path[#path + 1] = line
+      local fault = step(line)
+      tried = tried + 1
+      if fault then
+        wrong[#wrong + 1] = ("%s: %s (closed %s)"):format(table.concat(path, " "), fault, closed())
+        break
+      end
+    end
+  end
+  check("150 runs of eight toggles on lines picked at random", { tried, #wrong, wrong[1] }, { 1200, 0, nil })
+  vim.notify = notify
+  vim.cmd("normal! zR")
+
+  -- a second window on the buffer: who has a shared line is the buffer's ---------------------------------
+
+  vim.cmd("split")
+  local other = vim.api.nvim_get_current_win()
+  vim.api.nvim_win_set_cursor(other, { 19, 0 })
+  ranges.toggle()
+  local there = closed(other)
+  vim.cmd("wincmd p")
+  vim.api.nvim_win_set_cursor(0, { 21, 0 })
+  ranges.toggle()
+  -- KNOWN LIMIT, not the behaviour wanted. Which region has a shared line
+  -- is kept for the buffer, and what is closed is each window's own: the
+  -- else folded here takes `} else {` from the if that is closed in the
+  -- other window, and that fold is gone there.
+  check("known limit: the else folded in one window opens the if folded in another", {
+    there,
+    closed(),
+    closed(other),
+  }, { "18..20", "20..22", "" })
+  vim.cmd("only")
+  vim.cmd("normal! zR")
+
+  -- without server folds the toggle is Vim's ---------------------------------------------------------------
+
+  vim.cmd("enew")
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { "a", "  b", "  c", "d" })
+  vim.bo.shiftwidth = 2
+  vim.cmd("normal! zx")
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  ranges.toggle()
+  local once = closed()
+  ranges.toggle()
+  check("in a buffer no server folds, the toggle is Vim's own", { once, closed() }, { "2..3", "" })
+  vim.cmd("bwipeout!")
+end)
