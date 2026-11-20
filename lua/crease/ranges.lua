@@ -1,6 +1,14 @@
--- Folding ranges, IntelliJ-shaped.
+-- One fold expression for every buffer, JetBrains-shaped.
 --
--- A language server's folding ranges are normalised (M.normalize) in stages:
+-- Folds come from the language server's folding ranges once it has
+-- answered (rust-analyzer, gopls, vtsls... know every bracket region: a
+-- struct literal inside a closure, a wrapped argument list, an if/else
+-- chain), from treesitter's fold queries until then or where no server
+-- folds (or a server answers with none), and from indentation in files
+-- with no parser. Treesitter also supplements servers that are thin: JSX
+-- elements, Gleam's blocks, C's `#include` runs and `#ifdef` regions.
+--
+-- Server ranges are normalised (M.normalize) in stages:
 --  1. grow: servers follow VS Code's convention and stop a range one line
 --     short so the closing bracket stays visible (`}`, `});`, `}, log)`,
 --     `</div>`); the closer joins the fold. Keyword blocks close the same
@@ -15,15 +23,33 @@
 -- Neighbours then share lines (`) -> R {`, `} else {`, `>`), and Vim gives
 -- a line to one fold. M.resolve hands each shared line to one of the two,
 -- as an owners table says, and M.levels turns what is left into the levels
--- a fold expression returns.
+-- the fold expression returns. The owner is decided when a fold is made
+-- (M.fold): fold the if branch and it reads `if x { ... } else {`; fold the
+-- else branch instead and it reads `} else { ... }` with the if body open.
+-- When the neighbour is already closed, the fold grows to the chain:
+-- `if x { ... } else { ... }`, `fn f( ... ) -> R { ... }`.
+--
+-- Beyond that nothing closes a fold by itself: imports close when a file
+-- opens (JetBrains does the same), and a fold Vim creates closed after an
+-- edit (it does, whenever another fold is closed) is opened again.
+local folds = require("crease.folds")
 local languages = require("crease.languages")
 
 local M = {}
+
+local api = vim.api
 
 ---@class crease.Range 0-based rows, closer included
 ---@field s integer
 ---@field e integer
 ---@field kind? string
+
+---@class crease.State
+---@field ranges crease.Range[]? the server's ranges, normalised; neighbours may share a line
+---@field owners table<integer, "start"|"end"> who gets a shared row: the range starting or the one ending there
+---@field levels table<integer, { [1]: integer, [2]: string? }>? row -> level and ">" where a fold starts, from the resolved ranges
+
+local states = {} ---@type table<integer, crease.State>
 
 -- normalisation ---------------------------------------------------------------
 
@@ -322,6 +348,540 @@ function M.levels(ranges)
     levels[r.s][2] = ">"
   end
   return levels
+end
+
+local function relevel(st)
+  st.levels = M.levels(M.resolve(st.ranges, st.owners))
+end
+
+-- the fold expression -----------------------------------------------------------
+
+local function indent_level(lnum)
+  if vim.fn.getline(lnum):match("^%s*$") then
+    return "-1"
+  end
+  return tostring(math.floor(vim.fn.indent(lnum) / vim.fn.shiftwidth()))
+end
+
+--- Whether treesitter can fold the current buffer: a parser for its
+--- filetype, and a folds query for that parser.
+local function treesitter_folds()
+  local lang = vim.treesitter.language.get_lang(vim.bo.filetype)
+  if not lang or not vim.treesitter.language.add(lang) then
+    return false
+  end
+  return vim.treesitter.query.get(lang, "folds") ~= nil
+end
+
+--- 'foldexpr': server levels, else treesitter's, else indentation.
+function M.foldexpr(lnum)
+  lnum = lnum or vim.v.lnum
+  local st = states[api.nvim_get_current_buf()]
+  if st and st.levels then
+    local l = st.levels[lnum - 1]
+    return l and ((l[2] or "") .. l[1]) or "0"
+  end
+  if treesitter_folds() then
+    return vim.treesitter.foldexpr(lnum)
+  end
+  return indent_level(lnum)
+end
+
+--- The buffer's state, 0 meaning the current buffer.
+local function state_of(buf)
+  if not buf or buf == 0 then
+    buf = api.nvim_get_current_buf()
+  end
+  return states[buf]
+end
+
+--- The buffer's normalised server ranges, 1-based `{ start, stop }` pairs
+--- (for tests and :lua inspection); nil without server folds.
+function M.ranges(buf)
+  local st = state_of(buf)
+  if not (st and st.ranges) then
+    return nil
+  end
+  return vim.tbl_map(function(r)
+    return { r.s + 1, r.e + 1 }
+  end, st.ranges)
+end
+
+--- The server's fold kind ("imports", "comment", "region") for the fold
+--- spanning exactly these 1-based lines, if it has one.
+function M.kind(buf, start, stop)
+  local st = state_of(buf)
+  if not (st and st.ranges) then
+    return nil
+  end
+  for _, r in ipairs(st.ranges) do
+    if r.s == start - 1 and r.e == stop - 1 then
+      return r.kind
+    end
+  end
+end
+
+--- Whether the buffer's folds come from its language server.
+function M.has(buf)
+  local st = state_of(buf)
+  return st ~= nil and st.levels ~= nil
+end
+
+-- keeping the levels current ------------------------------------------------------
+
+--- Re-evaluate the folds in every window showing the buffer. Only what was
+--- closed before stays closed: Vim creates a fold that appears after an
+--- edit *closed* whenever any other fold in the buffer is closed (a plain
+--- Vim quirk: the auto-folded imports were enough), so anything newly
+--- closed by the update is opened again.
+local function foldupdate(buf)
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+    if vim.wo[win].foldmethod == "expr" and api.nvim_win_get_tabpage(win) == api.nvim_get_current_tabpage() then
+      local before = folds.closed_set(win)
+      pcall(vim._foldupdate, win, 0, api.nvim_buf_line_count(buf))
+      api.nvim_win_call(win, function()
+        for _ = 1, 10 do -- opening one may reveal another closed inside it
+          local opened = false
+          for key in pairs(folds.closed_set(win)) do
+            if not before[key] then
+              vim.cmd(("silent! %sfoldopen"):format(key:match("^(%d+):")))
+              opened = true
+            end
+          end
+          if not opened then
+            break
+          end
+        end
+        -- and the reverse: a fold that was closed and still spans the same
+        -- lines comes out of the rebuild closed (a rebuild right after
+        -- insert mode re-created it open)
+        local after = folds.closed_set(win)
+        for key in pairs(before) do
+          if not after[key] then
+            local s, e = key:match("^(%d+):(%d+)$")
+            folds.close_exact(tonumber(s), tonumber(e))
+          end
+        end
+      end)
+    end
+  end
+end
+
+local update_pending = {} ---@type table<integer, true?>
+
+--- Re-evaluate the folds now, or after insert mode ends (folds can't be
+--- rebuilt while typing).
+local function update(buf)
+  if api.nvim_get_mode().mode:match("^i") then
+    if not update_pending[buf] then
+      update_pending[buf] = true
+      api.nvim_create_autocmd("InsertLeave", {
+        buffer = buf,
+        once = true,
+        callback = function()
+          update_pending[buf] = nil
+          if states[buf] then
+            foldupdate(buf)
+          end
+        end,
+      })
+    end
+    return
+  end
+  foldupdate(buf)
+end
+
+--- Shift the state for lines inserted or deleted since the last answer,
+--- so folds don't jump while the next one is on its way.
+local function shift(st, start_row, old_rows, new_rows)
+  local delta = new_rows - old_rows
+  if delta == 0 or not st.levels then
+    return
+  end
+  local function moved(row)
+    if row < start_row then
+      return row
+    elseif delta > 0 or row >= start_row - delta then
+      return row + delta
+    end
+  end
+  local levels, owners = {}, {}
+  for row, l in pairs(st.levels) do
+    local to = moved(row)
+    if to then
+      levels[to] = l
+    end
+  end
+  for row, who in pairs(st.owners) do
+    local to = moved(row)
+    if to then
+      owners[to] = who
+    end
+  end
+  for _, r in ipairs(st.ranges) do
+    r.s, r.e = moved(r.s) or start_row, moved(r.e) or start_row
+  end
+  if delta > 0 then
+    for row = start_row, start_row + delta - 1 do
+      levels[row] = { -1 } -- undefined: the lower of the neighbours' levels
+    end
+  end
+  st.levels, st.owners = levels, owners
+end
+
+-- fold kinds closed when a file opens, as JetBrains collapses imports
+local autofold_kinds = { imports = true }
+
+--- Close the auto-folded kinds in every window showing the buffer.
+local function autofold(buf)
+  local st = states[buf]
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+    if api.nvim_win_get_config(win).relative == "" then
+      api.nvim_win_call(win, function()
+        for _, r in ipairs(st.ranges) do
+          if r.kind and autofold_kinds[r.kind] then
+            local s, e = M.fold(buf, win, r.s, r.e)
+            if s then
+              folds.close_exact(s, e)
+            end
+          end
+        end
+      end)
+    end
+  end
+end
+
+--- Regions treesitter knows that a server leaves out, as folding ranges,
+--- per parser language. The typescript server reports JSX elements
+--- inconsistently (a `<Hero ... />` gets a range, the `<script ... />` beside
+--- it none); gleam's folds only top-level declarations, and a wrapped
+--- signature from its `)` line; clangd has nothing for `#include` runs
+--- and preprocessor conditionals. Treesitter's nodes already end on the
+--- closer. A node sharing both lines with a server range is the same fold.
+--- `runs` names a node whose consecutive siblings fold as one range of
+--- the given kind (a run of `#include`s, like Go's import block).
+---@type table<string, { nodes?: string, runs?: { query: string, kind: string } }>
+local supplements = {}
+-- elements, fragments (elements with an empty name), self-closing
+-- elements, and opening tags that wrap (the attribute list on its own)
+local jsx = { nodes = "[(jsx_element) (jsx_self_closing_element) (jsx_opening_element)] @e" }
+supplements.tsx, supplements.javascript = jsx, jsx
+-- every bracketed region: the function (so a wrapped signature folds as
+-- parameters + body like Go's), blocks, case, literals, argument lists
+supplements.gleam = {
+  nodes = "[(function) (function_parameters) (block) (case) (anonymous_function)"
+    .. " (arguments) (data_constructor_arguments) (record_update)"
+    .. " (list) (tuple) (bit_array) (unqualified_imports)] @e",
+}
+-- preprocessor conditionals through their `#endif`; `#include` runs
+local preproc = {
+  nodes = "[(preproc_ifdef) (preproc_if)] @e",
+  runs = { query = "(preproc_include) @e", kind = "imports" },
+}
+supplements.c, supplements.cpp = preproc, preproc
+
+--- The rows each capture of the query spans, 0-based and sorted; a node
+--- ending at column 0 ends on the row before.
+local function captured_rows(buf, parser, lang, query_text)
+  local ok, query = pcall(vim.treesitter.query.parse, lang, query_text)
+  if not ok then
+    return {}
+  end
+  local out = {}
+  for _, tree in ipairs(parser:trees()) do
+    for _, node in query:iter_captures(tree:root(), buf) do
+      local s, _, e, ecol = node:range()
+      if ecol == 0 then
+        e = e - 1
+      end
+      out[#out + 1] = { s = s, e = e }
+    end
+  end
+  table.sort(out, function(a, b)
+    return a.s < b.s
+  end)
+  return out
+end
+
+local function treesitter_ranges(buf)
+  local ok, parser = pcall(vim.treesitter.get_parser, buf, nil, { error = false })
+  if not ok or not parser then
+    return {}
+  end
+  local lang = parser:lang()
+  local spec = supplements[lang]
+  if not spec then
+    return {}
+  end
+  parser:parse(true)
+  local out = {}
+  if spec.nodes then
+    for _, r in ipairs(captured_rows(buf, parser, lang, spec.nodes)) do
+      if r.e > r.s then
+        out[#out + 1] = { startLine = r.s, endLine = r.e }
+      end
+    end
+  end
+  if spec.runs then
+    local runs, run = {}, nil
+    for _, r in ipairs(captured_rows(buf, parser, lang, spec.runs.query)) do
+      if run and r.s == run.e + 1 then
+        run.e = r.e
+      else
+        run = { s = r.s, e = r.e }
+        runs[#runs + 1] = run
+      end
+    end
+    for _, r in ipairs(runs) do
+      if r.e > r.s then
+        out[#out + 1] = { startLine = r.s, endLine = r.e, kind = spec.runs.kind }
+      end
+    end
+  end
+  return out
+end
+
+local function request(buf)
+  local st = states[buf]
+  if not st or not api.nvim_buf_is_loaded(buf) then
+    return
+  end
+  local tick = api.nvim_buf_get_changedtick(buf)
+  local params = { textDocument = vim.lsp.util.make_text_document_params(buf) }
+  vim.lsp.buf_request_all(buf, "textDocument/foldingRange", params, function(results)
+    if states[buf] ~= st or not api.nvim_buf_is_valid(buf) then
+      return
+    end
+    if api.nvim_buf_get_changedtick(buf) ~= tick then
+      return -- edited since: the change's own request answers for it
+    end
+    local ranges = {}
+    for _, res in pairs(results) do
+      if res.result then
+        vim.list_extend(ranges, res.result)
+      end
+    end
+    vim.list_extend(ranges, treesitter_ranges(buf))
+    if #ranges == 0 and st.levels == nil then
+      return -- nothing from the server (taplo answers so): treesitter's folds stay
+    end
+    local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+    local first = st.levels == nil
+    -- the first answer replaces treesitter's folds with the server's: keep
+    -- what's closed across the rebuild, then say so, for whoever has saved
+    -- folds that had no matching fold until now
+    local closed = first and folds.snapshot(buf) or nil
+    st.ranges = M.normalize(ranges, lines, vim.bo[buf].filetype)
+    relevel(st)
+    update(buf)
+    if first then
+      folds.restore(buf, closed)
+      api.nvim_exec_autocmds("User", { pattern = "CreaseRebuilt", modeline = false, data = { buf = buf } })
+      autofold(buf)
+    end
+  end)
+end
+
+-- folding ------------------------------------------------------------------------
+
+--- The smallest range holding the row, preferring one that starts on it.
+local function range_at(st, row)
+  local best
+  for _, r in ipairs(st.ranges) do
+    if r.s <= row and row <= r.e then
+      local starts = r.s == row
+      if not best or (starts and best.s ~= row) or (starts == (best.s == row) and r.e - r.s < best.e - best.s) then
+        best = r
+      end
+    end
+  end
+  return best
+end
+
+--- The smallest range strictly containing r.
+local function parent_of(st, r)
+  local best
+  for _, p in ipairs(st.ranges) do
+    if p.s <= r.s and r.e <= p.e and (p.s < r.s or p.e > r.e) and (not best or p.e - p.s < best.e - best.s) then
+      best = p
+    end
+  end
+  return best
+end
+
+--- Make the fold for the range at rows s..e in the window: claim its shared
+--- rows (so it reads `if x { ... } else {`, or `} else { ... }`), unless a
+--- neighbour holding one is already closed: then the chain they both
+--- belong to is the fold. Returns the 1-based lines of the fold to close,
+--- or nil when the buffer has no server folds or no such range.
+---@return integer? start, integer? stop
+function M.fold(buf, win, s, e)
+  if buf == 0 then
+    buf = api.nvim_get_current_buf()
+  end
+  local st = state_of(buf)
+  if not (st and st.levels) then
+    return
+  end
+  local r
+  for _, x in ipairs(st.ranges) do
+    if x.s == s and x.e == e then
+      r = x
+      break
+    end
+  end
+  if not r then
+    return
+  end
+  local shared = {} ---@type table<integer, "start"|"end"> row -> what r is there
+  for _, o in ipairs(st.ranges) do
+    if o ~= r and o.s ~= r.s and o.e == r.s then
+      shared[r.s] = "start"
+    end
+    if o ~= r and o.e ~= r.e and o.s == r.e then
+      shared[r.e] = "end"
+    end
+  end
+  local blocked = false
+  api.nvim_win_call(win, function()
+    for row in pairs(shared) do
+      local closed = vim.fn.foldclosed(row + 1)
+      if closed ~= -1 then
+        -- a closed fold that neither contains the range nor lies inside
+        -- it (a chain's own first link, closed) is the neighbour holding
+        -- that row
+        local cs, ce = closed - 1, vim.fn.foldclosedend(row + 1) - 1
+        local contains, inside = cs <= r.s and ce >= r.e, cs >= r.s and ce <= r.e
+        blocked = blocked or not (contains or inside)
+      end
+    end
+  end)
+  if blocked then
+    local p = parent_of(st, r)
+    if not p then
+      return
+    end
+    return M.fold(buf, win, p.s, p.e)
+  end
+  local changed = false
+  for row, who in pairs(shared) do
+    if st.owners[row] ~= who then
+      st.owners[row] = who
+      changed = true
+    end
+  end
+  if changed then
+    relevel(st)
+    foldupdate(buf)
+  end
+  return r.s + 1, r.e + 1
+end
+
+--- Open the closed fold at the cursor, else fold the region there.
+function M.toggle()
+  local buf, win = api.nvim_get_current_buf(), api.nvim_get_current_win()
+  local lnum = api.nvim_win_get_cursor(win)[1]
+  local st = states[buf]
+  if not (st and st.levels) then
+    vim.cmd("normal! za") -- treesitter's or indent folds: Vim's toggle
+    return
+  end
+  if vim.fn.foldclosed(lnum) ~= -1 then
+    vim.cmd("normal! zo")
+    return
+  end
+  local r = range_at(st, lnum - 1)
+  local s, e
+  if r then
+    s, e = M.fold(buf, win, r.s, r.e)
+  end
+  if not s then
+    vim.notify("Nothing to fold here", vim.log.levels.INFO, { title = "Fold" })
+    return
+  end
+  folds.close_exact(s, e)
+end
+
+local function supports(client, buf)
+  return client:supports_method("textDocument/foldingRange", buf)
+end
+
+function M.setup()
+  -- a runtime ftplugin (lua's sets treesitter's) swaps the window's fold
+  -- expression; ours, the global one, is the buffer's
+  api.nvim_create_autocmd("FileType", {
+    group = api.nvim_create_augroup("crease_expression", { clear = true }),
+    callback = function()
+      local ours = vim.go.foldexpr
+      if ours:find("crease", 1, true) and vim.wo.foldexpr ~= ours then
+        vim.wo[0][0].foldexpr = ours
+      end
+    end,
+  })
+  local group = api.nvim_create_augroup("crease_ranges", { clear = true })
+  api.nvim_create_autocmd("LspAttach", {
+    group = group,
+    callback = function(ev)
+      local client = vim.lsp.get_client_by_id(ev.data.client_id)
+      if not client or not supports(client, ev.buf) or vim.bo[ev.buf].buftype ~= "" then
+        return
+      end
+      if not states[ev.buf] then
+        local st = { owners = {} }
+        states[ev.buf] = st
+        api.nvim_buf_attach(ev.buf, false, {
+          on_bytes = function(_, _, _, start_row, _, _, old_row, _, _, new_row)
+            if states[ev.buf] ~= st then
+              return true
+            end
+            shift(st, start_row, old_row, new_row)
+          end,
+          on_reload = function()
+            if states[ev.buf] == st then
+              st.levels = nil
+            end
+          end,
+          on_detach = function()
+            if states[ev.buf] == st then
+              states[ev.buf] = nil
+            end
+          end,
+        })
+      end
+      request(ev.buf)
+    end,
+  })
+  api.nvim_create_autocmd("LspNotify", {
+    group = group,
+    callback = function(ev)
+      local m = ev.data.method
+      if (m == "textDocument/didChange" or m == "textDocument/didOpen") and states[ev.buf] then
+        local client = vim.lsp.get_client_by_id(ev.data.client_id)
+        if client and supports(client, ev.buf) then
+          request(ev.buf)
+        end
+      end
+    end,
+  })
+  api.nvim_create_autocmd("LspDetach", {
+    group = group,
+    callback = function(ev)
+      if not states[ev.buf] then
+        return
+      end
+      for _, c in ipairs(vim.lsp.get_clients({ bufnr = ev.buf })) do
+        if c.id ~= ev.data.client_id and supports(c, ev.buf) then
+          return
+        end
+      end
+      states[ev.buf] = nil -- back to treesitter's folds
+      vim.schedule(function()
+        if api.nvim_buf_is_valid(ev.buf) then
+          foldupdate(ev.buf)
+        end
+      end)
+    end,
+  })
 end
 
 return M
