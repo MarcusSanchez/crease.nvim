@@ -7,6 +7,11 @@ require("crease").setup()
 lib.suite({ server = "rust_analyzer", dir = "rust", file = "src/lib.rs", timeout = 120000 }, function(t)
   local check = t.check
   local s = dofile(here .. "/shapes.lua")(t)
+  -- (what a fold line goes on with after a bracket is asked of the syntax
+  -- tree: these are the shapes with rust-analyzer and a parser both)
+  if not vim.treesitter.language.add("rust") then
+    lib.skip("no treesitter parser for rust")
+  end
   check("folds come from rust-analyzer", s.ranges(60000), true)
   check("the fold expression is the plugin's", vim.wo.foldexpr, "v:lua.require'crease'.foldexpr()")
 
@@ -201,4 +206,39 @@ lib.suite({ server = "rust_analyzer", dir = "rust", file = "src/lib.rs", timeout
   vim.cmd("normal! zR")
   vim.cmd("buffer src/lib.rs")
   vim.fn.delete("src/more.rs")
+
+  -- rust-analyzer and no parser for Rust, as on a Neovim with nothing
+  -- added but the server. Where a bracket closes cannot be asked of a
+  -- syntax tree there
+  vim.treesitter.language.register("crease_test_none", "rust")
+  vim.fn.writefile({
+    "fn send(", --                  1
+    "    a: u8,", --                2
+    ") -> u8 {", --                 3
+    "    if a > 0 {", --            4
+    "        1", --                 5
+    "    } else {", --              6
+    "        0", --                 7
+    "    }", --                     8
+    "}", --                         9
+  }, "src/bare.rs")
+  vim.cmd.edit("src/bare.rs")
+  check("without a parser: treesitter colours nothing, rust-analyzer folds", {
+    s.ranges(30000),
+    vim.treesitter.highlighter.active[vim.api.nvim_get_current_buf()] ~= nil,
+  }, { true, false })
+  s.shape("without a parser: the parameters", 2, "1..3", "fn send( ... ) -> u8 {")
+  s.shape("without a parser: one branch", 5, "4..6", "    if a > 0 { ... } else {")
+  vim.cmd("normal! zR")
+  s.fold(5)
+  s.fold(7)
+  check(
+    "known limit, without a parser: the whole chain loses the line its first branch closes on",
+    s.span(5) .. " " .. s.text(4),
+    "4..8     if a > 0 { ... }"
+  )
+  vim.treesitter.language.register("rust", "rust")
+  vim.cmd("normal! zR")
+  vim.cmd("buffer src/lib.rs")
+  vim.fn.delete("src/bare.rs")
 end)

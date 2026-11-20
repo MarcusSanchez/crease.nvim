@@ -7,6 +7,11 @@ require("crease").setup()
 lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   local check = t.check
   local s = dofile(here .. "/shapes.lua")(t)
+  -- (what a fold line goes on with after a bracket is asked of the syntax
+  -- tree: these are the shapes with gopls and a parser both)
+  if not vim.treesitter.language.add("go") then
+    lib.skip("no treesitter parser for go")
+  end
   vim.o.tabstop = 4
   --- A Go file of the lines beside the fixture, shown, its folds from gopls.
   local function file(name, lines)
@@ -276,6 +281,27 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   s.shape("a block with a comment after its brace", 28, "27..29", "    if a > b { // why ... }")
   s.shape("the function, from a line that is in nothing smaller", 30, "5..31", "func f(n int) int { ... }")
   done(buf, "more.go")
+
+  -- gopls and no parser for Go, as on a Neovim with nothing added but the
+  -- server. Where a bracket closes cannot be asked of a syntax tree there
+  vim.treesitter.language.register("crease_test_none", "go")
+  buf = file("bare.go", { "package main", "", "func h(", "\ta int,", "\tb int,", ") int {", "\treturn a + b", "}" })
+  check("without a parser: treesitter colours nothing, gopls folds", {
+    vim.treesitter.highlighter.active[buf] ~= nil,
+    require("crease.ranges").has(buf),
+  }, { false, true })
+  s.shape("without a parser: the parameters", 3, "3..6", "func h( ... ) int {")
+  s.shape("without a parser: the body", 7, "6..8", ") int { ... }")
+  vim.cmd("normal! zR")
+  s.fold(7)
+  s.fold(3)
+  check(
+    "known limit, without a parser: the whole function loses the line its parameters close on",
+    s.span(3) .. " " .. s.text(3),
+    "3..8 func h( ... }"
+  )
+  vim.treesitter.language.register("go", "go")
+  done(buf, "bare.go")
 
   -- a real file: the standard library's strings.go, whatever version of
   -- Go is here. Every fold gopls gives for it closes on exactly its
