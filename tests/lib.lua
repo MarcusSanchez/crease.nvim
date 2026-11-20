@@ -64,9 +64,13 @@ local children = {} ---@type tests.Child[]
 --- VimEnter. A suite's own Neovim has started long before its body runs;
 --- what a plugin does during startup can only be seen in this one.
 ---
+--- It is not quite a Neovim in a terminal: no screen is attached (nothing
+--- is drawn, 80 columns by 24 lines, UIEnter never fires), it keeps no
+--- shada file and no swap files, and `$NVIM` names the suite's Neovim.
+---
 --- It runs until `stop()`, or the end of the suite. Like the suite's own
---- Neovim it has to be silent and leave with status 0, or the suite fails:
---- an error in a callback there shows in its `:messages` and nowhere else.
+--- Neovim it has to be silent and leave cleanly, or the suite fails: an
+--- error in a callback there shows in its `:messages` and nowhere else.
 ---@param opts? tests.ChildOpts
 ---@return tests.Child
 function M.child(opts)
@@ -74,16 +78,27 @@ function M.child(opts)
   local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h") .. "/child" .. (#children + 1)
   vim.fn.mkdir(dir, "p")
   local init = dir .. "/init.lua"
-  local runtimepath = ('vim.o.runtimepath = %q .. "," .. vim.o.runtimepath'):format(
+  -- before the init it was given: the plugin on its runtimepath, and no
+  -- swap files (a suite and its children open the same files)
+  local before = ('vim.o.runtimepath = %q .. "," .. vim.o.runtimepath\nvim.o.swapfile = false'):format(
     (vim.env.CREASE_ROOT:gsub(",", "\\,"))
   )
-  vim.fn.writefile(vim.split(runtimepath .. "\n" .. (opts.init or ""), "\n"), init)
+  vim.fn.writefile(vim.split(before .. "\n" .. (opts.init or ""), "\n"), init)
   local cmd = { vim.v.progpath, "--clean", "--embed", "--headless", "-u", init }
   vim.list_extend(cmd, opts.args or {})
-  local job = vim.fn.jobstart(cmd, { rpc = true, cwd = opts.cwd })
+  local printed = {}
+  local job = vim.fn.jobstart(cmd, {
+    rpc = true,
+    cwd = opts.cwd,
+    on_stderr = function(_, data)
+      printed[#printed + 1] = table.concat(data, "\n")
+    end,
+  })
   assert(job > 0, "could not start a child Neovim")
-  -- the first request is answered once it has started
-  assert(vim.rpcrequest(job, "nvim_get_vvar", "vim_did_enter") == 1, "the child Neovim answered before it had started")
+  -- it answers while it is still starting, if its init waits for something
+  vim.wait(10000, function()
+    return vim.rpcrequest(job, "nvim_get_vvar", "vim_did_enter") == 1
+  end, 10)
 
   local child, status = {}, nil ---@type tests.Child, integer?
   function child.lua(code, ...)
@@ -95,15 +110,47 @@ function M.child(opts)
   function child.stop()
     if not status then
       local said = child.messages()
+      -- An error in an exit autocommand is said nowhere and stops the exit
+      -- autocommands after it: the last one leaves a mark, as the suite's
+      -- own Neovim does. And what the child started is listed, to end
+      -- whatever does not end with it.
+      local left = dir .. "/left"
+      local started = child.lua(
+        [[
+          local left = ...
+          vim.api.nvim_create_autocmd("VimLeave", {
+            callback = function()
+              vim.fn.writefile({ "left" }, left)
+            end,
+          })
+          return vim.api.nvim_get_proc_children(vim.fn.getpid())
+        ]],
+        left
+      )
       pcall(vim.rpcnotify, job, "nvim_command", "qall!")
       status = vim.fn.jobwait({ job }, 5000)[1]
       if status == -1 then
         vim.fn.jobstop(job)
+      end
+      for _, pid in ipairs(started) do
+        pcall(vim.uv.kill, pid, "sigkill")
+      end
+      vim.wait(1000, function() -- until they are gone
+        return not vim.iter(started):any(function(pid)
+          return vim.uv.kill(pid, 0) == 0
+        end)
+      end, 10)
+      local wrote = vim.trim(table.concat(printed, ""))
+      if status == -1 then
         error("a child Neovim did not quit when told to", 0)
       elseif said ~= "" then
         error("a child Neovim had something to say: " .. said, 0)
+      elseif wrote ~= "" then
+        error("a child Neovim printed: " .. wrote, 0)
       elseif status ~= 0 then
         error("a child Neovim left with status " .. status, 0)
+      elseif vim.fn.filereadable(left) == 0 then
+        error("a child Neovim did not quit cleanly: an error in an exit autocommand stops the ones after it", 0)
       end
     end
     return status
