@@ -65,9 +65,17 @@ lib.run(function(t)
     refused({ integrations = { flash = "yes" } })[2],
   }, { true, true, 'crease: `integrations.flash` is to be "auto", true or false, not "yes"' })
   require("crease").setup({ options = true })
-  t.check("`options = true` is every one of them", config.options.options, { foldexpr = true, foldlevel = true })
+  t.check("`options = true` is every one of them", config.options.options, {
+    foldexpr = true,
+    foldlevel = true,
+    foldtext = true,
+  })
   require("crease").setup({ options = false })
-  t.check("`options = false` none", config.options.options, { foldexpr = false, foldlevel = false })
+  t.check("`options = false` none", config.options.options, {
+    foldexpr = false,
+    foldlevel = false,
+    foldtext = false,
+  })
   require("crease").setup()
 
   -- :checkhealth knows whether setup() was called

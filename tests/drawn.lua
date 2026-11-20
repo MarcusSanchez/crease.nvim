@@ -1,0 +1,571 @@
+-- The fold line as it is drawn: its cells, the caret and the labels drawn
+-- over it, what is on the screen, and which windows draw their folds this
+-- way. (A Neovim with no interface draws nothing until it is told to.)
+local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
+local lib = dofile(here .. "/lib.lua")
+local standin = dofile(here .. "/server.lua")
+lib.run(function(t)
+  local check = t.check
+  local crease = require("crease")
+  local line = require("crease.line")
+  local guard = require("crease.guard")
+  local ours, vims = require("crease.options").foldtext, "foldtext()"
+  crease.setup()
+  vim.o.columns, vim.o.lines = 60, 16
+  local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")
+  local function path(name)
+    return vim.fn.fnameescape(dir .. "/" .. name)
+  end
+  --- A file of the lines, shown in the current window; tabs are 4 wide.
+  local function file(name, lines)
+    vim.fn.writefile(lines, dir .. "/" .. name)
+    vim.cmd.edit(path(name))
+    vim.bo.tabstop = 4
+    return vim.api.nvim_get_current_buf()
+  end
+  --- The same, folded as a stand-in server says: pairs of 0-based rows.
+  local function folded(name, lines, pairs_of_rows)
+    local buf = file(name, lines)
+    local server = standin.new()
+    server.ranges = standin.ranges(pairs_of_rows)
+    server.attach(buf)
+    vim.wait(2000, function()
+      return require("crease.ranges").has(buf)
+    end, 5)
+    return buf, server
+  end
+  local function leave(server)
+    vim.lsp.get_client_by_id(server.client_id):stop()
+    vim.wait(2000, function()
+      return vim.lsp.get_client_by_id(server.client_id) == nil
+    end, 5)
+    t.wait(30)
+  end
+
+  -- the screen
+  local fill = "\194\183" -- what Vim pads a fold line with
+  --- A row of the screen as text, without what pads it on the right.
+  local function row(n)
+    local out = {}
+    for col = 1, vim.o.columns do
+      out[#out + 1] = vim.fn.screenstring(n, col)
+    end
+    local text = table.concat(out)
+    while text:sub(-#fill) == fill do
+      text = text:sub(1, -#fill - 1)
+    end
+    return (text:gsub(" +$", ""))
+  end
+  --- Whether two places on the screen are drawn alike (colours and all).
+  local function alike(r, col, other)
+    return vim.fn.screenattr(r, col) == vim.fn.screenattr(r, other)
+  end
+  --- The window scrolled sideways so far, and drawn.
+  local function scrolled(leftcol, lnum)
+    vim.fn.winrestview({ lnum = lnum, col = leftcol + 2, leftcol = leftcol })
+    vim.cmd("redraw")
+    assert(vim.fn.winsaveview().leftcol == leftcol, "the window did not scroll to " .. leftcol)
+  end
+  --- What 'foldtext' is given for the closed fold at a line: the pieces.
+  local function pieces(lnum)
+    local got
+    _G.crease_test_probe = function()
+      got = crease.foldtext()
+      return got
+    end
+    local was = vim.wo.foldtext
+    vim.wo[0][0].foldtext = "v:lua.crease_test_probe()"
+    vim.fn.foldtextresult(lnum)
+    vim.wo[0][0].foldtext = was
+    return got
+  end
+
+  -- cells: one for each character drawn ---------------------------------------------------
+
+  local function cells(chunks)
+    local out = {}
+    for _, c in ipairs(line.cells(chunks)) do
+      out[#out + 1] = ("%s|%s|%s"):format(
+        c.ch,
+        c.hl,
+        c.lnum and (c.lnum .. ":" .. c.col) or (c.col and "a column and no line" or "-")
+      )
+    end
+    return out
+  end
+  check(
+    "a cell for each character: where it stands in the buffer, or that it is only drawn",
+    cells({
+      { "if x {", "A", 3, 2, "if x {" },
+      { " ... ", "D" },
+      { "}", "D", 5, 1, "}" },
+    }),
+    {
+      "i|A|3:2",
+      "f|A|3:3",
+      " |A|3:4",
+      "x|A|3:5",
+      " |A|3:6",
+      "{|A|3:7",
+      " |D|-",
+      ".|D|-",
+      ".|D|-",
+      ".|D|-",
+      " |D|-",
+      "}|D|5:1",
+    }
+  )
+  check(
+    "a tab is as many cells as it is wide, each standing for the tab",
+    cells({
+      { "    a  b", "A", 1, 0, "\ta\t\tb" }, -- (tabs of two here: the widths are the chunk's)
+    }),
+    { " |A|1:0", " |A|1:0", "a|A|1:1", " |A|1:2", " |A|1:2", " |A|1:3", " |A|1:3", "b|A|1:4" }
+  )
+  check(
+    "a character of several bytes is one cell, and the next stands after all of them",
+    cells({
+      { "h\195\169 {", "A", 1, 0, "h\195\169 {" },
+      { "\195\169", "D" },
+    }),
+    { "h|A|1:0", "\195\169|A|1:1", " |A|1:3", "{|A|1:4", "\195\169|D|-" }
+  )
+  check(
+    "a letter with an accent joined to it is one cell, and so is a flag of two code points",
+    cells({
+      { "e\204\129 \240\159\135\175\240\159\135\181 {", "A", 2, 4, "e\204\129 \240\159\135\175\240\159\135\181 {" },
+    }),
+    { "e\204\129|A|2:4", " |A|2:7", "\240\159\135\175\240\159\135\181|A|2:8", " |A|2:16", "{|A|2:17" }
+  )
+  check("no chunks, no cells", cells({}), {})
+
+  -- render: the pieces 'foldtext' takes --------------------------------------------------------
+
+  -- cells:           1 2      3 4      5 6 7 8 9       10
+  local abcd = { { "ab", "A", 1, 0, "ab" }, { "cd", "B", 1, 2, "cd" }, { " ... ", "D" }, { "}", "D", 3, 0, "}" } }
+  local plain = { { "ab", "A" }, { "cd", "B" }, { " ... ", "D" }, { "}", "D" } }
+  check("text and group only, as 'foldtext' takes them", line.render(abcd), plain)
+  check("the caret is its cell drawn in the caret's group, the rest of the piece kept", {
+    line.render(abcd, 3),
+    line.render(abcd, 1),
+    line.render(abcd, 10),
+    line.render(abcd, 7),
+  }, {
+    { { "ab", "A" }, { "c", "FoldCursor" }, { "d", "B" }, { " ... ", "D" }, { "}", "D" } },
+    { { "a", "FoldCursor" }, { "b", "A" }, { "cd", "B" }, { " ... ", "D" }, { "}", "D" } },
+    { { "ab", "A" }, { "cd", "B" }, { " ... ", "D" }, { "}", "FoldCursor" } },
+    { { "ab", "A" }, { "cd", "B" }, { " .", "D" }, { ".", "FoldCursor" }, { ". ", "D" }, { "}", "D" } },
+  })
+  check("a caret past the last cell, or none: nothing is drawn for it", {
+    line.render(abcd, 11),
+    line.render(abcd, 0),
+    line.render(abcd, nil, 0),
+  }, { plain, plain, plain })
+  check("scrolled sideways: the columns to the left are not drawn", {
+    line.render(abcd, nil, 3),
+    line.render(abcd, nil, 4),
+    line.render(abcd, nil, 6),
+    line.render(abcd, nil, 10),
+    line.render(abcd, nil, 99),
+  }, {
+    { { "d", "B" }, { " ... ", "D" }, { "}", "D" } },
+    { { " ... ", "D" }, { "}", "D" } },
+    { { ".. ", "D" }, { "}", "D" } },
+    {},
+    {},
+  })
+  -- x, a character two columns wide, y, a character with an accent joined to it, z
+  local mixed = { { "x\230\151\165y", "A" }, { "e\204\129z", "B" } }
+  check("a character two columns wide is two columns of scroll; cut in half, it is drawn `<`", {
+    line.render(mixed, nil, 1),
+    line.render(mixed, nil, 2),
+    line.render(mixed, nil, 3),
+  }, {
+    { { "\230\151\165y", "A" }, { "e\204\129z", "B" } },
+    { { "<", "NonText" }, { "y", "A" }, { "e\204\129z", "B" } },
+    { { "y", "A" }, { "e\204\129z", "B" } },
+  })
+  check("what is joined to a character scrolls off with it", {
+    line.render(mixed, nil, 4),
+    line.render(mixed, nil, 5),
+    line.render(mixed, 5),
+  }, {
+    { { "e\204\129z", "B" } },
+    { { "z", "B" } },
+    { { "x\230\151\165y", "A" }, { "e\204\129", "B" }, { "z", "FoldCursor" } },
+  })
+  check("the caret keeps its cell when the line is scrolled, and is not drawn once scrolled off", {
+    line.render(abcd, 4, 3),
+    line.render(abcd, 3, 3),
+  }, {
+    { { "d", "FoldCursor" }, { " ... ", "D" }, { "}", "D" } },
+    { { "d", "B" }, { " ... ", "D" }, { "}", "D" } },
+  })
+  check("a label is its text in its group, in place of the cell's character", {
+    line.render(abcd, nil, 0, { [2] = { "x", "L" } }),
+    line.render(abcd, nil, 0, { [1] = { "x", "L" }, [4] = { "y", "M" } }),
+    line.render(abcd, nil, 3, { [2] = { "x", "L" }, [10] = { "y", "M" } }),
+  }, {
+    { { "a", "A" }, { "x", "L" }, { "cd", "B" }, { " ... ", "D" }, { "}", "D" } },
+    { { "x", "L" }, { "b", "A" }, { "c", "B" }, { "y", "M" }, { " ... ", "D" }, { "}", "D" } },
+    { { "d", "B" }, { " ... ", "D" }, { "y", "M" } },
+  })
+  check(
+    "a label under the caret: the label's text, in the caret's group",
+    line.render(abcd, 3, 0, {
+      [3] = { "x", "L" },
+    }),
+    { { "ab", "A" }, { "x", "FoldCursor" }, { "d", "B" }, { " ... ", "D" }, { "}", "D" } }
+  )
+  check("a label one past the last cell is drawn after the line, unless that place is scrolled off", {
+    line.render(abcd, nil, 0, { [11] = { "z", "L" } }),
+    line.render(abcd, nil, 10, { [11] = { "z", "L" } }),
+    line.render(abcd, nil, 11, { [11] = { "z", "L" } }),
+  }, { { { "ab", "A" }, { "cd", "B" }, { " ... ", "D" }, { "}", "D" }, { "z", "L" } }, { { "z", "L" } }, {} })
+
+  -- on the screen ------------------------------------------------------------------------------
+
+  -- the same three lines twice, the first closed: a closed fold's line is
+  -- to read, scroll and be coloured as the open line below it. Three
+  -- characters in it are two columns wide.
+  local wide = "\230\151\165\230\156\172\232\170\158"
+  local head = "local s = '" .. wide .. "' .. f(1, {"
+  local buf, server = folded("wide.lua", {
+    head,
+    "  1,",
+    "})",
+    head,
+    "  1,",
+    "})",
+    "-- " .. string.rep("y", 150),
+  }, { { 0, 2 }, { 3, 5 } })
+  vim.wo.wrap = false
+  vim.cmd("1foldclose")
+  vim.cmd("redraw")
+  check("the window draws its folds the plugin's way, and one fold is closed", {
+    vim.wo.foldtext,
+    vim.fn.foldclosedend(1),
+    vim.fn.foldclosed(4),
+  }, { ours, 3, -1 })
+  check("the closed fold reads on the screen as the line builder says", {
+    row(1),
+    row(2),
+    vim.fn.foldtextresult(1),
+  }, { head .. " ... })", head, head .. " ... })" })
+  check("as pieces of text and group, with no place in the buffer: what 'foldtext' takes", {
+    pieces(1)[1],
+    #pieces(1)[1],
+  }, { { "local", "@keyword.lua" }, 2 })
+
+  -- colours: each cell of the first line is in the group Neovim itself
+  -- names last for that place in the open line (the bracket the fold hides
+  -- behind apart: it is drawn as the dots are)
+  local differ, groups = {}, {}
+  for index, c in ipairs(line.cells(line.build(buf, 1, 3))) do
+    if c.lnum == 1 and c.ch ~= " " and c.col < #head - 1 then
+      local group = "Folded"
+      for _, capture in ipairs(vim.inspect_pos(buf, 0, c.col).treesitter) do
+        if capture.capture ~= "spell" and capture.capture ~= "nospell" and capture.capture:sub(1, 1) ~= "_" then
+          group = capture.hl_group
+        end
+      end
+      groups[group] = true
+      if c.hl ~= group then
+        differ[#differ + 1] = ("cell %d, %s: %s, open %s"):format(index, c.ch, c.hl, group)
+      end
+    end
+  end
+  check("the first line has the colours it has when open", { differ, vim.tbl_count(groups) >= 5 }, { {}, true })
+  -- (what the screen makes of a group cannot be read back, only whether
+  -- two places are drawn alike)
+  local width = vim.fn.strdisplaywidth(head) -- 28
+  check("on the screen: one group is drawn one way, another group another way", {
+    vim.fn.screenstring(1, 1) .. vim.fn.screenstring(1, 5) .. vim.fn.screenstring(1, 7),
+    vim.fn.screenattr(1, 1) == vim.fn.screenattr(1, 5),
+    vim.fn.screenattr(1, 1) == vim.fn.screenattr(1, 7),
+  }, { "lls", true, false })
+  check("the closer of the bracket in mid-line is drawn as that bracket is, not as the dots are", {
+    vim.fn.screenstring(1, 24) .. vim.fn.screenstring(1, width + 6) .. vim.fn.screenstring(1, width + 7),
+    alike(1, 24, width + 7),
+    alike(1, 24, width + 6),
+    alike(1, width + 2, width + 6),
+  }, { "(})", true, false, true })
+
+  -- sideways: at every column the closed fold shows what the open line
+  -- shows, and then its own end
+  local tail = " ... })"
+  local off = {}
+  for leftcol = 0, width + #tail + 1 do
+    scrolled(leftcol, 7)
+    local closed, open = row(1), row(2)
+    local want = leftcol <= width and (open .. tail) or tail:sub(leftcol - width + 1)
+    if closed ~= want then
+      off[#off + 1] = ("%d: %s (the open line: %s)"):format(leftcol, closed, open)
+    end
+  end
+  check("scrolled sideways, column by column, it shows what the open line shows", off, {})
+  scrolled(6, 7)
+  check("six columns in", { row(1), row(2) }, { head:sub(7) .. " ... })", head:sub(7) })
+  scrolled(width + #tail, 7)
+  check("scrolled past its end, the fold line is empty", { row(1), row(2), row(5) ~= "" }, { "", "", true })
+  check("and so is what 'foldtext' is given", vim.fn.foldtextresult(1), "")
+  scrolled(0, 1)
+
+  -- two windows on the buffer, scrolled apart: each draws its own
+  vim.cmd("split")
+  vim.cmd("1foldclose")
+  local upper, lower = vim.api.nvim_get_current_win(), vim.fn.win_getid(vim.fn.winnr("j"))
+  scrolled(6, 7)
+  check("a window scrolled sideways draws its fold lines scrolled, another on the same buffer does not", {
+    row(vim.fn.win_screenpos(upper)[1]),
+    row(vim.fn.win_screenpos(lower)[1]),
+  }, { head:sub(7) .. " ... })", head .. " ... })" })
+  vim.cmd("only")
+  scrolled(0, 1)
+  -- and a window that is not the current one, on another buffer
+  vim.cmd("new")
+  vim.bo.shiftwidth = 2
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { "a", "  b", "  c" })
+  vim.cmd("2foldclose")
+  vim.cmd("redraw")
+  check("each window draws the folds of its own buffer, the current one or not", {
+    row(vim.fn.win_screenpos(0)[1] + 1),
+    row(vim.fn.win_screenpos(vim.fn.win_getid(vim.fn.winnr("j")))[1]),
+  }, { "  b ...", head .. " ... })" })
+  vim.cmd("bwipeout!")
+  vim.wo.wrap = true
+
+  -- the caret and the labels, through the hooks --------------------------------------------------
+
+  vim.api.nvim_set_hl(0, "FoldCursor", { reverse = true })
+  vim.api.nvim_set_hl(0, "CreaseTestLabel", { underline = true })
+  local asked = {}
+  line.caret = function(win, b, start)
+    asked[#asked + 1] = { win == vim.api.nvim_get_current_win(), b == buf, start }
+    return start == 1 and 7 or nil
+  end
+  vim.cmd("redraw!")
+  check("the caret hook is asked for the window, the buffer and the fold's first line", asked[1], { true, true, 1 })
+  -- (the cells around `s` are blanks, drawn alike without a caret)
+  check("its cell is drawn in the caret's group, and the line reads the same", {
+    row(1),
+    alike(1, 6, 8),
+    alike(1, 6, 7),
+    pieces(1)[3],
+  }, { head .. " ... })", true, false, { "s", "FoldCursor" } })
+  line.labels = function(_, _, start)
+    return start == 1 and { [1] = { "Z", "CreaseTestLabel" }, [7] = { "Y", "CreaseTestLabel" } } or nil
+  end
+  vim.cmd("redraw!")
+  check("labels are drawn over the line, the one under the caret in the caret's group", {
+    row(1),
+    alike(1, 1, 2),
+    alike(1, 1, 7),
+    pieces(1)[1],
+    pieces(1)[4],
+  }, { "Zocal Y" .. head:sub(8) .. " ... })", false, false, { "Z", "CreaseTestLabel" }, { "Y", "FoldCursor" } })
+  line.caret, line.labels = nil, nil
+  vim.cmd("redraw!")
+  check("without the hooks the line is itself again", { row(1), alike(1, 1, 2) }, { head .. " ... })", true })
+
+  -- an error inside the fold line -----------------------------------------------------------
+
+  -- Neovim swallows it, and draws nothing for the fold. The plugin keeps
+  -- the first one, says so once, and the fold is drawn as Vim draws it.
+  local said, notify = {}, vim.notify
+  vim.notify = function(message, how)
+    said[#said + 1] = { message, how }
+  end
+  line.caret = function()
+    error("no caret today")
+  end
+  vim.cmd("redraw!")
+  check("a fold whose line fails is drawn as Vim draws it", {
+    row(1),
+    vim.fn.foldtextresult(1),
+  }, { "+--  3 lines: " .. head, "+--  3 lines: " .. head })
+  t.wait(20)
+  check("it is said once, as an error that names the fold line and the cause", {
+    #said,
+    said[1] and said[1][1]:find("crease: the fold line failed", 1, true) ~= nil,
+    said[1] and said[1][1]:find("no caret today", 1, true) ~= nil,
+    said[1] and said[1][2],
+  }, { 1, true, true, vim.log.levels.ERROR })
+  vim.cmd("silent checkhealth crease")
+  local health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+  check(":checkhealth shows it, with where it happened and how often", {
+    health:find("the fold line failed", 1, true) ~= nil,
+    health:find("no caret today", 1, true) ~= nil,
+    guard.errors["the fold line"]:find("stack traceback", 1, true) ~= nil,
+    guard.counts["the fold line"] > 1,
+  }, { true, true, true, true })
+  vim.cmd("bwipeout!")
+  line.caret, vim.notify = nil, notify
+  guard.errors, guard.counts = {}, {}
+  vim.cmd("redraw!")
+  check("the fold line is the plugin's again once the cause is gone", row(1), head .. " ... })")
+  vim.cmd("silent checkhealth crease")
+  health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+  check(
+    "and :checkhealth says there is nothing to show",
+    health:find("No errors in the fold expression or the fold line", 1, true) ~= nil,
+    true
+  )
+  vim.cmd("bwipeout!")
+  leave(server)
+
+  -- tabs: at the start of a line they are drawn as when it is open
+  buf, server = folded("tabs.txt", {
+    "\tif x {", --   1
+    "\t\ty", --      2
+    "\t}", --        3
+    "\tif x {", --   4
+    "\t\ty", --      5
+    "\t}", --        6
+    "a\tb = {", --   7
+    "\t1,", --       8
+    "}", --          9
+    "a\tb = {", --  10
+    "\t1,", --      11
+    "}", --         12
+  }, { { 0, 2 }, { 3, 5 }, { 6, 8 }, { 9, 11 } })
+  vim.cmd("1foldclose | 7foldclose")
+  vim.cmd("redraw")
+  check("a line that starts with tabs is drawn closed as it is open", { row(1), row(2) }, {
+    "    if x { ... }",
+    "    if x {",
+  })
+  -- (what a tab after text is as wide as depends on where it stands: here
+  -- three columns, and the fold line draws four)
+  check("known limit: a tab after text is drawn a whole tab wide, so what follows it moves", { row(5), row(6) }, {
+    "a    b = { ... }",
+    "a   b = {",
+  })
+  local unsound = {}
+  for _, first in ipairs({ 1, 7 }) do
+    for index, c in ipairs(line.cells(line.build(buf, first, first + 2))) do
+      local there = c.lnum
+        and vim.api.nvim_buf_get_lines(buf, c.lnum - 1, c.lnum, false)[1]:sub(c.col + 1, c.col + #c.ch)
+      if c.lnum and there ~= c.ch and not (there == "\t" and c.ch == " ") then
+        unsound[#unsound + 1] = ("the fold at %d, cell %d: %s"):format(first, index, vim.inspect(c))
+      end
+    end
+  end
+  check("every cell of a built line that names a place holds what is there, a tab's cells the tab", unsound, {})
+  leave(server)
+
+  -- which windows draw their folds the plugin's way ------------------------------------------
+
+  vim.cmd("silent only")
+  file("b.txt", { "one", "  two", "  three", "four" })
+  check("a window that folds a file the plugin's way; what the window starts every buffer with is not touched", {
+    vim.wo.foldtext,
+    vim.go.foldtext,
+  }, { ours, vims })
+  vim.cmd("split")
+  check("a window split from it", vim.wo.foldtext, ours)
+  vim.cmd("close")
+  vim.cmd("help help")
+  check("a help window is left with Vim's", { vim.bo.buftype, vim.wo.foldtext }, { "help", vims })
+  vim.cmd("helpclose")
+
+  -- a fold line chosen for the window in particular, as a filetype plugin would
+  vim.filetype.add({ extension = { own = "own" } })
+  local group = vim.api.nvim_create_augroup("crease_test_drawn", { clear = true })
+  vim.api.nvim_create_autocmd("FileType", {
+    group = group,
+    pattern = "own",
+    command = "setlocal foldtext=CreaseTestOwn()",
+  })
+  file("c.own", { "one", "  two", "  three", "four" })
+  check("a window with a fold line of its own keeps it, and folds the plugin's way all the same", {
+    vim.bo.filetype,
+    vim.wo.foldtext,
+    vim.wo.foldexpr == require("crease.options").foldexpr,
+  }, { "own", "CreaseTestOwn()", true })
+  -- one that the configuration gave every window
+  vim.cmd("set foldtext=")
+  file("d.txt", { "one", "  two", "  three", "four" })
+  check("a fold line that every window was told to have gives way", { vim.wo.foldtext, vim.go.foldtext }, { ours, "" })
+  vim.go.foldtext = vims
+
+  -- not a file after all
+  vim.cmd("enew")
+  check("a new, empty buffer is a file to be", { vim.wo.foldmethod, vim.wo.foldtext }, { "expr", ours })
+  vim.bo.buftype = "nofile"
+  check("made into a scratch buffer, its window is given back, fold line and all", {
+    vim.wo.foldmethod,
+    vim.wo.foldtext,
+  }, { "manual", vims })
+  vim.cmd("bwipeout!")
+
+  -- diff mode folds what did not change: no block of code
+  vim.fn.writefile({ "same", "same", "same", "same", "same", "same", "same", "same", "left" }, dir .. "/left.txt")
+  vim.fn.writefile({ "same", "same", "same", "same", "same", "same", "same", "same", "right" }, dir .. "/right.txt")
+  local function both()
+    local out = {}
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      out[#out + 1] = vim.wo[win].foldmethod .. " | " .. vim.wo[win].foldtext
+    end
+    return out
+  end
+  vim.cmd("silent only")
+  vim.cmd.edit(path("left.txt"))
+  check("before a diff", both(), { "expr | " .. ours })
+  vim.cmd("diffsplit " .. path("right.txt"))
+  check("in diff mode the folds are diff's and the fold line Vim's, in both windows", both(), {
+    "diff | " .. vims,
+    "diff | " .. vims,
+  })
+  vim.cmd("redraw")
+  check("and reads as Vim's", row(1):find("+--  2 lines: same", 1, true) ~= nil, true)
+  vim.cmd("diffoff!")
+  t.wait(20)
+  check("diff mode left: the plugin's folds and fold line again", both(), { "expr | " .. ours, "expr | " .. ours })
+  vim.cmd("silent only")
+
+  -- Neovims started as people start theirs
+  local setup = "require('crease').setup()\n"
+  local reads = "return { vim.bo.buftype, vim.wo.foldmethod, vim.wo.foldtext }"
+  local child = lib.child({ cwd = dir, init = setup, args = { "b.txt" } })
+  check("setup() in the init: a file from the command line", child.lua(reads), { "", "expr", ours })
+  child.lua("vim.cmd('split') vim.cmd('terminal true')")
+  check("a terminal in a window split from it is left with Vim's", child.lua(reads), { "terminal", "manual", vims })
+  child.stop()
+  child = lib.child({ cwd = dir, args = { "b.txt" } })
+  check("no setup(): Vim's", child.lua(reads), { "", "manual", vims })
+  child.lua(setup)
+  check("setup() called late: the window that is there", child.lua(reads), { "", "expr", ours })
+  child.stop()
+  child = lib.child({ cwd = dir, init = setup, args = { "-d", "left.txt", "right.txt" } })
+  check("started in diff mode: Vim's", child.lua(reads), { "", "diff", vims })
+  child.lua("vim.cmd('diffoff!')")
+  check("and the plugin's once it is left", child.lua(reads), { "", "expr", ours })
+  child.stop()
+
+  -- the switches
+  local count = 0
+  --- How a file opened after setup(opts) folds and draws its folds.
+  local function after(opts)
+    crease.setup(opts)
+    count = count + 1
+    file("switch" .. count .. ".txt", { "one", "  two", "  three", "four" })
+    return { vim.wo.foldmethod, vim.wo.foldtext }
+  end
+  check("`line.enabled` off: the folds, and Vim's fold line", after({ line = { enabled = false } }), { "expr", vims })
+  check("`options.foldtext` off: the same", after({ options = { foldtext = false } }), { "expr", vims })
+  check("`options` off: neither", after({ options = false }), { "manual", vims })
+  -- any fold can be drawn, however it was made
+  vim.cmd("setlocal foldtext=" .. ours)
+  vim.cmd("2,3fold")
+  check("the fold line set by hand draws a fold made by hand", vim.fn.foldtextresult(2), "  two ...")
+  vim.cmd("normal! zE")
+  check("`options.foldexpr` off: neither", after({ options = { foldexpr = false } }), { "manual", vims })
+  vim.cmd("setlocal foldmethod=expr foldexpr=" .. require("crease.options").foldexpr)
+  vim.cmd("doautocmd BufWinEnter")
+  check("but a window made to fold the plugin's way by hand gets the fold line with the folds", {
+    vim.wo.foldmethod,
+    vim.wo.foldtext,
+  }, { "expr", ours })
+  check("the defaults again", after(), { "expr", ours })
+end)

@@ -20,6 +20,9 @@ local config = require("crease.config")
 --- What 'foldexpr' is set to.
 M.foldexpr = "v:lua.require'crease'.foldexpr()"
 
+--- What 'foldtext' is set to.
+M.foldtext = "v:lua.require'crease'.foldtext()"
+
 --- Fold expressions that are nobody's choice: Vim's default, and the one
 --- Neovim's Lua filetype plugin gives every Lua file.
 local unchosen = { ["0"] = true, ["v:lua.vim.treesitter.foldexpr()"] = true }
@@ -58,6 +61,26 @@ local function take()
   return true
 end
 
+--- The fold line goes with the folds. Have the current window draw its
+--- closed folds the plugin's way if it folds the plugin's way, unless it
+--- draws them a way of its own (a 'foldtext' that is neither Vim's default
+--- nor what the window starts every buffer with). A window that has the
+--- plugin's fold line and folds another way by now gives it back: diff
+--- mode folds what did not change, which is no block of code.
+local function draw()
+  if not (config.options.options.foldtext and config.options.line.enabled) then
+    return
+  end
+  local text = vim.wo.foldtext
+  if ours() then
+    if text == "foldtext()" or text == vim.go.foldtext then
+      vim.wo[0][0].foldtext = M.foldtext
+    end
+  elseif text == M.foldtext then
+    vim.cmd("noautocmd setlocal foldtext<")
+  end
+end
+
 --- The buffers each window has been seen with: a file's folds are opened
 --- once, when a window first shows it, and after that its fold level is
 --- its user's (`zM` stays `zM` when the file is read again).
@@ -91,7 +114,9 @@ end
 function M.claim(buf, how)
   for _, win in ipairs(buf and vim.fn.win_findbuf(buf) or vim.api.nvim_list_wins()) do
     vim.api.nvim_win_call(win, function()
-      if take() and how then
+      local taken = take()
+      draw()
+      if taken and how then
         open(how == "anew")
       end
     end)
@@ -108,6 +133,7 @@ local function release(buf)
       if ours() and not file() then
         vim.cmd("noautocmd setlocal foldmethod< foldexpr< foldlevel<")
       end
+      draw()
     end)
   end
 end
@@ -121,7 +147,8 @@ end
 --- taken back a way of folding of its own: that is put right too.
 function M.setup()
   local group = vim.api.nvim_create_augroup("crease_options", { clear = true })
-  if not config.options.options.foldexpr then
+  local switches = config.options.options
+  if not (switches.foldexpr or (switches.foldtext and config.options.line.enabled)) then
     return
   end
   -- The windows there are. While Neovim is starting, a window may already
@@ -165,7 +192,8 @@ function M.setup()
     end,
   })
   -- diff mode switched off puts back the options from before it, which
-  -- may be from before the plugin
+  -- may be from before the plugin; switched on, it folds its own way, and
+  -- the fold line is Vim's again
   vim.api.nvim_create_autocmd("OptionSet", {
     group = group,
     pattern = "diff",
@@ -174,6 +202,8 @@ function M.setup()
         vim.schedule(function()
           M.claim(nil, "shown")
         end)
+      else
+        draw()
       end
     end,
   })

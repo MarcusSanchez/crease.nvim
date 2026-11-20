@@ -7,6 +7,7 @@ CONTENTS                                                              *crease*
     Setup ............................... |crease-setup|
     Options ............................. |crease-options|
     Vim options ......................... |crease-vim-options|
+    The fold line ....................... |crease-line|
     Functions ........................... |crease-functions|
 
 ==============================================================================
@@ -26,9 +27,10 @@ are running are taken up as they are.
 
 Run |:checkhealth| `crease` to check the installation: it says whether
 setup() has been called. It also shows an error raised inside the fold
-expression: Neovim itself discards those, and a file is left without folds
-and without a message. The plugin says so the first time it happens, and
-keeps that error for the health check.
+expression or the fold line: Neovim itself discards those, and a file is
+left without folds, or a fold without its line, and without a message. The
+plugin says so the first time it happens, and keeps that error for the
+health check.
 
 ==============================================================================
 OPTIONS                                                       *crease-options*
@@ -41,9 +43,11 @@ Every option is optional. The defaults: >lua
       sources = { lsp = true, treesitter = true, indent = true },
       -- the Vim options it sets in the windows it takes over, or false to
       -- leave every window alone (|crease-vim-options|)
-      options = { foldexpr = true, foldlevel = true },
+      options = { foldexpr = true, foldlevel = true, foldtext = true },
       -- close import blocks when a file opens
       close_imports = true,
+      -- draw a closed fold as a line of code (|crease-line|)
+      line = { enabled = true },
     })
 <
 A name that is no option, or a value of the wrong kind, is an error, and
@@ -54,7 +58,6 @@ These belong to parts of the plugin that are not written yet. They are
 accepted and do nothing: >lua
 
       persist = { enabled = true, dir = vim.fn.stdpath("state") .. "/crease" },
-      line = { enabled = true },
       caret = { enabled = true, hide_cursor = true },
       search = { visit = true },
       integrations = { flash = "auto" }, -- "auto" | true | false
@@ -62,7 +65,7 @@ accepted and do nothing: >lua
 ==============================================================================
 VIM OPTIONS                                               *crease-vim-options*
 
-The plugin sets three options, in the windows it takes over, and no others.
+The plugin sets four options, in the windows it takes over, and no others.
 `options = false` leaves every window alone.
 
 Vim's fold options are local to a window, so nothing is set in advance. A
@@ -110,9 +113,44 @@ window is given back.
     fold level to it. A modeline that asks for level 0 cannot be told from
     Vim's default, and gets 99.
 
+'foldtext'                                                 `options.foldtext`
+    Set to the plugin's fold line (|crease-line|) in a window that folds
+    the plugin's way. The fold line goes with the folds: a window that
+    folds another way keeps Vim's, and one that goes into diff mode gets
+    Vim's back for as long as it is in it.
+
+    A window whose 'foldtext' was chosen for it in particular (a
+    `:setlocal`, a filetype plugin) keeps it. One that your configuration
+    gave to every window (`:set foldtext=`) gives way, as with the fold
+    method. Vim's own fold line cannot be told from no choice at all: to
+    keep it where the plugin folds, switch this off.
+
+    With the switch off, or with `line = { enabled = false }`, 'foldtext'
+    is left alone. Set it yourself where you want the plugin's fold line,
+    which can draw any fold, however it was made: >vim
+        setlocal foldtext=v:lua.require'crease'.foldtext()
+<
 Saved sessions and views record the fold options of their windows. One saved
 before the plugin was installed is taken over when it is loaded; one saved
 with the plugin set up loads the plugin's expression, and needs the plugin.
+
+==============================================================================
+THE FOLD LINE                                                    *crease-line*
+
+A closed fold is drawn as the code it hides would read on one line: its
+first line in the colours it has when open, three dots for what is hidden,
+and what closes it. >
+    func main() { ... }
+    if a then ... elseif b then ... else ... end
+    int add( ... ) { ... }
+    import ...
+    /** ... */
+<
+The line scrolls sideways with the rest of the window ('nowrap'); Vim's own
+fold line stays where it is.
+
+If the fold line fails, the fold is drawn as Vim draws it, and the error
+is kept for |:checkhealth|.
 
 ==============================================================================
 FUNCTIONS                                                   *crease-functions*
@@ -124,5 +162,10 @@ require("crease").setup({opts})                               *crease.setup()*
 require("crease").foldexpr({lnum})                         *crease.foldexpr()*
     The fold level of line {lnum} of the current buffer (|v:lnum| if not
     given), for 'foldexpr'.
+
+require("crease").foldtext()                               *crease.foldtext()*
+    The fold line of the closed fold Vim is drawing (|v:foldstart| to
+    |v:foldend|), for 'foldtext': a list of pieces of text, each with its
+    highlight group.
 
  vim:tw=78:ts=8:noet:ft=help:norl:

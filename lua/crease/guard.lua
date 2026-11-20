@@ -22,18 +22,18 @@ local function describe(err)
 end
 
 --- Call `fn` with the arguments given. If it raises, remember the error
---- under `what` (the first time), say so (once), and return `fallback`.
+--- under `what` (the first time) and say so (once).
 ---@param what string the entry point, as a reader would name it
----@param fallback any
 ---@param fn function
-function M.call(what, fallback, fn, ...)
+---@return boolean ok, any result what `fn` returned, if it did not raise
+function M.try(what, fn, ...)
   -- (where it was raised is worked out for the first failure only: a fold
   -- expression that fails does so on every line, at every rebuild)
   local ok, result = xpcall(fn, function(err)
     return M.errors[what] == nil and describe(err) or true
   end, ...)
   if ok then
-    return result
+    return true, result
   end
   M.counts[what] = (M.counts[what] or 0) + 1
   if not M.errors[what] then
@@ -42,6 +42,18 @@ function M.call(what, fallback, fn, ...)
     vim.schedule(function()
       vim.notify(("crease: %s failed, and will not say so again: %s"):format(what, first), vim.log.levels.ERROR)
     end)
+  end
+  return false
+end
+
+--- The same, returning what `fn` returns, or `fallback` if it raises.
+---@param what string
+---@param fallback any
+---@param fn function
+function M.call(what, fallback, fn, ...)
+  local ok, result = M.try(what, fn, ...)
+  if ok then
+    return result
   end
   return fallback
 end

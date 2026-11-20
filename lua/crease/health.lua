@@ -19,7 +19,7 @@ function M.check()
   local guard = require("crease.guard")
   local errors = guard.errors
   if next(errors) == nil then
-    vim.health.ok("No errors in the fold expression")
+    vim.health.ok("No errors in the fold expression or the fold line")
   end
   for what, err in pairs(errors) do
     vim.health.error(

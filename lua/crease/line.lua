@@ -559,6 +559,14 @@ function M.build(buf, first_lnum, last_lnum)
   return imports(f) or block_comment(f) or (own and own(f, highlighted)) or tail(f, walk(f))
 end
 
+--- The text as Vim's characters, if it is not one to a byte: a letter
+--- with the accents joined to it is one, and so is a flag of two code
+--- points. They are the places a cursor can be.
+---@return string[]? characters nil where every byte is a character
+local function characters(text)
+  return text:find("[\128-\255]") and vim.fn.split(text, [[\zs]]) or nil
+end
+
 --- The fold line's cells, one per displayed character: `ch`, and for a
 --- character drawn from a buffer line the line and 0-based byte column it
 --- stands for (each space of an expanded tab stands for the tab).
@@ -567,27 +575,20 @@ end
 function M.cells(chunks)
   local cells = {}
   for _, c in ipairs(chunks) do
-    if c[3] then
-      local raw, text = c[5], c[1]
+    local lnum, text = c[3], c[1]
+    local raw, width = lnum and c[5] or text, 1
+    if lnum then
       local ntabs = select(2, raw:gsub("\t", ""))
-      local width = ntabs > 0 and (#text - (#raw - ntabs)) / ntabs or 1
-      local starts = vim.str_utf_pos(raw)
-      for n, b in ipairs(starts) do
-        local ch = raw:sub(b, (starts[n + 1] or #raw + 1) - 1)
-        if ch == "\t" then
-          for _ = 1, width do
-            cells[#cells + 1] = { ch = " ", hl = c[2], lnum = c[3], col = c[4] + b - 1 }
-          end
-        else
-          cells[#cells + 1] = { ch = ch, hl = c[2], lnum = c[3], col = c[4] + b - 1 }
-        end
+      width = ntabs > 0 and (#text - (#raw - ntabs)) / ntabs or 1
+    end
+    local parts, byte = characters(raw), 0
+    for n = 1, parts and #parts or #raw do
+      local ch = parts and parts[n] or raw:sub(n, n)
+      local tab = lnum and ch == "\t"
+      for _ = 1, tab and width or 1 do
+        cells[#cells + 1] = { ch = tab and " " or ch, hl = c[2], lnum = lnum, col = lnum and c[4] + byte }
       end
-    else
-      local text = c[1]
-      local starts = vim.str_utf_pos(text)
-      for n, b in ipairs(starts) do
-        cells[#cells + 1] = { ch = text:sub(b, (starts[n + 1] or #text + 1) - 1), hl = c[2] }
-      end
+      byte = byte + #ch
     end
   end
   return cells
@@ -595,72 +596,78 @@ end
 
 --- The chunks as 'foldtext' takes them, `{ text, group }` only, with the
 --- cell at index `cursor` (if any) drawn as the caret, and the first
---- `leftcol` cells dropped: Vim draws a fold line from column one however
+--- `leftcol` columns dropped: Vim draws a fold line from column one however
 --- far the window is scrolled sideways, so with 'nowrap' a folded line
---- stayed put while every real line scrolled away.
+--- stayed put while every real line scrolled away. A cell is a character,
+--- and a character may be two columns wide: one cut in half by the
+--- window's edge is drawn `<`, as Vim draws it in a line that is open.
 ---@param chunks crease.line.Chunk[]
 ---@param cursor integer?
 ---@param leftcol integer?
+---@param labels table<integer, string[]>?
 function M.render(chunks, cursor, leftcol, labels)
-  local skip = leftcol or 0
-  -- what to draw differently, by cell (past the scrolled-off ones): a
-  -- label's text and highlight, the caret's highlight over the cell's own
+  -- what to draw differently, by cell: a label's text and highlight, the
+  -- caret's highlight over the cell's own
   local marks = {} ---@type table<integer, { text: string?, hl: string }>
   for cell, l in pairs(labels or {}) do
-    if cell > skip then
-      marks[cell - skip] = { text = l[1], hl = l[2] }
-    end
+    marks[cell] = { text = l[1], hl = l[2] }
   end
-  if cursor and cursor > skip then
-    local m = marks[cursor - skip]
-    marks[cursor - skip] = { text = m and m.text, hl = "FoldCursor" }
+  if cursor then
+    marks[cursor] = { text = marks[cursor] and marks[cursor].text, hl = "FoldCursor" }
   end
-  local out, seen = {}, 0
+  local marked = next(marks) ~= nil
+  local skip = leftcol or 0 -- columns still to drop
+  local out, seen = {}, 0 -- seen: the cells gone by
   for _, c in ipairs(chunks) do
-    local text = c[1]
-    if skip > 0 then
-      local n = vim.fn.strchars(text)
-      if n <= skip then
-        skip = skip - n
-        text = ""
-      else
-        text = vim.fn.strcharpart(text, skip)
-        skip = 0
+    local text, group = c[1], c[2]
+    local parts = characters(text)
+    local count = parts and #parts or #text
+    local touched = skip > 0
+    if marked and not touched then
+      for cell = seen + 1, seen + count do
+        if marks[cell] then
+          touched = true
+          break
+        end
       end
     end
-    local n = vim.fn.strchars(text)
-    local marked = false
-    for cell = seen + 1, seen + n do
-      if marks[cell] then
-        marked = true
-        break
-      end
-    end
-    if not marked then
+    if not touched then
       if text ~= "" then
-        out[#out + 1] = { text, c[2] }
+        out[#out + 1] = { text, group }
       end
+    elseif not parts and skip >= count then
+      skip = skip - count
     else
       local run = "" -- the chunk's unmarked characters, kept together
-      for i = 0, n - 1 do
-        local ch, m = vim.fn.strcharpart(text, i, 1), marks[seen + i + 1]
-        if m then
-          if run ~= "" then
-            out[#out + 1] = { run, c[2] }
-            run = ""
-          end
-          out[#out + 1] = { m.text or ch, m.hl }
+      for n = 1, count do
+        local ch = parts and parts[n] or text:sub(n, n)
+        local columns = #ch == 1 and 1 or vim.fn.strwidth(ch)
+        if skip > 0 and skip >= columns then
+          skip = skip - columns
         else
-          run = run .. ch
+          local m = marks[seen + n]
+          local drawn, hl = m and m.text or ch, m and m.hl
+          if skip > 0 then -- two columns wide, and the window's edge between them
+            drawn, hl, skip = string.rep("<", columns - skip), "NonText", 0
+          end
+          if hl then
+            if run ~= "" then
+              out[#out + 1] = { run, group }
+              run = ""
+            end
+            out[#out + 1] = { drawn, hl }
+          else
+            run = run .. ch
+          end
         end
       end
       if run ~= "" then
-        out[#out + 1] = { run, c[2] }
+        out[#out + 1] = { run, group }
       end
     end
-    seen = seen + n
+    seen = seen + count
   end
-  local past = marks[seen + 1] -- a label after the line's last character
+  local past = skip == 0 and marks[seen + 1] -- a label after the line's last character
   if past and past.text then
     out[#out + 1] = { past.text, past.hl }
   end

@@ -1,6 +1,8 @@
 local M = {}
 
 local config = require("crease.config")
+local guard = require("crease.guard")
+local line = require("crease.line")
 local options = require("crease.options")
 local ranges = require("crease.ranges")
 
@@ -19,6 +21,20 @@ end
 ---@return string
 function M.foldexpr(lnum)
   return ranges.foldexpr(lnum)
+end
+
+--- What 'foldtext' calls: the fold line of the closed fold being drawn
+--- (v:foldstart to v:foldend), as chunks of text and highlight group. An
+--- error in here would be swallowed by Neovim like one in the fold
+--- expression: it is kept for :checkhealth, said once, and the fold is
+--- drawn as Vim would draw it.
+---@return string[][]|string
+function M.foldtext()
+  local ok, drawn = guard.try("the fold line", line.text)
+  if ok then
+    return drawn
+  end
+  return vim.fn.foldtext()
 end
 
 return M

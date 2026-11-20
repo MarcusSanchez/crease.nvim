@@ -9,13 +9,14 @@ local M = {}
 ---@class crease.Options which Vim options setup() takes over; false for none of them
 ---@field foldexpr boolean 'foldmethod' and 'foldexpr', in each window a file is shown in, unless it folds a way somebody chose
 ---@field foldlevel boolean 'foldlevel' to 99 in a window as it is taken, if it is still 0: its folds start open
+---@field foldtext boolean 'foldtext', in each window that folds the plugin's way, unless it has one of its own
 
 ---@class crease.Persist
 ---@field enabled boolean closed folds survive closing the file
 ---@field dir string where they are kept, one file per path
 
 ---@class crease.Line
----@field enabled boolean draw the fold line; off leaves 'foldtext' alone
+---@field enabled boolean draw closed folds as a line of code; off leaves 'foldtext' alone
 
 ---@class crease.Caret
 ---@field enabled boolean a caret that walks the fold line
@@ -38,7 +39,7 @@ local M = {}
 ---@field integrations crease.Integrations
 M.defaults = {
   sources = { lsp = true, treesitter = true, indent = true },
-  options = { foldexpr = true, foldlevel = true },
+  options = { foldexpr = true, foldlevel = true, foldtext = true },
   close_imports = true,
   persist = { enabled = true, dir = vim.fn.stdpath("state") .. "/crease" },
   line = { enabled = true },
@@ -101,7 +102,7 @@ function M.set(opts)
   opts = vim.deepcopy(opts or {})
   validate(opts, M.defaults, "")
   if type(opts.options) == "boolean" then
-    opts.options = { foldexpr = opts.options, foldlevel = opts.options }
+    opts.options = { foldexpr = opts.options, foldlevel = opts.options, foldtext = opts.options }
   end
   M.options = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts)
   M.configured = true
