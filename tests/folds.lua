@@ -66,6 +66,88 @@ lib.run(function(t)
     { false, "2..6 9..10" }
   )
 
+  -- A closed fold whose parent starts on the same line (2..4 in 2..6): a
+  -- miss that touches it must not leave the parent closed in its place.
+  indent({ 0, 2, 2, 2, 1, 1, 0 })
+  folds.close_exact(2, 4)
+  check("a miss at a closed fold leaves its parent open", { folds.close_exact(1, 3), closed() }, { false, "2..4" })
+  check("the parent itself still closes", { folds.close_exact(2, 6), closed() }, { true, "2..6" })
+
+  -- Against Vim's own account of which folds there are (the runs of lines
+  -- at least so deep), on random structures: from everything open, every
+  -- pair of lines closes that fold and no other, or nothing; with some
+  -- folds closed already, a miss leaves the window as it was.
+  local function existing(count)
+    local set, deepest = {}, 0
+    for line = 1, count do
+      deepest = math.max(deepest, vim.fn.foldlevel(line))
+    end
+    for depth = 1, deepest do
+      local from
+      for line = 1, count + 1 do
+        local deep = line <= count and vim.fn.foldlevel(line) >= depth
+        if deep and not from then
+          from = line
+        elseif not deep and from then
+          set[from .. ":" .. (line - 1)] = true
+          from = nil
+        end
+      end
+    end
+    return set
+  end
+  math.randomseed(7)
+  local wrong = {}
+  for structure = 1, 40 do
+    local levels, level = {}, 0
+    for line = 1, 12 do
+      -- every other structure steps a level at a time; the rest jump, so
+      -- folds within folds can share their first or last line
+      level = structure % 2 == 0 and math.random(0, 3) or math.max(0, math.min(3, level + math.random(-1, 1)))
+      levels[line] = level
+    end
+    indent(levels)
+    local exists = existing(#levels)
+    local function note(what, s, e, got)
+      if #wrong < 5 then
+        wrong[#wrong + 1] = ("%s: levels %s, close_exact(%d, %d): %s"):format(what, table.concat(levels), s, e, got)
+      end
+    end
+    for s = 1, #levels - 1 do
+      for e = s + 1, #levels do
+        vim.cmd("normal! zR")
+        local did, after = folds.close_exact(s, e), keys()
+        local should = exists[s .. ":" .. e] == true
+        if did ~= should or after ~= (should and (s .. ":" .. e) or "") then
+          note("from open", s, e, ("%s, closed %s"):format(tostring(did), after))
+        end
+      end
+    end
+    local all = vim.tbl_keys(exists)
+    table.sort(all)
+    for _ = 1, 6 do
+      vim.cmd("normal! zR")
+      for _, key in ipairs(all) do
+        local s, e = key:match("(%d+):(%d+)")
+        if math.random() < 0.35 and tonumber(e) > tonumber(s) then
+          folds.close_exact(tonumber(s), tonumber(e))
+        end
+      end
+      local before = keys()
+      local s = math.random(1, #levels - 1)
+      local e = math.random(s + 1, #levels)
+      local did, after = folds.close_exact(s, e), keys()
+      local shown = vim.fn.foldclosed(s) == s and vim.fn.foldclosedend(s) == e
+      if (not did and after ~= before) or (did and not (shown and exists[s .. ":" .. e])) then
+        note("with " .. before .. " closed", s, e, ("%s, closed %s"):format(tostring(did), after))
+      end
+    end
+  end
+  check("close_exact closes that fold or nothing, on 40 random structures", wrong, {})
+  indent(nested)
+  folds.close_exact(9, 10)
+  folds.close_exact(2, 6)
+
   -- each window has its own
   local first = vim.api.nvim_get_current_win()
   vim.cmd("split")
@@ -116,6 +198,45 @@ lib.run(function(t)
   vim.api.nvim_win_set_buf(first, buf)
   check("so is a window that shows another buffer", closed(first), "")
   check("nothing to restore is no error", pcall(folds.restore, buf, nil), true)
+
+  -- 0 is the current buffer, and none of this moves the cursor: not a
+  -- close, not a miss that closes and reopens another fold on its way
+  indent(nested)
+  folds.close_exact(2, 6)
+  check("snapshot(0) is the current buffer's", spans(folds.snapshot(0)[first]), "2..6")
+  local zero = folds.snapshot(0)
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(first, { 5, 4 })
+  folds.restore(0, zero)
+  check("restore(0, ...) closes in it", closed(first), "2..6")
+  check("with the cursor where it was, inside the fold", vim.api.nvim_win_get_cursor(first), { 5, 4 })
+  vim.cmd("normal! zR")
+  check(
+    "a miss leaves the cursor too",
+    { folds.close_exact(2, 5), vim.api.nvim_win_get_cursor(first) },
+    { false, { 5, 4 } }
+  )
+
+  -- a window in another tab page is reached like any other
+  folds.close_exact(8, 11)
+  vim.cmd("tabnew")
+  local elsewhere = vim.api.nvim_get_current_win()
+  local across = folds.snapshot(buf)
+  check("a snapshot reaches a window in another tab page", spans(across[first]), "8..11")
+  vim.api.nvim_win_call(first, function()
+    vim.cmd("normal! zR")
+  end)
+  folds.restore(buf, across)
+  check("and so does restore", closed(first), "8..11")
+  check("without leaving the window it was called from", vim.api.nvim_get_current_win(), elsewhere)
+  vim.cmd("tabclose")
+
+  -- folding switched off in the window
+  vim.cmd("normal! zR")
+  vim.wo.foldenable = false
+  check("with 'nofoldenable' nothing closes", { folds.close_exact(2, 6), closed(first) }, { false, "" })
+  check("and the option is left alone", vim.wo.foldenable, false)
+  vim.wo.foldenable = true
 
   -- folds that are open for the moment and count as closed
   indent(nested)

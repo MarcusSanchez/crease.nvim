@@ -63,7 +63,9 @@ end
 --- closing nothing else; false if no fold has exactly those lines.
 --- `foldclose` at a line closes the innermost open fold holding it (or
 --- the parent of a closed one), so try each line of the target, undoing
---- a close that turned out to be some other fold.
+--- a close that turned out to be some other fold. Which fold closed is
+--- told by both its ends: the parent of a closed fold may start on the
+--- same line.
 ---@return boolean
 function M.close_exact(start, stop)
   local function closed()
@@ -74,13 +76,13 @@ function M.close_exact(start, stop)
   end
   local l = start
   while l <= stop do
-    local before = vim.fn.foldclosed(l)
+    local before, before_end = vim.fn.foldclosed(l), vim.fn.foldclosedend(l)
     vim.cmd(("silent! %dfoldclose"):format(l))
     local s, e = vim.fn.foldclosed(l), vim.fn.foldclosedend(l)
     if closed() then
       return true
     end
-    if s == before then
+    if s == before and e == before_end then
       l = s == -1 and l + 1 or e + 1 -- nothing closed here: no fold holds this line
     else
       vim.cmd(("silent! %d,%dfoldopen"):format(l, l)) -- not it: undo
@@ -95,8 +97,10 @@ end
 
 --- The closed folds in every window showing the buffer, to put back after
 --- its fold structure is rebuilt.
+---@param buf integer 0 for the current one
 ---@return table<integer, crease.Fold[]>
 function M.snapshot(buf)
+  buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
   local out = {}
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     out[win] = M.closed(win)
@@ -106,8 +110,10 @@ end
 
 --- Close again what `snapshot` found closed, where the new structure has
 --- the same fold.
+---@param buf integer 0 for the current one
 ---@param closed table<integer, crease.Fold[]>
 function M.restore(buf, closed)
+  buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
   for win, folds in pairs(closed or {}) do
     if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf then
       vim.api.nvim_win_call(win, function()
