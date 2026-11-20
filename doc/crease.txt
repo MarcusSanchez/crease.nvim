@@ -117,8 +117,9 @@ window is given back.
 'foldtext'                                                 `options.foldtext`
     Set to the plugin's fold line (|crease-line|) in a window that folds
     the plugin's way. The fold line goes with the folds: a window that
-    folds another way keeps Vim's, and one that goes into diff mode gets
-    Vim's back for as long as it is in it.
+    folds another way keeps Vim's, and one that comes to fold another way
+    (diff mode, a `:setlocal foldmethod=`) gets Vim's back for as long as
+    it does.
 
     A window whose 'foldtext' was chosen for it in particular (a
     `:setlocal`, a filetype plugin) keeps it. One that your configuration
@@ -148,14 +149,19 @@ and what closes it. >
     /** ... */
 <
 The colours are those of the open line, wherever they come from:
-treesitter where it colours the buffer, Vim's own syntax where it does not
-(on a Neovim with no parsers added, that is most languages), and over
-either what a language server's semantic tokens or another plugin lays on
-it. A file nothing colours has a plain fold line.
+treesitter where it colours the buffer (a language inside another
+included), Vim's own syntax where it does not (on a Neovim with no parsers
+added, that is most languages), and what a language server's semantic
+tokens or another plugin lays on it, each by its priority. A file nothing
+colours has a plain fold line.
+
+What closes the fold is shown if the last line starts with it: a bracket,
+a closing tag, a closing keyword, or a quote where the first line left one
+open.
 
 The line scrolls sideways with the rest of the window ('nowrap'); Vim's own
 fold line stays where it is. A tab in it is as wide as it is in the open
-line.
+line (but with 'list' showing tabs as `^I`, it is still drawn as a tab).
 
 Vim fills the rest of a fold's row with a character, a dot unless
 'fillchars' names another. A line of code ends where it ends: the plugin
@@ -170,11 +176,15 @@ CreaseEllipsis  What is drawn and does not stand there in the buffer: the
                                                 *hl-CreaseCaret*
 CreaseCaret     The caret on a fold line (not here yet). Reversed.
                                                 *hl-CreaseText*
-CreaseText      Text that nothing colours. It has the colour of ordinary
-                text (the foreground of |hl-Normal|), as in an open line,
-                worked out again at every change of colourscheme.
+CreaseText      Text that nothing colours, and text in a group that sets
+                no colour for text (bold alone, say). It has the colour of
+                ordinary text (the foreground of |hl-Normal|), as in an
+                open line, worked out again when the colourscheme or
+                'background' changes.
 
-A colourscheme's definition of any of these, or your own, stands. The
+A colourscheme's definition of any of these stands, and so does your own:
+set it as you set any highlight, after the colourscheme is loaded or in a
+|ColorScheme| autocommand, since loading a colourscheme clears it. The
 whole line is on the background of |hl-Folded|. To have uncoloured text in
 that group's colour as well: >vim
     highlight link CreaseText Folded

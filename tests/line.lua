@@ -43,6 +43,15 @@ lib.run(function(t)
             vim.inspect(c)
           )
         end
+      elseif not (c[1] == " ... " or c[1] == " ..." or c[1]:match("^{ return .* }$")) then
+        -- (what has no place in the buffer is the dots, or Go's error check in one piece)
+        unsound[#unsound + 1] = ("%s %d..%d, chunk %d has no place: %s"):format(
+          vim.fn.bufname(),
+          first,
+          last,
+          index,
+          vim.inspect(c)
+        )
       elseif c[4] or c[5] then
         unsound[#unsound + 1] = ("%s %d..%d, chunk %d has a column and no line"):format(
           vim.fn.bufname(),
@@ -305,6 +314,44 @@ lib.run(function(t)
     }
   )
   vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+  -- extmarks as Neovim draws them: by priority against treesitter's own, from
+  -- wherever they begin, and not at all without an end
+  vim.api.nvim_buf_set_extmark(lua, ns, 0, 6, { hl_group = "CreaseTestColour", priority = 200 })
+  vim.api.nvim_buf_set_extmark(lua, ns, 0, 0, { virt_text = { { "x", "CreaseTestColour" } }, priority = 200 })
+  check("an extmark with no end, or with no group, colours nothing", {
+    piece(chunks(1, 3), "local"),
+    piece(chunks(1, 3), "function"),
+  }, { { "@keyword.lua", 1, 0 }, { "@keyword.function.lua", 1, 6 } })
+  vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+  vim.api.nvim_buf_set_extmark(lua, ns, 0, 0, { end_col = 5, hl_group = "CreaseTestColour", priority = 95 })
+  check("an extmark of lower priority than treesitter's stays under it", piece(chunks(1, 3), "local"), {
+    "@keyword.lua",
+    1,
+    0,
+  })
+  vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+  vim.api.nvim_buf_set_extmark(
+    lua,
+    ns,
+    2,
+    2,
+    { end_row = 3, end_col = 2, hl_group = "CreaseTestColour", priority = 200 }
+  )
+  check("an extmark begun on a line above colours this one from its start", piece(chunks(4, 10), "if"), {
+    "CreaseTestColour",
+    4,
+    0,
+  })
+  vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+  vim.api.nvim_set_hl(0, "CreaseTestTerminal", { ctermfg = 9 })
+  vim.api.nvim_buf_set_extmark(lua, ns, 0, 0, { end_col = 5, hl_group = "CreaseTestTerminal", priority = 200 })
+  check("a group with a colour for terminals of 256 colours only is a colour", piece(chunks(1, 3), "local"), {
+    "CreaseTestTerminal",
+    1,
+    0,
+  })
+  vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+  check("the buffer can be named as 0", line.build(0, 1, 3), line.build(lua, 1, 3))
   -- brackets in a colour each (rainbow brackets): a closer has the colour of
   -- the bracket it closes, which is not the nearest one that was opened
   vim.api.nvim_buf_set_extmark(lua, ns, 30, 4, { end_col = 5, hl_group = "CreaseTestColour", priority = 200 })
@@ -341,7 +388,12 @@ lib.run(function(t)
   check("c: a wrapped signature and its body", reads(1, 6), "int add( ... ) { ... }")
   check("c: the signature alone, and the body alone", { reads(1, 4), reads(4, 6) }, { "int add( ... ) {", ") { ... }" })
   check("c: a block comment", { reads(7, 9), chunks(7, 9)[1][2] }, { "/* ... */", "@comment.c" })
+  check("c: the line it goes on with has its closer and its bracket dim", {
+    piece(chunks(1, 6), ")"),
+    piece(chunks(1, 6), "{"),
+  }, { { "CreaseEllipsis", 4, 0 }, { "CreaseEllipsis", 4, 2 } })
   check("c: a condition wrapped before its brace", reads(10, 14), "if (a && ... { ... }")
+  check("c: the brace it goes on to is dim", piece(chunks(10, 14), "{"), { "CreaseEllipsis", 12, 0 })
   check("c: arguments wrapped before the brace", reads(15, 18), "void g(int a, ... int b) { ... }")
   -- a comment that starts in mid-line and ends on the next: each of its
   -- lines is a comment from where the comment is to where it stops
@@ -464,11 +516,11 @@ lib.run(function(t)
   vim.treesitter.stop()
   check(
     "and in Vim's again when it stops",
-    { vim.bo.syntax, piece(chunks(1, 3), "static"), piece(chunks(1, 3), "add") },
+    { vim.bo.syntax, piece(chunks(1, 3), "static"), piece(chunks(1, 3), " add(") },
     {
       "c",
       { "cStorageClass", 1, 0 },
-      nil,
+      { "CreaseText", 1, 10 },
     }
   )
   vim.bo.syntax = ""
@@ -558,6 +610,129 @@ lib.run(function(t)
     reads(1, 3),
     #line.cells(line.build(buf, 1, 3)),
   }, { "/* ... */", 9 })
+
+  -- what looks like a closer and closes nothing ---------------------------------------------------
+
+  -- a quote, a backtick or a `>` closes what one of its kind opened; a `#` alone closes nothing
+  file("txt", {
+    "## Install", --          1
+    "text", --                2
+    "```", --                 3
+    "## Notes", --            4
+    "> quote", --             5
+    "## Sub", --              6
+    "`code` is here", --      7
+    "## Said", --             8
+    '"Quoted" words', --      9
+    "def f():", --           10
+    "    x", --              11
+    "    # done", --         12
+    "var q = `", --          13
+    "text", --               14
+    "`", --                  15
+    'let s = r#"', --        16
+    "text", --               17
+    '"#;', --                18
+    '"""', --                19
+    "doc", --                20
+    '"""', --                21
+  })
+  check("a last line that starts with a fence, a quotation mark, a `>` or a `#` is no closer by that", {
+    reads(1, 3),
+    reads(4, 5),
+    reads(6, 7),
+    reads(8, 9),
+    reads(10, 12),
+  }, { "## Install ...", "## Notes ...", "## Sub ...", "## Said ...", "def f(): ..." })
+  file("txt", { "x = f(", "  a,", '"b")' })
+  check("a quote on the last line does not close a bracket the first line left open", reads(1, 3), "x = f( ...")
+  vim.cmd("bprevious")
+  check("a quote closes the quote the first line left open", { reads(13, 15), reads(16, 18), reads(19, 21) }, {
+    "var q = ` ... `",
+    'let s = r#" ... "#;',
+    '""" ... """',
+  })
+  -- a quote that ends a string on the first line opens nothing
+  file("txt", { "import a from 'a'", "import b from 'b'", "x = 'a'", "  .y", "  .z" })
+  check("imports that end in a quote are a run of imports", reads(1, 2), "import ...")
+  check("a first line that ends in a string hides behind no bracket", chunks(3, 5)[1], {
+    "x = 'a'",
+    "CreaseText",
+    3,
+    0,
+    "x = 'a'",
+  })
+  file("txt", { "import a", "x = 1", "import b" })
+  check("imports with something else between them are no run", reads(1, 3), "import a ...")
+  -- blanks at the end of a line are not part of what it says
+  file("txt", { "foo {  ", "  x", "}", "\tbar(\t\t", "\t\tx", "\t)", "if a  ", "  b" })
+  check("blanks after a line's last word or bracket are not drawn before the dots", {
+    reads(1, 3),
+    reads(4, 6),
+    reads(7, 8),
+  }, { "foo { ... }", "    bar( ... )", "if a ..." })
+
+  -- a language inside another: each is coloured by its own rules, as in the open line
+  local inside = file("lua", { 'vim.cmd("set number") f({', "  1,", "})" })
+  local unlike, languages = {}, {}
+  for index, cell in ipairs(line.cells(chunks(1, 3))) do
+    if cell.lnum == 1 and cell.ch ~= " " and cell.col < 22 then
+      local group = "CreaseText"
+      for _, capture in ipairs(vim.inspect_pos(inside, 0, cell.col).treesitter) do
+        if capture.capture ~= "spell" and capture.capture ~= "nospell" and capture.capture:sub(1, 1) ~= "_" then
+          group = capture.hl_group
+        end
+      end
+      languages[group:match("[^.]+$")] = true
+      if cell.hl ~= group then
+        unlike[#unlike + 1] = ("cell %d, %s: %s, open %s"):format(index, cell.ch, cell.hl, group)
+      end
+    end
+  end
+  check(
+    "Vim script inside a Lua string is in Vim script's colours",
+    { unlike, languages },
+    { {}, { lua = true, vim = true } }
+  )
+
+  -- no parser for a language: found out once, not at every fold line
+  file("txt", { "call(a, {", "  x", "})" })
+  local asked, get_parser = 0, vim.treesitter.get_parser
+  vim.treesitter.get_parser = function(...)
+    asked = asked + 1
+    return get_parser(...)
+  end
+  reads(1, 3)
+  local first_time = asked
+  reads(1, 3)
+  reads(1, 3)
+  check(
+    "that a language has no parser is found out once for a buffer",
+    { first_time > 0, asked - first_time },
+    { true, 0 }
+  )
+  -- (what is remembered is the filetype that had no parser)
+  vim.cmd("noautocmd setlocal filetype=lua")
+  reads(1, 3)
+  check("a buffer that has another filetype by now is asked again", asked > first_time, true)
+  -- (and a file read again is asked again: a parser may have been installed since)
+  file("txt", { "call(a, {", "  x", "})" })
+  reads(1, 3)
+  local before = asked
+  reads(1, 3)
+  vim.bo.filetype = vim.bo.filetype
+  reads(1, 3)
+  check("and one whose filetype is set again, to the same", { asked == before, vim.bo.filetype }, { false, "text" })
+  vim.treesitter.get_parser = get_parser
+
+  -- (last: it changes the Lua highlights of this Neovim) captures by their priority
+  vim.treesitter.query.set("lua", "highlights", "(identifier) @high\n((identifier) @low (#set! priority 90))")
+  file("lua", { "x = {", "  1,", "}" })
+  check("of two captures the one of higher priority colours, whichever comes last", piece(chunks(1, 3), "x"), {
+    "@high.lua",
+    1,
+    0,
+  })
 
   check("every piece that names a place in the buffer holds the text that is there", unsound, {})
 end)

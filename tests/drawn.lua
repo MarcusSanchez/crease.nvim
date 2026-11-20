@@ -154,15 +154,40 @@ lib.run(function(t)
 
   -- render: the pieces 'foldtext' takes --------------------------------------------------------
 
+  --- What render gives, each group by its name alone. (A group is handed
+  --- to Vim over the group for ordinary text: checked below, by itself.)
+  local function render(...)
+    local out = line.render(...)
+    for _, p in ipairs(out) do
+      if type(p[2]) == "table" then
+        assert(#p[2] == 2 and p[2][1] == "CreaseText", vim.inspect(p))
+        p[2] = p[2][2]
+      end
+    end
+    return out
+  end
+
   -- cells:           1 2      3 4      5 6 7 8 9       10
   local abcd = { { "ab", "A", 1, 0, "ab" }, { "cd", "B", 1, 2, "cd" }, { " ... ", "D" }, { "}", "D", 3, 0, "}" } }
   local plain = { { "ab", "A" }, { "cd", "B" }, { " ... ", "D" }, { "}", "D" } }
-  check("text and group only, as 'foldtext' takes them", line.render(abcd), plain)
+  check("text and group only, as 'foldtext' takes them", render(abcd), plain)
+  -- a group may set no colour for text (bold, italic, an underline, a
+  -- syntax item with no look): the text then has ordinary text's colour
+  -- in an open line, and has to have it here, not the fold's own
+  check("each group is laid over the group for ordinary text, which itself is given alone", {
+    line.render({ { "ab", "A", 1, 0, "ab" }, { "cd", "CreaseText", 1, 2, "cd" } }),
+    line.render({ { "ab", "A" } }, 1),
+    line.render({ { "ab", "A" } }, nil, 0, { [3] = { "z", "L" } }),
+  }, {
+    { { "ab", { "CreaseText", "A" } }, { "cd", "CreaseText" } },
+    { { "a", { "CreaseText", "CreaseCaret" } }, { "b", { "CreaseText", "A" } } },
+    { { "ab", { "CreaseText", "A" } }, { "z", { "CreaseText", "L" } } },
+  })
   check("the caret is its cell drawn in the caret's group, the rest of the piece kept", {
-    line.render(abcd, 3),
-    line.render(abcd, 1),
-    line.render(abcd, 10),
-    line.render(abcd, 7),
+    render(abcd, 3),
+    render(abcd, 1),
+    render(abcd, 10),
+    render(abcd, 7),
   }, {
     { { "ab", "A" }, { "c", "CreaseCaret" }, { "d", "B" }, { " ... ", "D" }, { "}", "D" } },
     { { "a", "CreaseCaret" }, { "b", "A" }, { "cd", "B" }, { " ... ", "D" }, { "}", "D" } },
@@ -170,16 +195,16 @@ lib.run(function(t)
     { { "ab", "A" }, { "cd", "B" }, { " .", "D" }, { ".", "CreaseCaret" }, { ". ", "D" }, { "}", "D" } },
   })
   check("a caret past the last cell, or none: nothing is drawn for it", {
-    line.render(abcd, 11),
-    line.render(abcd, 0),
-    line.render(abcd, nil, 0),
+    render(abcd, 11),
+    render(abcd, 0),
+    render(abcd, nil, 0),
   }, { plain, plain, plain })
   check("scrolled sideways: the columns to the left are not drawn", {
-    line.render(abcd, nil, 3),
-    line.render(abcd, nil, 4),
-    line.render(abcd, nil, 6),
-    line.render(abcd, nil, 10),
-    line.render(abcd, nil, 99),
+    render(abcd, nil, 3),
+    render(abcd, nil, 4),
+    render(abcd, nil, 6),
+    render(abcd, nil, 10),
+    render(abcd, nil, 99),
   }, {
     { { "d", "B" }, { " ... ", "D" }, { "}", "D" } },
     { { " ... ", "D" }, { "}", "D" } },
@@ -190,34 +215,39 @@ lib.run(function(t)
   -- x, a character two columns wide, y, a character with an accent joined to it, z
   local mixed = { { "x\230\151\165y", "A" }, { "e\204\129z", "B" } }
   check("a character two columns wide is two columns of scroll; cut in half, it is drawn `<`", {
-    line.render(mixed, nil, 1),
-    line.render(mixed, nil, 2),
-    line.render(mixed, nil, 3),
+    render(mixed, nil, 1),
+    render(mixed, nil, 2),
+    render(mixed, nil, 3),
   }, {
     { { "\230\151\165y", "A" }, { "e\204\129z", "B" } },
     { { "<", "NonText" }, { "y", "A" }, { "e\204\129z", "B" } },
     { { "y", "A" }, { "e\204\129z", "B" } },
   })
+  check(
+    "a caret on a character the window's edge cuts in half is not drawn",
+    render(mixed, 2, 2),
+    render(mixed, nil, 2)
+  )
   check("what is joined to a character scrolls off with it", {
-    line.render(mixed, nil, 4),
-    line.render(mixed, nil, 5),
-    line.render(mixed, 5),
+    render(mixed, nil, 4),
+    render(mixed, nil, 5),
+    render(mixed, 5),
   }, {
     { { "e\204\129z", "B" } },
     { { "z", "B" } },
     { { "x\230\151\165y", "A" }, { "e\204\129", "B" }, { "z", "CreaseCaret" } },
   })
   check("the caret keeps its cell when the line is scrolled, and is not drawn once scrolled off", {
-    line.render(abcd, 4, 3),
-    line.render(abcd, 3, 3),
+    render(abcd, 4, 3),
+    render(abcd, 3, 3),
   }, {
     { { "d", "CreaseCaret" }, { " ... ", "D" }, { "}", "D" } },
     { { "d", "B" }, { " ... ", "D" }, { "}", "D" } },
   })
   check("a label is its text in its group, in place of the cell's character", {
-    line.render(abcd, nil, 0, { [2] = { "x", "L" } }),
-    line.render(abcd, nil, 0, { [1] = { "x", "L" }, [4] = { "y", "M" } }),
-    line.render(abcd, nil, 3, { [2] = { "x", "L" }, [10] = { "y", "M" } }),
+    render(abcd, nil, 0, { [2] = { "x", "L" } }),
+    render(abcd, nil, 0, { [1] = { "x", "L" }, [4] = { "y", "M" } }),
+    render(abcd, nil, 3, { [2] = { "x", "L" }, [10] = { "y", "M" } }),
   }, {
     { { "a", "A" }, { "x", "L" }, { "cd", "B" }, { " ... ", "D" }, { "}", "D" } },
     { { "x", "L" }, { "b", "A" }, { "c", "B" }, { "y", "M" }, { " ... ", "D" }, { "}", "D" } },
@@ -225,15 +255,15 @@ lib.run(function(t)
   })
   check(
     "a label under the caret: the label's text, in the caret's group",
-    line.render(abcd, 3, 0, {
+    render(abcd, 3, 0, {
       [3] = { "x", "L" },
     }),
     { { "ab", "A" }, { "x", "CreaseCaret" }, { "d", "B" }, { " ... ", "D" }, { "}", "D" } }
   )
   check("a label one past the last cell is drawn after the line, unless that place is scrolled off", {
-    line.render(abcd, nil, 0, { [11] = { "z", "L" } }),
-    line.render(abcd, nil, 10, { [11] = { "z", "L" } }),
-    line.render(abcd, nil, 11, { [11] = { "z", "L" } }),
+    render(abcd, nil, 0, { [11] = { "z", "L" } }),
+    render(abcd, nil, 10, { [11] = { "z", "L" } }),
+    render(abcd, nil, 11, { [11] = { "z", "L" } }),
   }, { { { "ab", "A" }, { "cd", "B" }, { " ... ", "D" }, { "}", "D" }, { "z", "L" } }, { { "z", "L" } }, {} })
 
   -- on the screen ------------------------------------------------------------------------------
@@ -284,12 +314,12 @@ lib.run(function(t)
     #(whole(1):match("%)(%-+)$") or ""),
     last(),
     vim.fn.foldtextresult(1),
-  }, { 25, { ")", "@punctuation.bracket.lua" }, head .. " ... })" })
+  }, { 25, { ")", { "CreaseText", "@punctuation.bracket.lua" } }, head .. " ... })" })
   vim.cmd("set fillchars& | setlocal fillchars=eob:~,fold:x")
   vim.cmd("redraw")
   check("one chosen for the window alone, too", { #(whole(1):match("%)(x+)$") or ""), last() }, {
     25,
-    { ")", "@punctuation.bracket.lua" },
+    { ")", { "CreaseText", "@punctuation.bracket.lua" } },
   })
   vim.cmd("setlocal fillchars= | set fillchars=foldopen:v,foldclose:>")
   vim.cmd("redraw")
@@ -302,7 +332,7 @@ lib.run(function(t)
   check("as pieces of text and group, with no place in the buffer: what 'foldtext' takes", {
     pieces(1)[1],
     #pieces(1)[1],
-  }, { { "local", "@keyword.lua" }, 2 })
+  }, { { "local", { "CreaseText", "@keyword.lua" } }, 2 })
 
   -- colours: each cell of the first line is in the group Neovim itself
   -- names last for that place in the open line (the bracket the fold hides
@@ -435,33 +465,73 @@ lib.run(function(t)
   }, { {}, { link = "Folded" } })
   vim.cmd("colorscheme default")
   check("and ordinary text's again when it has one", text(), { true })
+  -- ordinary text recoloured with nothing cleared (a `:highlight Normal` of one's own)
+  vim.api.nvim_set_hl(0, "Normal", { fg = "#abcdef", bg = "#000000" })
+  vim.cmd("doautocmd ColorScheme")
+  check("ordinary text given another colour, and no group cleared: worked out again", {
+    text(),
+    vim.api.nvim_get_hl(0, { name = "CreaseText" }).fg,
+  }, { { true }, 0xabcdef })
+  vim.cmd("colorscheme default")
+  -- Neovim's own colours follow 'background', and no colourscheme is loaded for that
+  local dark = vim.api.nvim_get_hl(0, { name = "CreaseText" }).fg
+  vim.o.background = "light"
+  check("'background' changed: ordinary text is another colour, and so is this", {
+    text(),
+    vim.api.nvim_get_hl(0, { name = "CreaseText" }).fg ~= dark,
+  }, { { true }, true })
+  vim.o.background = "dark"
+  check("and back", { text(), vim.api.nvim_get_hl(0, { name = "CreaseText" }).fg }, { { true }, dark })
   vim.cmd("redraw")
   vim.api.nvim_set_hl(0, "CreaseTestLabel", { underline = true })
   local asked = {}
   line.caret = function(win, b, start)
-    asked[#asked + 1] = { win == vim.api.nvim_get_current_win(), b == buf, start }
+    asked[#asked + 1] = { win, b, start }
     return start == 1 and 7 or nil
   end
+  -- (two windows, the fold closed in both: each is drawn, one of them not the current one)
+  vim.cmd("split")
+  vim.cmd("1foldclose")
+  local other = vim.fn.win_getid(vim.fn.winnr("j"))
   vim.cmd("redraw!")
-  check("the caret hook is asked for the window, the buffer and the fold's first line", asked[1], { true, true, 1 })
+  table.sort(asked, function(x, y)
+    return x[1] < y[1]
+  end)
+  local here_and_there = { vim.api.nvim_get_current_win(), other }
+  table.sort(here_and_there)
+  check("the caret hook is asked for the window being drawn, its buffer and the fold's first line", asked, {
+    { here_and_there[1], buf, 1 },
+    { here_and_there[2], buf, 1 },
+  })
+  vim.cmd("only")
+  vim.cmd("redraw!")
   -- (the cells around `s` are blanks, drawn alike without a caret)
   check("its cell is drawn in the caret's group, and the line reads the same", {
     row(1),
     alike(1, 6, 8),
     alike(1, 6, 7),
     pieces(1)[3],
-  }, { head .. " ... })", true, false, { "s", "CreaseCaret" } })
-  line.labels = function(_, _, start)
+  }, { head .. " ... })", true, false, { "s", { "CreaseText", "CreaseCaret" } } })
+  local labelled = {}
+  line.labels = function(win, b, start)
+    labelled[#labelled + 1] = { win, b, start }
     return start == 1 and { [1] = { "Z", "CreaseTestLabel" }, [7] = { "Y", "CreaseTestLabel" } } or nil
   end
   vim.cmd("redraw!")
+  check("the labels hook is asked the same", labelled[1], { vim.api.nvim_get_current_win(), buf, 1 })
   check("labels are drawn over the line, the one under the caret in the caret's group", {
     row(1),
     alike(1, 1, 2),
     alike(1, 1, 7),
     pieces(1)[1],
     pieces(1)[4],
-  }, { "Zocal Y" .. head:sub(8) .. " ... })", false, false, { "Z", "CreaseTestLabel" }, { "Y", "CreaseCaret" } })
+  }, {
+    "Zocal Y" .. head:sub(8) .. " ... })",
+    false,
+    false,
+    { "Z", { "CreaseText", "CreaseTestLabel" } },
+    { "Y", { "CreaseText", "CreaseCaret" } },
+  })
   line.caret, line.labels = nil, nil
   vim.cmd("redraw!")
   check("without the hooks the line is itself again", { row(1), alike(1, 1, 2) }, { head .. " ... })", true })
@@ -565,6 +635,26 @@ lib.run(function(t)
   }, { "*", true, {} })
   leave(server)
 
+  -- a syntax item with no colour of its own for text: bold alone. Open, it
+  -- is ordinary text made bold; closed it has to be the same, and so drawn
+  -- as a group that says both
+  buf, server = folded("bold.txt", { "aaa bbb ccc {", "  x", "}" }, { { 0, 2 } })
+  local ordinary_text = vim.api.nvim_get_hl(0, { name = "CreaseText" })
+  vim.api.nvim_set_hl(0, "CreaseTestBold", { bold = true })
+  vim.api.nvim_set_hl(0, "CreaseTestBoldText", { bold = true, fg = ordinary_text.fg, ctermfg = ordinary_text.ctermfg })
+  vim.cmd("syntax match CreaseTestBold /aaa/")
+  vim.cmd("syntax match CreaseTestBoldText /bbb/")
+  vim.cmd("1foldclose")
+  vim.cmd("redraw")
+  check("text in a group that sets no colour for text is in ordinary text's colour, as when open", {
+    line.build(buf, 1, 3)[1][2],
+    line.build(buf, 1, 3)[3][2],
+    row(1),
+    alike(1, 1, 5),
+    alike(1, 1, 9),
+  }, { "CreaseTestBold", "CreaseTestBoldText", "aaa bbb ccc { ... }", true, false })
+  leave(server)
+
   -- tabs: a tab is as wide as it is where it stands, in the fold line as
   -- in the line when it is open. Each line twice, the first closed.
   local tabbed = {
@@ -609,18 +699,24 @@ lib.run(function(t)
     "  a     b = {",
   })
   vim.bo.vartabstop = ""
-  local unsound = {}
+  local unsound, placed = {}, 0
   for n = 1, #tabbed do
     local first = 6 * n - 5
     for index, c in ipairs(line.cells(line.build(buf, first, first + 2))) do
       local there = c.lnum
         and vim.api.nvim_buf_get_lines(buf, c.lnum - 1, c.lnum, false)[1]:sub(c.col + 1, c.col + #c.ch)
+      placed = placed + (c.lnum and 1 or 0)
       if c.lnum and there ~= c.ch and not (there == "\t" and c.ch == " ") then
         unsound[#unsound + 1] = ("the fold at %d, cell %d: %s"):format(first, index, vim.inspect(c))
+      elseif not c.lnum and c.ch ~= " " and c.ch ~= "." then
+        unsound[#unsound + 1] = ("the fold at %d, cell %d has no place: %s"):format(first, index, vim.inspect(c))
       end
     end
   end
-  check("every cell of a built line that names a place holds what is there, a tab's cells the tab", unsound, {})
+  check("every cell of a built line names a place and holds what is there (a tab's cells the tab), but the dots", {
+    unsound,
+    placed > 60,
+  }, { {}, true })
   check("and there is a cell for every column", #line.cells(line.build(buf, 19, 21)), #"ab      c = { ... }")
   leave(server)
   vim.o.lines = 16
@@ -660,6 +756,15 @@ lib.run(function(t)
   check("a fold line that every window was told to have gives way", { vim.wo.foldtext, vim.go.foldtext }, { ours, "" })
   vim.go.foldtext = vims
 
+  -- folding another way, by hand: the fold line goes and comes with the folds
+  file("e.txt", { "one", "  two", "  three", "four" })
+  vim.cmd("setlocal foldmethod=indent")
+  check("a window told to fold another way has Vim's fold line at once", { vim.wo.foldmethod, vim.wo.foldtext }, {
+    "indent",
+    vims,
+  })
+  vim.cmd("setlocal foldmethod=expr")
+  check("and the plugin's when it folds the plugin's way again", vim.wo.foldtext, ours)
   -- not a file after all
   vim.cmd("enew")
   check("a new, empty buffer is a file to be", { vim.wo.foldmethod, vim.wo.foldtext }, { "expr", ours })
@@ -702,6 +807,23 @@ lib.run(function(t)
   check("setup() in the init: a file from the command line", child.lua(reads), { "", "expr", ours })
   child.lua("vim.cmd('split') vim.cmd('terminal true')")
   check("a terminal in a window split from it is left with Vim's", child.lua(reads), { "terminal", "manual", vims })
+  -- Neovim's own colours, never a colourscheme loaded: 'background' recolours
+  -- ordinary text and no ColorScheme event says so (a terminal found to
+  -- be light, a moment after startup)
+  local colours = [[
+    local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
+    local text = vim.api.nvim_get_hl(0, { name = "CreaseText" })
+    return { vim.g.colors_name == nil, text.fg ~= nil and text.fg == normal.fg, normal.fg }
+  ]]
+  local dark = child.lua(colours)
+  child.lua("vim.o.background = 'light'")
+  local light = child.lua(colours)
+  check("with no colourscheme loaded, 'background' changed: uncoloured text follows ordinary text", {
+    dark[1],
+    dark[2],
+    light[2],
+    light[3] ~= dark[3],
+  }, { true, true, true, true })
   child.stop()
   child = lib.child({ cwd = dir, args = { "b.txt" } })
   check("no setup(): Vim's", child.lua(reads), { "", "manual", vims })

@@ -24,6 +24,15 @@ M.labels = nil
 local languages = require("crease.languages")
 local ranges = require("crease.ranges")
 
+--- Buffers that were found to have no parser, each with the filetype it
+--- had then. Neovim keeps no note of a parser it did not find, and looks
+--- through the whole runtimepath again each time it is asked: a
+--- millisecond and more, for every fold line of a language that only a
+--- server knows.
+local unparsed = {} ---@type table<integer, string>
+
+local text_set ---@type table? what `CreaseText` was last set to here
+
 --- The plugin's own highlight groups: `CreaseEllipsis` for what is drawn
 --- and not in the buffer where it stands (the dots, the closer, the
 --- bracket a fold hides behind), `CreaseCaret` for the caret, and
@@ -32,8 +41,6 @@ local ranges = require("crease.ranges")
 --- (`Folded` has a colour of its own for text, a comment's grey in
 --- Neovim's colours: a name no syntax group colours would be dimmer
 --- closed than open, and dimmer than the keywords beside it.)
-local text_set ---@type table? what `CreaseText` was last set to here
-
 local function highlights()
   vim.api.nvim_set_hl(0, "CreaseEllipsis", { link = "Comment", default = true })
   vim.api.nvim_set_hl(0, "CreaseCaret", { reverse = true, default = true })
@@ -55,9 +62,16 @@ end
 --- clears them). A colourscheme's or a user's own definition stands.
 function M.setup()
   highlights()
-  vim.api.nvim_create_autocmd("ColorScheme", {
-    group = vim.api.nvim_create_augroup("crease_line", { clear = true }),
-    callback = highlights,
+  local group = vim.api.nvim_create_augroup("crease_line", { clear = true })
+  vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = highlights })
+  -- (Neovim's own colours follow 'background', and load no colourscheme for it)
+  vim.api.nvim_create_autocmd("OptionSet", { group = group, pattern = "background", callback = highlights })
+  -- (a parser may have been installed since: a file read again is asked again)
+  vim.api.nvim_create_autocmd({ "FileType", "BufWipeout" }, {
+    group = group,
+    callback = function(ev)
+      unparsed[ev.buf] = nil
+    end,
   })
 end
 
@@ -129,9 +143,14 @@ end
 --- for a node parses nothing: the tree has to be current first.)
 ---@return vim.treesitter.LanguageTree? parser, TSTree? tree
 local function parsed(buf, lnum)
-  local lang = vim.treesitter.language.get_lang(vim.bo[buf].filetype)
+  local filetype = vim.bo[buf].filetype
+  if unparsed[buf] == filetype then
+    return
+  end
+  local lang = vim.treesitter.language.get_lang(filetype)
   local ok, parser = pcall(vim.treesitter.get_parser, buf, lang)
   if not (ok and parser) then
+    unparsed[buf] = filetype
     return
   end
   return parser, parser:parse({ lnum - 1, lnum })[1]
@@ -159,40 +178,87 @@ local function treesitter_highlights(buf)
   return ok and active
 end
 
---- Give the line's columns the groups of treesitter's highlights query
---- (last capture wins, like the highlighter).
----@param hl table<integer, string> column (1-based) -> group
+---@class crease.line.Layer something that colours a stretch of a line
+---@field [1] integer its priority: of two on one column the higher is seen, of two alike the later
+---@field [2] integer first column (1-based byte)
+---@field [3] integer last column
+---@field [4] string highlight group
+
+--- Add what treesitter's highlights queries capture on the line: the
+--- buffer's own language, and any language inside it (Vim script in a
+--- Lua string, the text of a Markdown line), each by its own query. A
+--- capture has the priority its query gives it, or treesitter's usual.
+---@param layers crease.line.Layer[]
 ---@return boolean whether treesitter is what colours the buffer
-local function captures(buf, lnum, line, hl)
+local function captures(buf, lnum, line, layers)
   if not treesitter_highlights(buf) then
     return false
   end
-  local parser, tree = parsed(buf, lnum)
-  local query = parser and tree and vim.treesitter.query.get(parser:lang(), "highlights")
-  if not query then
+  local parser = parsed(buf, lnum)
+  if not parser then
     return false
   end
-  for id, node in query:iter_captures(tree:root(), buf, lnum - 1, lnum) do
-    local name = query.captures[id]
-    -- captures that aren't highlights: `_`-prefixed helpers the queries
-    -- use in predicates (`@_tag`, `@_jsx_attribute`), and the spell markers
-    -- on comments and strings. They have no colour, so a chunk given one
-    -- would fall back to Folded (blue). The highlighter skips them too.
-    if name:sub(1, 1) ~= "_" and name ~= "spell" and name ~= "nospell" then
-      local srow, scol, erow, ecol = node:range()
-      if srow < lnum - 1 then
-        scol = 0
+  local colours = false
+  parser:for_each_tree(function(tree, language)
+    local query = vim.treesitter.query.get(language:lang(), "highlights")
+    local root = tree:root()
+    local first, _, last = root:range()
+    if not query or first > lnum - 1 or last < lnum - 1 then
+      return
+    end
+    colours = true
+    for id, node, metadata in query:iter_captures(root, buf, lnum - 1, lnum) do
+      local name = query.captures[id]
+      -- captures that aren't highlights: `_`-prefixed helpers the queries
+      -- use in predicates (`@_tag`, `@_jsx_attribute`), and the spell markers
+      -- on comments and strings. The highlighter skips them too.
+      if name:sub(1, 1) ~= "_" and name ~= "spell" and name ~= "nospell" then
+        local srow, scol, erow, ecol = node:range()
+        if srow < lnum - 1 then
+          scol = 0
+        end
+        if erow > lnum - 1 then
+          ecol = #line
+        end
+        local priority = tonumber(metadata.priority or (metadata[id] and metadata[id].priority))
+        layers[#layers + 1] =
+          { priority or 100, scol + 1, math.min(ecol, #line), "@" .. name .. "." .. language:lang() }
       end
-      if erow > lnum - 1 then
-        ecol = #line
+    end
+  end)
+  return colours
+end
+
+--- Add what extmarks colour on the line: rainbow brackets, a language
+--- server's semantic tokens, another plugin's marks. Each has its own
+--- priority, and may have begun on a line above. Only groups that set a
+--- colour for text: an underline (a diagnostic) cannot blank one.
+---@param layers crease.line.Layer[]
+local function extmarks(buf, lnum, line, layers)
+  local marks = vim.api.nvim_buf_get_extmarks(
+    buf,
+    -1,
+    { lnum - 1, 0 },
+    { lnum - 1, -1 },
+    { details = true, overlap = true }
+  )
+  local coloured = {} ---@type table<string, boolean>
+  for _, mark in ipairs(marks) do
+    local row, scol, details = mark[2], mark[3], mark[4]
+    local group = details.hl_group
+    -- (a mark with no end is a place, and colours nothing)
+    if group and details.end_row and details.end_col then
+      if coloured[group] == nil then
+        local ok, def = pcall(vim.api.nvim_get_hl, 0, { name = group, link = false })
+        coloured[group] = ok and (def.fg ~= nil or def.ctermfg ~= nil)
       end
-      local group = "@" .. name .. "." .. parser:lang()
-      for col = scol + 1, math.min(ecol, #line) do
-        hl[col] = group
+      if coloured[group] then
+        local first = row < lnum - 1 and 1 or scol + 1
+        local last = details.end_row > lnum - 1 and #line or math.min(details.end_col, #line)
+        layers[#layers + 1] = { details.priority or 4096, first, last, group }
       end
     end
   end
-  return true
 end
 
 local syntax_names = {} ---@type table<integer, string|false> a syntax group's id -> its name
@@ -222,39 +288,28 @@ end
 
 --- A line as highlighted chunks: in the colours it has when it is open.
 --- Those are treesitter's where treesitter colours the buffer, and Vim's
---- own syntax where it does not; over either, whatever extmarks colour.
+--- own syntax where it does not; with either, whatever extmarks colour.
 --- A line nothing colours is one flat piece.
 ---@param dim? table<integer, boolean> 1-based columns drawn dim (the brackets the fold hides behind)
 ---@return crease.line.Chunk[] chunks, table<integer, string> hl per byte column
 local function highlighted(buf, lnum, line, dim)
   local hl = {} ---@type table<integer, string> column (1-based) -> group
-  if not captures(buf, lnum, line, hl) then
+  local layers = {} ---@type crease.line.Layer[]
+  if not captures(buf, lnum, line, layers) then
     syntax(buf, lnum, line, hl)
   end
-  -- Everything else that colours the open line is an extmark: rainbow
-  -- brackets, LSP semantic tokens (catppuccin's @lsp.* overrides), etc. Lay
-  -- them over the captures in priority order, like the screen does: only
-  -- groups that set a foreground, so underline-only marks (diagnostics)
-  -- can't blank a colour.
-  local marks = vim.api.nvim_buf_get_extmarks(buf, -1, { lnum - 1, 0 }, { lnum - 1, -1 }, { details = true })
-  table.sort(marks, function(x, y)
-    return (x[4].priority or 0) < (y[4].priority or 0)
+  extmarks(buf, lnum, line, layers)
+  -- laid on as the screen lays them: by priority, and of two alike the
+  -- later one on top (an extmark over a capture)
+  for index, layer in ipairs(layers) do
+    layer[5] = index
+  end
+  table.sort(layers, function(x, y)
+    return x[1] < y[1] or (x[1] == y[1] and x[5] < y[5])
   end)
-  local has_fg = {} ---@type table<string, boolean>
-  for _, mark in ipairs(marks) do
-    local scol, details = mark[3], mark[4]
-    local group = details.hl_group
-    if group then
-      if has_fg[group] == nil then
-        local ok_hl, def = pcall(vim.api.nvim_get_hl, 0, { name = group, link = false })
-        has_fg[group] = ok_hl and def.fg ~= nil
-      end
-      if has_fg[group] then
-        local ecol = (details.end_row == nil or details.end_row == lnum - 1) and (details.end_col or scol + 1) or #line
-        for col = scol + 1, math.min(ecol, #line) do
-          hl[col] = group
-        end
-      end
+  for _, layer in ipairs(layers) do
+    for col = layer[2], layer[3] do
+      hl[col] = layer[4]
     end
   end
   -- the opening bracket(s) the fold hides behind read as part of the drawn
@@ -380,6 +435,14 @@ local function trailing_openers(line)
         cols[col] = true
       end
     end
+    -- a quote that ends a string on this line opens nothing (`from 'a'`)
+    local open = false
+    for _, col in ipairs(unmatched_openers(line)) do
+      open = open or cols[col] == true
+    end
+    if not open then
+      return {}, nil
+    end
   end
   return cols, from
 end
@@ -489,9 +552,23 @@ end
 ---@field line fun(lnum: integer): string
 ---@field chunks crease.line.Chunk[] the line being built
 
+--- The dots, after what the line built so far says: the blanks it ends
+--- in are not part of that.
+local function dots(chunks, text)
+  while chunks[#chunks] and chunks[#chunks][1]:match("^%s*$") do
+    table.remove(chunks)
+  end
+  local last = chunks[#chunks]
+  local kept = last and #last[1]:gsub("%s+$", "")
+  if last and kept < #last[1] then
+    chunks[#chunks] = slice(last, 1, kept)
+  end
+  chunks[#chunks + 1] = { text, "CreaseEllipsis" }
+end
+
 --- ` ... ` and the line, indent dropped, as the fold line's next segment.
 local function continue_with(f, lnum, dim)
-  f.chunks[#f.chunks + 1] = { " ... ", "CreaseEllipsis" }
+  dots(f.chunks, " ... ")
   vim.list_extend(f.chunks, trimmed(highlighted(f.buf, lnum, f.line(lnum), dim)))
 end
 
@@ -545,7 +622,7 @@ local function block_comment(f)
     return
   end
   vim.list_extend(f.chunks, (highlighted(f.buf, f.first, f.head)))
-  f.chunks[#f.chunks + 1] = { " ... ", "CreaseEllipsis" }
+  dots(f.chunks, " ... ")
   -- (from the `*/` to the last thing on the line that is not a blank)
   vim.list_extend(f.chunks, between((highlighted(f.buf, f.last, f.foot)), close, #f.foot:gsub("%s+$", "")))
   return f.chunks
@@ -609,6 +686,29 @@ local function walk(f)
   return lnum, line
 end
 
+--- Whether what the last line starts with closes anything the line before
+--- the dots left open. A quote closes a quote of its kind and `>` a `<`;
+--- a `#` by itself closes nothing. Without this a section of prose that
+--- ends in a quotation, a code fence or a `>` reads as if it were closed
+--- by it. (A bracket is taken at its word: what it closes may have been
+--- opened on a line in between.)
+local function closes(line, closers)
+  local first = closers:sub(1, 1)
+  if first == "#" then
+    return false
+  elseif first == ">" or closers:sub(1, 2) == "/>" then
+    return line:find("<", 1, true) ~= nil
+  elseif first == '"' or first == "'" or first == "`" then
+    for _, col in ipairs(unmatched_openers(line)) do
+      if line:sub(col, col) == first then
+        return true
+      end
+    end
+    return false
+  end
+  return true
+end
+
 --- The tail after the walk: ` ... ` and the last line's leading closers,
 --- each coloured like the opener it pairs with on the head line (dim when
 --- that opener is hidden), then whatever follows them on that line, so
@@ -618,6 +718,9 @@ end
 ---@param line string and its text
 local function tail(f, lnum, line)
   local closers, rest = closer(f.foot, f.filetype)
+  if closers and not closes(line, closers) then
+    closers, rest = nil, nil
+  end
   local chunks = f.chunks
 
   -- a head that does not open what the last line closes (a condition
@@ -642,7 +745,7 @@ local function tail(f, lnum, line)
     return chunks
   end
 
-  chunks[#chunks + 1] = { closers and " ... " or " ...", "CreaseEllipsis" }
+  dots(chunks, closers and " ... " or " ...")
   if not closers then
     return chunks
   end
@@ -700,6 +803,7 @@ end
 --- everything else is the walk through the fold's segments and the tail.
 ---@return crease.line.Chunk[]
 function M.build(buf, first_lnum, last_lnum)
+  buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
   local function line_at(lnum)
     return vim.api.nvim_buf_get_lines(buf, lnum - 1, lnum, false)[1] or ""
   end
@@ -752,6 +856,18 @@ function M.cells(chunks)
   return cells
 end
 
+--- A group as it is handed to Vim: laid over the group for ordinary
+--- text. Vim draws a fold line's text in `Folded`'s colour wherever the
+--- group given sets none: bold alone, an underline, a syntax item with no
+--- look of its own. In an open line such text has ordinary text's colour.
+---@type table<string, string|string[]>
+local over_text = setmetatable({ CreaseText = "CreaseText" }, {
+  __index = function(known, group)
+    known[group] = { "CreaseText", group }
+    return known[group]
+  end,
+})
+
 --- The chunks as 'foldtext' takes them, `{ text, group }` only, with the
 --- cell at index `cursor` (if any) drawn as the caret, and the first
 --- `leftcol` columns dropped: Vim draws a fold line from column one however
@@ -764,6 +880,7 @@ end
 ---@param leftcol integer?
 ---@param labels table<integer, string[]>?
 function M.render(chunks, cursor, leftcol, labels)
+  local over = over_text
   -- what to draw differently, by cell: a label's text and highlight, the
   -- caret's highlight over the cell's own
   local marks = {} ---@type table<integer, { text: string?, hl: string }>
@@ -792,7 +909,7 @@ function M.render(chunks, cursor, leftcol, labels)
     end
     if not touched then
       if text ~= "" then
-        out[#out + 1] = { text, group }
+        out[#out + 1] = { text, over[group] }
       end
     elseif not parts and skip >= count then
       skip = skip - count
@@ -811,24 +928,24 @@ function M.render(chunks, cursor, leftcol, labels)
           end
           if hl then
             if run ~= "" then
-              out[#out + 1] = { run, group }
+              out[#out + 1] = { run, over[group] }
               run = ""
             end
-            out[#out + 1] = { drawn, hl }
+            out[#out + 1] = { drawn, over[hl] }
           else
             run = run .. ch
           end
         end
       end
       if run ~= "" then
-        out[#out + 1] = { run, group }
+        out[#out + 1] = { run, over[group] }
       end
     end
     seen = seen + count
   end
   local past = skip == 0 and marks[seen + 1] -- a label after the line's last character
   if past and past.text then
-    out[#out + 1] = { past.text, past.hl }
+    out[#out + 1] = { past.text, over[past.hl] }
   end
   return out
 end

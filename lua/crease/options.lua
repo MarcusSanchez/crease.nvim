@@ -207,6 +207,13 @@ function M.setup()
       end
     end,
   })
+  -- a window told by hand to fold another way, or the plugin's way again:
+  -- the fold line goes and comes with the folds
+  vim.api.nvim_create_autocmd("OptionSet", {
+    group = group,
+    pattern = { "foldmethod", "foldexpr" },
+    callback = draw,
+  })
   -- (a buffer deleted and opened again is a file opened again)
   vim.api.nvim_create_autocmd({ "WinClosed", "BufDelete", "BufWipeout" }, {
     group = group,
