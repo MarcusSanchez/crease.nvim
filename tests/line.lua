@@ -306,12 +306,8 @@ lib.run(function(t)
   )
   check(
     "an extmark that runs on into the next line colours the rest of this one",
-    piece(chunks(1, 3), "function f(a)"),
-    {
-      "CreaseTestColour",
-      1,
-      6,
-    }
+    { piece(chunks(1, 3), "function"), piece(chunks(1, 3), "a") },
+    { { "CreaseTestColour", 1, 6 }, { "CreaseTestColour", 1, 17 } }
   )
   vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
   -- extmarks as Neovim draws them: by priority against treesitter's own, from
@@ -360,7 +356,33 @@ lib.run(function(t)
     reads(31, 33),
     piece(chunks(31, 33), ")", 2),
   }, { "call(g(1), { ... })", { "CreaseTestColour", 33, 1 } })
+  -- (the bracket is punctuation by treesitter and coloured by the mark: the closer is both)
+  local closing
+  for _, c in ipairs(chunks(31, 33)) do
+    closing = (c[1] == ")" and c[3] == 33) and c or closing
+  end
+  check("with every group that colours that bracket, not the topmost alone", closing, {
+    ")",
+    "CreaseTestColour",
+    33,
+    1,
+    ")",
+    "@punctuation.bracket.lua CreaseTestColour",
+  })
   vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+  -- a piece cut from a chunk keeps all of the chunk's groups
+  local cut = file("lua", { "-- one   ", "-- two" })
+  vim.api.nvim_buf_set_extmark(cut, ns, 0, 0, { end_col = 9, hl_group = "CreaseTestColour", priority = 200 })
+  check("a line cut short of its blanks keeps every group it had", chunks(1, 2)[1], {
+    "-- one",
+    "CreaseTestColour",
+    1,
+    0,
+    "-- one",
+    "@comment.lua CreaseTestColour",
+  })
+  vim.api.nvim_buf_clear_namespace(cut, ns, 0, -1)
+  vim.cmd("buffer " .. lua)
 
   -- C: brackets, with the syntax tree to say where each closes ---------------------------------
 
@@ -694,6 +716,37 @@ lib.run(function(t)
     { unlike, languages },
     { {}, { lua = true, vim = true } }
   )
+
+  -- every group that colours a place, lowest first: a code span's backtick
+  -- in a Markdown heading is the heading, the code, and a mark that hides
+  -- it where hiding is on. Neovim lays each over the one before; the
+  -- topmost alone has no colour here, and the backtick would lose its own
+  local md = file("md", { "## Install with `lazy`", "text" })
+  local apart, deepest = {}, 0
+  for _, c in ipairs(line.build(md, 1, 2)) do
+    for col = c[3] == 1 and c[4] or 0, c[3] == 1 and c[4] + #c[5] - 1 or -1 do
+      local want = {}
+      for _, capture in ipairs(vim.inspect_pos(md, 0, col).treesitter) do
+        local name = capture.capture
+        if name ~= "spell" and name ~= "nospell" and name:sub(1, 1) ~= "_" and want[#want] ~= capture.hl_group then
+          want[#want + 1] = capture.hl_group
+        end
+      end
+      deepest = math.max(deepest, #want)
+      if (c[6] or c[2]) ~= (want[1] and table.concat(want, " ") or "CreaseText") then
+        apart[#apart + 1] = ("column %d: %s, open %s"):format(col, c[6] or c[2], table.concat(want, " "))
+      end
+    end
+  end
+  check("a place several groups colour is given all of them, as Neovim itself lists them", {
+    vim.treesitter.highlighter.active[md] ~= nil,
+    apart,
+    deepest >= 3,
+  }, { true, {}, true })
+  check("the topmost is the piece's group, the rest goes along", {
+    line.build(md, 1, 2)[1],
+    #line.build(md, 1, 2)[2][6] > #line.build(md, 1, 2)[2][2],
+  }, { { "## Install with ", "@markup.heading.2.markdown", 1, 0, "## Install with " }, true })
 
   -- no parser for a language: found out once, not at every fold line
   file("txt", { "call(a, {", "  x", "})" })

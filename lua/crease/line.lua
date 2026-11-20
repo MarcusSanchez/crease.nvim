@@ -81,6 +81,7 @@ end
 ---@field [3] integer? buffer line the text comes from
 ---@field [4] integer? 0-based byte column it starts at there
 ---@field [5] string? the raw text there (tabs unexpanded)
+---@field [6] string? every group that colours it, lowest first, where [2] is not the only one
 
 ---@class crease.line.Cell
 ---@field ch string
@@ -112,14 +113,17 @@ local function tab_widths(buf)
 end
 
 --- For one line, taken from its start: a function that adds the next
---- stretch of it to a list of chunks, its tabs drawn as wide as they are
+--- stretch of it to a list of chunks, with the groups that colour it
+--- (lowest first, a blank between), its tabs drawn as wide as they are
 --- where they stand. A stretch whose tabs differ in width is cut in two,
 --- so in any one chunk every tab is as wide as the next (which is how
 --- `slice`, `between` and `M.cells` find a tab's width again).
----@return fun(chunks: crease.line.Chunk[], raw: string, group: string, col: integer)
+---@return fun(chunks: crease.line.Chunk[], raw: string, groups: string, col: integer)
 local function expanding(buf, lnum)
   local width_at, vcol = tab_widths(buf), 0
-  return function(chunks, raw, group, col)
+  return function(chunks, raw, groups, col)
+    local group = groups:match("%S+$")
+    local under = group ~= groups and groups or nil
     local text, width, start, pos = "", nil, 1, 1
     for run, tab in raw:gmatch("([^\t]*)(\t?)") do
       text, pos = text .. run, pos + #run
@@ -127,14 +131,14 @@ local function expanding(buf, lnum)
       if tab ~= "" then
         local w = width_at(vcol)
         if width and w ~= width then
-          chunks[#chunks + 1] = { text, group, lnum, col + start - 1, raw:sub(start, pos - 1) }
+          chunks[#chunks + 1] = { text, group, lnum, col + start - 1, raw:sub(start, pos - 1), under }
           text, start = "", pos
         end
         text, width, vcol, pos = text .. string.rep(" ", w), w, vcol + w, pos + 1
       end
     end
     if start <= #raw then
-      chunks[#chunks + 1] = { text, group, lnum, col + start - 1, raw:sub(start) }
+      chunks[#chunks + 1] = { text, group, lnum, col + start - 1, raw:sub(start), under }
     end
   end
 end
@@ -291,9 +295,9 @@ end
 --- own syntax where it does not; with either, whatever extmarks colour.
 --- A line nothing colours is one flat piece.
 ---@param dim? table<integer, boolean> 1-based columns drawn dim (the brackets the fold hides behind)
----@return crease.line.Chunk[] chunks, table<integer, string> hl per byte column
+---@return crease.line.Chunk[] chunks, table<integer, string> hl per byte column: its groups, lowest first
 local function highlighted(buf, lnum, line, dim)
-  local hl = {} ---@type table<integer, string> column (1-based) -> group
+  local hl = {} ---@type table<integer, string> column (1-based) -> groups
   local layers = {} ---@type crease.line.Layer[]
   if not captures(buf, lnum, line, layers) then
     syntax(buf, lnum, line, hl)
@@ -307,9 +311,18 @@ local function highlighted(buf, lnum, line, dim)
   table.sort(layers, function(x, y)
     return x[1] < y[1] or (x[1] == y[1] and x[5] < y[5])
   end)
+  -- A column keeps every group laid on it, lowest first: Neovim draws
+  -- them one over the other, each setting only what it sets, and the
+  -- topmost may set no colour (a mark that hides a backtick, bold alone).
   for _, layer in ipairs(layers) do
+    local group = layer[4]
     for col = layer[2], layer[3] do
-      hl[col] = layer[4]
+      local under = hl[col]
+      if not under then
+        hl[col] = group
+      elseif under ~= group and under:sub(-#group - 1) ~= " " .. group then
+        hl[col] = under .. " " .. group
+      end
     end
   end
   -- the opening bracket(s) the fold hides behind read as part of the drawn
@@ -351,6 +364,7 @@ local function slice(c, i, j)
       out[3], out[4], out[5] = c[3], c[4] + map[i] - 1, raw:sub(map[i], map[j] or #raw)
     end
   end
+  out[6] = c[6]
   return out
 end
 
@@ -762,14 +776,15 @@ local function tail(f, lnum, line)
   local indent = #f.foot:match("^%s*")
   for i = 1, #closers do
     local ch = closers:sub(i, i)
-    local group = "CreaseEllipsis"
+    local groups = "CreaseEllipsis"
     if pairs_of[ch] then
       local col = table.remove(openers)
       if col and not (dim_from and col >= dim_from) then
-        group = hl[col] or "CreaseText"
+        groups = hl[col] or "CreaseText"
       end
     end
-    chunks[#chunks + 1] = { ch, group, f.last, indent + i - 1, ch }
+    local group = groups:match("%S+$")
+    chunks[#chunks + 1] = { ch, group, f.last, indent + i - 1, ch, group ~= groups and groups or nil }
   end
   if rest and rest ~= "" then
     -- the remainder of the last line, highlighted in place; an opener it
@@ -856,15 +871,20 @@ function M.cells(chunks)
   return cells
 end
 
---- A group as it is handed to Vim: laid over the group for ordinary
---- text. Vim draws a fold line's text in `Folded`'s colour wherever the
---- group given sets none: bold alone, an underline, a syntax item with no
---- look of its own. In an open line such text has ordinary text's colour.
+--- A piece's groups (lowest first, a blank between) as they are handed
+--- to Vim: a list, laid over the group for ordinary text. Vim draws a
+--- fold line's text in `Folded`'s colour wherever the groups given set
+--- none: bold alone, an underline, a syntax item with no look of its own.
+--- In an open line such text has ordinary text's colour.
 ---@type table<string, string|string[]>
 local over_text = setmetatable({ CreaseText = "CreaseText" }, {
-  __index = function(known, group)
-    known[group] = { "CreaseText", group }
-    return known[group]
+  __index = function(known, groups)
+    local all = { "CreaseText" }
+    for group in groups:gmatch("%S+") do
+      all[#all + 1] = group
+    end
+    known[groups] = all
+    return all
   end,
 })
 
@@ -894,7 +914,7 @@ function M.render(chunks, cursor, leftcol, labels)
   local skip = leftcol or 0 -- columns still to drop
   local out, seen = {}, 0 -- seen: the cells gone by
   for _, c in ipairs(chunks) do
-    local text, group = c[1], c[2]
+    local text, group = c[1], c[6] or c[2]
     -- (nothing to drop and nothing to mark, as on most lines: the chunk as it is)
     local parts = (skip > 0 or marked) and characters(text) or nil
     local count = parts and #parts or #text

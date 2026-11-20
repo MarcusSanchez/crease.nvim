@@ -178,10 +178,15 @@ lib.run(function(t)
     line.render({ { "ab", "A", 1, 0, "ab" }, { "cd", "CreaseText", 1, 2, "cd" } }),
     line.render({ { "ab", "A" } }, 1),
     line.render({ { "ab", "A" } }, nil, 0, { [3] = { "z", "L" } }),
+    -- (a chunk several groups colour comes with all of them, lowest first)
+    line.render({ { "ab", "B", 1, 0, "ab", "A B" } }),
+    line.render({ { "ab", "B", 1, 0, "ab", "A B" } }, 2),
   }, {
     { { "ab", { "CreaseText", "A" } }, { "cd", "CreaseText" } },
     { { "a", { "CreaseText", "CreaseCaret" } }, { "b", { "CreaseText", "A" } } },
     { { "ab", { "CreaseText", "A" } }, { "z", { "CreaseText", "L" } } },
+    { { "ab", { "CreaseText", "A", "B" } } },
+    { { "a", { "CreaseText", "A", "B" } }, { "b", { "CreaseText", "CreaseCaret" } } },
   })
   check("the caret is its cell drawn in the caret's group, the rest of the piece kept", {
     render(abcd, 3),
