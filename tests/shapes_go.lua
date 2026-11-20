@@ -228,4 +228,87 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
     "`=CreaseEllipsis CreaseEllipsis"
   )
   done(buf, "str.go")
+
+  -- shapes the checks above do not have: declarations in brackets, the
+  -- clauses of a switch, a function literal that is called, a comment in
+  -- the middle of a function, a comment after the brace
+  buf = file("more.go", {
+    "package main", --            1
+    "", --                        2
+    "// one", --                  3
+    "// two", --                  4
+    "func f(n int) int {", --     5
+    "\tvar (", --                 6
+    "\t\ta = 1", --               7
+    "\t\tb = 2", --               8
+    "\t)", --                     9
+    "\ttype pair struct {", --   10
+    "\t\tx, y int", --           11
+    "\t}", --                    12
+    "\tswitch n {", --           13
+    "\tcase 0:", --              14
+    "\t\ta++", --                15
+    "\t\tb++", --                16
+    "\tdefault:", --             17
+    "\t\ta--", --                18
+    "\t\tb--", --                19
+    "\t}", --                    20
+    "\tdefer func() {", --       21
+    "\t\trecover()", --          22
+    "\t}()", --                  23
+    "\t/*", --                   24
+    "\t\ta note", --             25
+    "\t*/", --                   26
+    "\tif a > b { // why", --    27
+    "\t\treturn a", --           28
+    "\t}", --                    29
+    "\treturn b", --             30
+    "}", --                      31
+  })
+  s.shape("a run of comment lines", 3, "3..4", "// one ...")
+  s.shape("a var block", 7, "6..9", "    var ( ... )")
+  s.shape("a struct type", 11, "10..12", "    type pair struct { ... }")
+  s.shape("a case clause, which nothing closes", 15, "14..16", "    case 0: ...")
+  s.shape("the default clause", 18, "17..19", "    default: ...")
+  s.shape("the switch, from its own line", 13, "13..20", "    switch n { ... }")
+  s.shape("a function literal that is called", 22, "21..23", "    defer func() { ... }()")
+  s.shape("a block comment inside a function, indented with tabs", 25, "24..26", "    /* ... */")
+  s.shape("a block with a comment after its brace", 28, "27..29", "    if a > b { // why ... }")
+  s.shape("the function, from a line that is in nothing smaller", 30, "5..31", "func f(n int) int { ... }")
+  done(buf, "more.go")
+
+  -- a real file: the standard library's strings.go, whatever version of
+  -- Go is here. Every fold gopls gives for it closes on exactly its
+  -- lines, and its fold line stands for what is in the buffer
+  local source = vim.trim(vim.fn.system({ "go", "env", "GOROOT" })) .. "/src/strings/strings.go"
+  if vim.fn.filereadable(source) == 0 then
+    t.skip("no Go standard library source at " .. source)
+    return
+  end
+  local line, folds, ranges = require("crease.line"), require("crease.folds"), require("crease.ranges")
+  buf = file("real.go", vim.fn.readfile(source))
+  local wrong, count = {}, 0
+  for _, r in ipairs(ranges.ranges(0)) do
+    local first, last = r[1], r[2]
+    count = count + 1
+    vim.cmd("normal! zR")
+    local from, to = ranges.fold(buf, vim.api.nvim_get_current_win(), first - 1, last - 1)
+    if not (from == first and to == last and folds.close_exact(from, to)) then
+      wrong[#wrong + 1] = ("%d..%d does not close as itself"):format(first, last)
+    end
+    for index, c in ipairs(line.build(buf, first, last)) do
+      local there = c[3] and vim.api.nvim_buf_get_lines(buf, c[3] - 1, c[3], false)[1]:sub(c[4] + 1, c[4] + #c[5])
+      if c[3] and there ~= c[5] then
+        wrong[#wrong + 1] = ("%d..%d, piece %d is not what stands there: %s"):format(first, last, index, c[1])
+      elseif not c[3] and not (c[1] == " ... " or c[1] == " ..." or c[1]:match("^{ return .* }$")) then
+        wrong[#wrong + 1] = ("%d..%d, piece %d has no place: %s"):format(first, last, index, c[1])
+      end
+    end
+  end
+  check("a real file: every fold closes on its own lines and reads as what is in the buffer", {
+    count > 300,
+    wrong,
+    vim.tbl_keys(require("crease.guard").errors),
+  }, { true, {}, {} })
+  done(buf, "real.go")
 end)

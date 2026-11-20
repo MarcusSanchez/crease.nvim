@@ -143,4 +143,62 @@ lib.suite({ server = "rust_analyzer", dir = "rust", file = "src/lib.rs", timeout
   vim.cmd("normal! zR")
   vim.cmd("buffer src/lib.rs")
   vim.fn.delete("src/probe.rs")
+
+  -- shapes the checks above do not have: a chain of calls, a match that is
+  -- a value, a macro's brackets, a where clause and the body under it, a
+  -- run of doc comments, a module
+  vim.fn.writefile({
+    "fn pick(target: &str) -> Option<&'static str> {", --  1
+    "    let name = target", --                            2
+    "        .trim()", --                                  3
+    "        .to_string();", --                            4
+    "    let found = match name.as_str() {", --            5
+    '        "a" => Some("x"),', --                        6
+    "        _ => None,", --                               7
+    "    };", --                                           8
+    "    let list = vec![", --                             9
+    "        1,", --                                      10
+    "        2,", --                                      11
+    "    ];", --                                          12
+    "    found", --                                       13
+    "}", --                                               14
+    "", --                                                15
+    "fn bound<T>(value: T) -> T", --                      16
+    "where", --                                           17
+    "    T: Clone,", --                                   18
+    "    T: Default,", --                                 19
+    "{", --                                               20
+    "    value.clone()", --                               21
+    "}", --                                               22
+    "", --                                                23
+    "/// One", --                                         24
+    "/// Two", --                                         25
+    "mod inner {", --                                     26
+    "    pub fn f() {}", --                               27
+    "    pub fn g() {}", --                               28
+    "}", --                                               29
+  }, "src/more.rs")
+  vim.cmd.edit("src/more.rs")
+  check("the second file's folds come from rust-analyzer", s.ranges(30000), true)
+  s.shape("a chain of calls, which nothing closes", 3, "2..4", "    let name = target ...")
+  s.shape("a match that is a value", 6, "5..8", "    let found = match name.as_str() { ... };")
+  s.shape("a macro's square brackets", 10, "9..12", "    let list = vec![ ... ];")
+  s.shape(
+    "a function with a lifetime in its signature",
+    13,
+    "1..14",
+    "fn pick(target: &str) -> Option<&'static str> { ... }"
+  )
+  local pieces = s.pieces(1)
+  check("its closing brace is dim, the apostrophe of the lifetime notwithstanding", pieces[#pieces], {
+    "}",
+    "CreaseEllipsis",
+  })
+  s.shape("a where clause", 18, "17..19", "where ...")
+  s.shape("the body under a where clause, from its own brace", 21, "20..22", "{ ... }")
+  s.shape("a run of doc comments", 24, "24..25", "/// One ...")
+  s.shape("a module", 27, "26..29", "mod inner { ... }")
+  vim.cmd("normal! zR")
+  vim.cmd("buffer src/lib.rs")
+  vim.fn.delete("src/more.rs")
 end)
