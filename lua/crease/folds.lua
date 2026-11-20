@@ -13,6 +13,14 @@ local M = {}
 ---@type (fun(win: integer): crease.Fold[])?
 M.visiting = nil
 
+--- A way to close a fold that no line reaches: one with no line of its
+--- own, every line of it lying in a fold inside it (the chain of an if and
+--- its else). Whoever makes such folds sets this: called in the fold's
+--- window with its first and last line, it closes that fold and nothing
+--- else, and says whether it did.
+---@type (fun(start: integer, stop: integer): boolean)?
+M.reach = nil
+
 --- The closed folds in a window, as "start:stop" keys.
 ---@return table<string, true>
 function M.closed_set(win)
@@ -65,7 +73,7 @@ end
 --- the parent of a closed one), so try each line of the target, undoing
 --- a close that turned out to be some other fold. Which fold closed is
 --- told by both its ends: the parent of a closed fold may start on the
---- same line.
+--- same line. A fold none of whose lines is its own is left to `M.reach`.
 ---@return boolean
 function M.close_exact(start, stop)
   local function closed()
@@ -92,7 +100,7 @@ function M.close_exact(start, stop)
       l = e + 1
     end
   end
-  return false
+  return M.reach ~= nil and M.reach(start, stop) == true and closed()
 end
 
 --- The closed folds in every window showing the buffer, to put back after

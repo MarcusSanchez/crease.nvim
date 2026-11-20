@@ -64,10 +64,9 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   -- The folds Vim actually holds, against the ranges with their shared
   -- lines dealt out (`} else if` and `} else {` stay with the branch they
   -- end): every pair of lines closes a fold exactly when it is one of them.
-  -- The two chains are left out here and taken up below: every line of a
-  -- chain lies in one of its links.
-  local held = "3..6 8..9 10..13 15..23 16..18 19..20 21..22 25..33 26..29 30..32"
-  local chains = { ["16..22"] = true, ["19..22"] = true }
+  -- Two of them are chains (16..22 and 19..22): every line of a chain lies
+  -- in one of its links, and it closes all the same.
+  local held = "3..6 8..9 10..13 15..23 16..22 16..18 19..22 19..20 21..22 25..33 26..29 30..32"
   local is_fold = {}
   for span in held:gmatch("%S+") do
     is_fold[span] = true
@@ -79,7 +78,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
       local did = folds.close_exact(s, e)
       local now = closed()
       local span = s .. ".." .. e
-      if not chains[span] and (did ~= (is_fold[span] == true) or now ~= (did and span or "")) then
+      if did ~= (is_fold[span] == true) or now ~= (did and span or "") then
         wrong[#wrong + 1] = ("%d..%d: %s, closed %s"):format(s, e, tostring(did), now)
       end
     end
@@ -97,18 +96,15 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   check("a toggle on the branch beside it folds the whole chain", closed(), "16..22")
   local chain = folds.snapshot(buf)
   vim.cmd("normal! zR")
-  -- KNOWN LIMIT, not the behaviour wanted. `foldclose` closes the
-  -- innermost open fold at a line, and a chain has no line of its own: with
-  -- its links open, close_exact cannot reach it. So a closed chain is lost
-  -- wherever folds are put back by their lines. These two checks say what
-  -- happens today and are to be turned round when that is fixed.
-  check("known limit: a chain does not close by its lines while its links are open", {
-    folds.close_exact(16, 22),
-    folds.close_exact(19, 22),
-    closed(),
-  }, { false, false, "" })
+  -- `foldclose` closes the innermost open fold at a line, and a chain has
+  -- no line of its own: it is reached another way (tests/chains.lua)
+  check("a chain closes with its links open", { folds.close_exact(16, 22), closed() }, { true, "16..22" })
+  vim.cmd("16foldopen")
+  check("and nothing is closed inside it", closed(), "")
+  check("the chain of the last two branches too", { folds.close_exact(19, 22), closed() }, { true, "19..22" })
+  vim.cmd("normal! zR")
   folds.restore(buf, chain)
-  check("known limit: so a closed chain does not come back from a snapshot", closed(), "")
+  check("so a closed chain comes back from a snapshot", closed(), "16..22")
 
   -- a toggle folds the region at the cursor, and opens it again
   vim.cmd("normal! zR")

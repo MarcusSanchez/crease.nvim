@@ -456,6 +456,18 @@ end
 --- edit *closed* whenever any other fold in the buffer is closed (a plain
 --- Vim quirk: the auto-folded imports were enough), so anything newly
 --- closed by the update is opened again.
+--- Have Vim work a window's folds out again, every line. Neovim's own
+--- function for this is not public. Should it go, or change, setting the
+--- fold method again has Vim do the same work (7 ms on 5,000 lines,
+--- either way).
+local function reevaluate(win, buf)
+  if not pcall(vim._foldupdate, win, 0, api.nvim_buf_line_count(buf)) then
+    api.nvim_win_call(win, function()
+      vim.cmd("noautocmd setlocal foldmethod=expr")
+    end)
+  end
+end
+
 local function foldupdate(buf)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     if vim.wo[win].foldmethod == "expr" then
@@ -468,14 +480,7 @@ local function foldupdate(buf)
         end)
       end
       local before = folds.closed_set(win)
-      -- Neovim's own function for this is not public. Should it go, or
-      -- change, setting the fold method again has Vim do the same work
-      -- (7 ms on 5,000 lines, either way).
-      if not pcall(vim._foldupdate, win, 0, api.nvim_buf_line_count(buf)) then
-        api.nvim_win_call(win, function()
-          vim.cmd("noautocmd setlocal foldmethod=expr")
-        end)
-      end
+      reevaluate(win, buf)
       api.nvim_win_call(win, function()
         for _ = 1, 10 do -- opening one may reveal another closed inside it
           local opened = false
@@ -565,6 +570,53 @@ local function update(buf, first)
       return true -- done: the autocommand goes
     end,
   })
+end
+
+--- Close a fold that has no line of its own, in the current window: the
+--- chain of an if and its else, every line of which lies in a branch.
+--- `foldclose` closes the innermost open fold at a line, so no line gets to
+--- the chain. For a moment the chain is given its last line: Vim is told
+--- that line lies one fold less deep, the chain is closed by it, and the
+--- line goes back to the branch it belongs to. What is open or closed
+--- inside the chain stays as it was. (Closing a branch first and then its
+--- parent would do too, and leave that branch closed inside.)
+---@param start integer 1-based
+---@param stop integer
+---@return boolean
+local function reach(start, stop)
+  local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
+  local st = states[buf]
+  if not (st and st.levels) or typing() or vim.wo.foldmethod ~= "expr" then
+    return false
+  end
+  if st.moved then
+    relevel(st)
+  end
+  -- is it a fold at all, and how deep
+  local depth, found = 0, false
+  for _, r in ipairs(M.resolve(st.ranges, st.owners)) do
+    if r.s <= start - 1 and r.e >= stop - 1 then
+      depth = depth + 1
+      found = found or (r.s == start - 1 and r.e == stop - 1)
+    end
+  end
+  if not found then
+    return false
+  end
+  local was, was_end = vim.fn.foldclosed(stop), vim.fn.foldclosedend(stop)
+  local real = st.levels[stop - 1]
+  st.levels[stop - 1] = { depth }
+  reevaluate(win, buf)
+  vim.cmd(("silent! %dfoldclose"):format(stop))
+  st.levels[stop - 1] = real
+  reevaluate(win, buf)
+  local s, e = vim.fn.foldclosed(start), vim.fn.foldclosedend(start)
+  if s == start and e == stop then
+    return true
+  elseif vim.fn.foldclosed(stop) ~= was or vim.fn.foldclosedend(stop) ~= was_end then
+    vim.cmd(("silent! %dfoldopen"):format(stop)) -- something else closed: undo
+  end
+  return false
 end
 
 --- Move the ranges with their lines when lines come or go, so that folds
@@ -966,6 +1018,7 @@ function M.setup()
       autofolded[ev.buf] = nil
     end,
   })
+  folds.reach = reach
   local group = api.nvim_create_augroup("crease_ranges", { clear = true })
   if not config.options.sources.lsp then
     -- no server folds: what was learned from one is dropped, and nothing
