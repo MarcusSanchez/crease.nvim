@@ -19,7 +19,7 @@ root=$(dirname "$here")
 # is killed. tests/selftest.sh points these at suites of its own, written to
 # go wrong.
 suites=${CREASE_TEST_SUITES:-$here}
-plain=${CREASE_TEST_PLAIN-"setup standin languages ranges rules folds expr"}
+plain=${CREASE_TEST_PLAIN-"setup standin languages ranges rules folds expr claim"}
 bench=${CREASE_TEST_BENCH-"probe_go probe_rust probe_parsers live_go sources_go"}
 if [[ -n ${CREASE_TEST_SUITES+x}${CREASE_TEST_PLAIN+x}${CREASE_TEST_BENCH+x}${CREASE_TEST_LIMIT+x} ]]; then
   # said out loud: left in someone's environment they would change what

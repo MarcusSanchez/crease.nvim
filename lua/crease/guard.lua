@@ -7,16 +7,26 @@ local M = {}
 ---@type table<string, string> what failed -> the first error, with its traceback
 M.errors = {}
 
+---@type table<string, integer> what failed -> how many times
+M.counts = {}
+
+--- An error as text with where it was raised. Anything can be raised, not
+--- only a string.
+local function describe(err)
+  return debug.traceback(type(err) == "string" and err or vim.inspect(err, { newline = " ", indent = "" }), 2)
+end
+
 --- Call `fn` with the arguments given. If it raises, remember the error
 --- under `what` (the first time), say so (once), and return `fallback`.
 ---@param what string the entry point, as a reader would name it
 ---@param fallback any
 ---@param fn function
 function M.call(what, fallback, fn, ...)
-  local ok, result = xpcall(fn, debug.traceback, ...)
+  local ok, result = xpcall(fn, describe, ...)
   if ok then
     return result
   end
+  M.counts[what] = (M.counts[what] or 0) + 1
   if not M.errors[what] then
     M.errors[what] = result
     local first = result:match("^[^\n]*")

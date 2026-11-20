@@ -823,21 +823,10 @@ local function supports(client, buf)
 end
 
 function M.setup()
-  -- a runtime ftplugin (lua's sets treesitter's) swaps the window's fold
-  -- expression; ours, the global one, is the buffer's
-  local expression = api.nvim_create_augroup("crease_expression", { clear = true })
-  api.nvim_create_autocmd("FileType", {
-    group = expression,
-    callback = function(ev)
-      treesitter[ev.buf] = nil -- another filetype, another parser
-      local ours = vim.go.foldexpr
-      if ours:find("crease", 1, true) and vim.wo.foldexpr ~= ours then
-        vim.wo[0][0].foldexpr = ours
-      end
-    end,
-  })
-  api.nvim_create_autocmd("BufWipeout", {
-    group = expression,
+  -- another filetype, another parser; and a buffer's number may be used
+  -- again once it is wiped
+  api.nvim_create_autocmd({ "FileType", "BufWipeout" }, {
+    group = api.nvim_create_augroup("crease_expression", { clear = true }),
     callback = function(ev)
       treesitter[ev.buf] = nil
     end,

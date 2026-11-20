@@ -22,19 +22,19 @@ lib.run(function(t)
 
   -- the options ------------------------------------------------------------------
 
+  -- Nothing is set in advance: what a window starts a buffer with stays
+  -- Vim's, or the user's. A window is taken when a file is shown in it.
   check("Vim's defaults, to begin with", folding(), { now = vims, later = vims })
   crease.setup({ options = false })
-  check("options = false: none of them is touched", folding(), { now = vims, later = vims })
+  check("options = false: nothing is touched", folding(), { now = vims, later = vims })
   crease.setup({ options = { foldexpr = false } })
-  check("foldexpr = false: the level alone", folding(), { now = { "manual", "0", 99 }, later = { "manual", "0", 99 } })
-  vim.cmd("set foldlevel=0")
+  check("foldexpr = false: nothing is touched either", folding(), { now = vims, later = vims })
   crease.setup({ options = { foldlevel = false } })
-  check(
-    "foldlevel = false: the expression alone",
-    folding(),
-    { now = { "expr", ours, 0 }, later = { "expr", ours, 0 } }
-  )
-  vim.cmd("set foldmethod=manual foldexpr=0")
+  check("foldlevel = false: the window is taken, its folds as Vim has them", folding(), {
+    now = { "expr", ours, 0 },
+    later = vims,
+  })
+  vim.cmd("setlocal foldmethod=manual foldexpr=0")
 
   -- four windows before setup(): one as Vim made it, and three set apart
   -- by a `:setlocal`, by diff mode, and by a fold level of their own
@@ -44,59 +44,71 @@ lib.run(function(t)
   vim.cmd("setlocal foldmethod=marker")
   vim.cmd("new")
   local diff = vim.api.nvim_get_current_win()
+  vim.cmd("setlocal foldmethod=manual")
   vim.cmd("diffthis")
   vim.cmd("new")
   local level = vim.api.nvim_get_current_win()
-  vim.cmd("setlocal foldlevel=2")
+  vim.cmd("setlocal nodiff foldmethod=manual foldlevel=2")
+  local function method_and_level(win)
+    local now = folding(win).now
+    return { now[1], now[3] }
+  end
   check("the four windows as they stand", {
-    folding(plain).now,
-    folding(marker).now,
-    folding(diff).now[1],
-    folding(level).now,
-  }, { vims, { "marker", "0", 0 }, "diff", { "manual", "0", 2 } })
+    method_and_level(plain),
+    method_and_level(marker),
+    method_and_level(diff)[1],
+    method_and_level(level),
+  }, { { "manual", 0 }, { "marker", 0 }, "diff", { "manual", 2 } })
   crease.setup()
-  check("a window that folded Vim's way folds the plugin's", folding(plain), { now = plugins, later = plugins })
+  check("a window that folded Vim's way folds the plugin's, its folds open", folding(plain).now, plugins)
   check(
-    "a window with a fold method of its own keeps it, but for the level",
-    folding(marker).now,
-    { "marker", "0", 99 }
+    "a window with a fold method of its own keeps it, and its fold level",
+    method_and_level(marker),
+    { "marker", 0 }
   )
   check("a window in diff mode keeps it", folding(diff).now[1], "diff")
-  check("a window with a fold level of its own keeps that", folding(level).now, { "expr", ours, 2 })
-  check("whatever a window keeps, a buffer opened in it later folds the plugin's way", {
+  check("a window with a fold level of its own is taken, and keeps the level", folding(level).now, { "expr", ours, 2 })
+  check("what windows start a buffer with is nobody's but the user's", {
+    folding(plain).later,
     folding(marker).later,
-    folding(diff).later,
     folding(level).later,
-  }, { plugins, plugins, plugins })
-  vim.api.nvim_set_current_win(marker)
+  }, { vims, vims, vims })
+  vim.api.nvim_set_current_win(plain)
   vim.cmd("new")
-  check("a window split from any of them folds the plugin's way", folding().now, plugins)
+  check("a window split from one that was taken folds the plugin's way", folding().now, plugins)
   vim.cmd("only")
   vim.cmd("enew")
   check("so does another buffer in the same window", folding().now, plugins)
   vim.cmd("tabnew")
   check("and a new tab page", folding().now, plugins)
   vim.cmd("tabclose")
-  vim.cmd("set foldlevel=3")
+  vim.cmd("normal! zM")
+  vim.cmd("doautocmd BufWinEnter")
+  check("a window already taken is left as it is: its fold level may be a `zM`", folding().now, { "expr", ours, 0 })
   crease.setup()
-  check("a fold level someone chose is left alone", { folding().now[3], folding().later[3] }, { 3, 3 })
-  vim.cmd("set foldlevel=99")
-  crease.setup()
-  check("setup() again changes nothing", folding(), { now = plugins, later = plugins })
+  check("setup() again changes nothing there", folding().now, { "expr", ours, 0 })
 
-  -- someone's own fold expression everywhere, and another in one window:
-  -- the first is what setup() replaces, the second is that window's own
+  -- a fold level the user set everywhere is theirs
+  vim.cmd("set foldlevel=3")
+  vim.cmd("enew")
+  check("a fold level set everywhere is left alone when a window is taken", folding().now, { "expr", ours, 3 })
+  vim.cmd("set foldlevel=0")
+
+  -- someone's own way of folding everywhere, and another in one window:
+  -- the first is what the plugin replaces, the second is that window's own
+  vim.cmd("set foldmethod=indent")
+  vim.cmd("enew")
+  check("a fold method set everywhere gives way to the plugin's", folding().now, plugins)
   vim.cmd("set foldmethod=expr foldexpr=Mine()")
-  local theirs = vim.api.nvim_get_current_win()
+  vim.cmd("enew")
+  check("so does a fold expression set everywhere", folding().now, plugins)
   vim.cmd("new")
-  local apart = vim.api.nvim_get_current_win()
   vim.cmd("setlocal foldexpr=Other()")
-  crease.setup()
-  check("a fold expression set everywhere gives way to the plugin's", folding(theirs).now, plugins)
-  check("one set in a single window stays", folding(apart).now, { "expr", "Other()", 99 })
-  check("and gives way for what is opened in that window later", folding(apart).later, plugins)
+  vim.cmd("doautocmd BufWinEnter")
+  check("one set in a single window stays", folding().now, { "expr", "Other()", 99 })
   vim.cmd("only")
-  vim.cmd("set foldmethod=expr foldexpr=" .. ours)
+  vim.cmd("set foldmethod=manual foldexpr=0")
+  vim.cmd("enew")
 
   -- indentation ----------------------------------------------------------------------
 
@@ -127,6 +139,12 @@ lib.run(function(t)
     "0 1 1 2 -1 2 1 0"
   )
   check("and Vim builds those folds", { closes(2, 7), closes(4, 6), closes(2, 3) }, { true, true, false })
+  -- tabs count by 'tabstop', and 'shiftwidth' 0 means that too
+  fill({ "a", "\tb", "\t\tc", "    d", "e" })
+  vim.bo.tabstop, vim.bo.shiftwidth = 4, 0
+  check("tabs, and a shiftwidth of 0", levels(), "0 1 2 1 0")
+  vim.bo.shiftwidth = 8
+  check("a wider shiftwidth makes fewer levels of the same text", levels(), "0 0 1 0 0")
 
   -- treesitter -----------------------------------------------------------------------
 
@@ -177,6 +195,7 @@ lib.run(function(t)
   end
   fill(lua, "lua")
   check("an error inside it gives every line level 0", levels(), "0 0 0 0 0 0 0 0")
+  check("nothing is said in the middle of folding, where a message cannot be shown", #said, 0)
   t.wait(20)
   check("it is said once, however many lines failed", #said, 1)
   check("as an error that names the fold expression and the cause", {
@@ -191,10 +210,30 @@ lib.run(function(t)
   )
   vim.cmd("silent checkhealth crease")
   local health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
-  check(":checkhealth shows it", {
+  check(":checkhealth shows it, and how often it happened", {
     health:find("the fold expression failed", 1, true) ~= nil,
     health:find("treesitter fell over", 1, true) ~= nil,
-  }, { true, true })
+    guard.counts["the fold expression"] > 1,
+    health:find(guard.counts["the fold expression"] .. " times", 1, true) ~= nil,
+  }, { true, true, true, true })
+  vim.cmd("bwipeout!")
+
+  -- anything can be raised, not only a string
+  guard.errors, guard.counts, said = {}, {}, {}
+  vim.treesitter.foldexpr = function()
+    error({ code = 7 })
+  end
+  fill(lua, "lua")
+  check("an error that is not a string gives level 0 too", levels(), "0 0 0 0 0 0 0 0")
+  t.wait(20)
+  check("and is said and kept like any other", {
+    #said,
+    said[1] and said[1][1]:find("code = 7", 1, true) ~= nil,
+    guard.errors["the fold expression"]:find("code = 7", 1, true) ~= nil,
+  }, { 1, true, true })
+  vim.cmd("silent checkhealth crease")
+  health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+  check(":checkhealth can show that one as well", health:find("code = 7", 1, true) ~= nil, true)
   vim.cmd("bwipeout!")
   vim.treesitter.foldexpr, vim.notify = treesitter_foldexpr, notify
   fill(lua, "lua")

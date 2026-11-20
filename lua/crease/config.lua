@@ -7,8 +7,8 @@ local M = {}
 ---@field indent boolean indentation, in files with no parser
 
 ---@class crease.Options which Vim options setup() takes over; false for none of them
----@field foldexpr boolean 'foldmethod' and 'foldexpr': the plugin's folds, in every window
----@field foldlevel boolean 'foldlevel' to 99 if it is still 0: no fold closed as a file opens
+---@field foldexpr boolean 'foldmethod' and 'foldexpr', in each window a file is shown in, unless it folds a way somebody chose
+---@field foldlevel boolean 'foldlevel' to 99 in a window as it is taken, if it is still 0: its folds start open
 
 ---@class crease.Persist
 ---@field enabled boolean closed folds survive closing the file

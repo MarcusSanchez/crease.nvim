@@ -9,7 +9,7 @@ local ranges = require("crease.ranges")
 ---@param opts? table
 function M.setup(opts)
   config.set(opts)
-  options.apply()
+  options.setup()
   ranges.setup()
 end
 
