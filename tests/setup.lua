@@ -2,6 +2,7 @@
 local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
 lib.run(function(t)
   local config = require("crease.config")
+  t.check("the suite runs in a Neovim that has started", { vim.v.vim_did_enter, vim.fn.has("vim_starting") }, { 1, 0 })
   t.check("the plugin file ran", vim.g.loaded_crease, true)
   t.check("the options start as the defaults", config.options, config.defaults)
 

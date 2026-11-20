@@ -1,24 +1,39 @@
 #!/usr/bin/env bash
-# Headless test suites. Each one runs in a Neovim that loads nothing but
-# this plugin (--clean) and prints PASS/FAIL lines.
+# Headless test suites. Each one runs in its own Neovim, started with
+# --clean, and prints PASS/FAIL lines.
 #
-#   tests/run.sh          # everything
-#   tests/run.sh setup    # one suite (the names are in `suites` below)
+#   tests/run.sh             # the suites that need no language server
+#   tests/run.sh --servers   # the ones that do
+#   tests/run.sh --all
+#   tests/run.sh ranges      # one suite, of either kind
+#
+# The server suites run under tests/bench.lua (which says where servers and
+# parsers come from), each in its own copy of tests/fixtures. A suite whose
+# server is not installed prints SKIP and does not fail the run, unless
+# CREASE_TEST_NO_SKIP=1 says that every suite has to run.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
-suites="setup languages ranges rules"
-want=${1:-all}
-known=no
-for suite in $suites; do [[ $suite == "$want" ]] && known=yes; done
-if [[ $want != all && $known == no ]]; then
-  echo "usage: tests/run.sh [all | $(echo $suites | tr ' ' '|')]" >&2; exit 2
-fi
+plain="setup languages ranges rules"
+servers="probe_go probe_rust"
+
+case ${1:-} in
+  "") chosen=$plain ;;
+  --servers) chosen=$servers ;;
+  --all) chosen="$plain $servers" ;;
+  *)
+    chosen=
+    for suite in $plain $servers; do [[ $suite == "$1" ]] && chosen=$1; done
+    if [[ -z $chosen ]]; then
+      echo "usage: tests/run.sh [--servers | --all | $(echo $plain $servers | tr ' ' '|')]" >&2; exit 2
+    fi ;;
+esac
+
 work=$(mktemp -d "${TMPDIR:-/tmp}/crease-tests.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-# the suites' state never touches the real ~/.local
-export XDG_STATE_HOME="$work/state" XDG_DATA_HOME="$work/data" XDG_CACHE_HOME="$work/cache"
-status=0
+# the real path: a server names files by it, whatever link led here
+work=$(cd "$work" && pwd -P)
+passed=0 failed=0 skipped=0
 
 # The plugin joins the runtimepath and the suite is loaded from Lua, with the
 # paths passed in the environment: they may hold spaces, or commas (escaped
@@ -33,27 +48,52 @@ load='lua local ok, err = pcall(dofile, vim.env.CREASE_SUITE)
     vim.cmd("qall!")
   end'
 
-run() { # suite name: a headless nvim, killed after 60s (macOS ships no `timeout`)
-  local name=$1 log="$work/$1.log"
-  (cd "$work" && CREASE_ROOT="$root" CREASE_SUITE="$here/$name.lua" CREASE_LOG="$log" \
-    exec nvim --clean --headless --cmd "$prepend" -c "$load" >/dev/null 2>&1) &
+run() { # suite name
+  local name=$1 dir="$work/$1" log="$work/$1/result.log" out="$work/$1/nvim.out" limit
+  mkdir -p "$dir"
+  # nothing a suite writes outlives it or reaches the next one: its state,
+  # data and cache directories are its own (and never the real ~/.local)
+  export XDG_STATE_HOME="$dir/xdg/state" XDG_DATA_HOME="$dir/xdg/data" XDG_CACHE_HOME="$dir/xdg/cache"
+  export CREASE_ROOT="$root" CREASE_SUITE="$here/$name.lua" CREASE_LOG="$log"
+  if [[ " $servers " == *" $name "* ]]; then
+    cp -R "$here/fixtures" "$dir/fixtures"
+    (cd "$dir/fixtures" && CREASE_FIXTURES="$dir/fixtures" \
+      exec nvim --clean -u "$here/bench.lua" --headless -c "$load" >"$out" 2>&1) &
+    limit=180
+  else
+    (cd "$dir" && exec nvim --clean --headless --cmd "$prepend" -c "$load" >"$out" 2>&1) &
+    limit=60
+  fi
   local pid=$!
-  for _ in $(seq 1 600); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
-  kill -9 "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+  for _ in $(seq 1 $((limit * 10))); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+  if kill -0 "$pid" 2>/dev/null; then
+    # past its limit (macOS ships no `timeout`): killed, with the servers it
+    # started, which a killed Neovim cannot shut down
+    kill -9 "$pid" $(pgrep -P "$pid") 2>/dev/null
+  fi
+  wait "$pid" 2>/dev/null
   echo "== $name"
+  [[ -f $log ]] && cat "$log"
   if [[ ! -f $log ]]; then
-    echo "no result written"; status=1
-    return
-  fi
-  cat "$log"
-  if grep -qE '^(FAIL|ERROR)' "$log"; then
-    status=1
+    echo "no result written"
+  elif grep -qE '^(FAIL|ERROR)' "$log"; then
+    :
   elif ! grep -qx 'DONE' "$log"; then
-    echo "did not finish"; status=1
+    echo "did not finish"
+  elif grep -q '^SKIP' "$log"; then
+    skipped=$((skipped + 1)); return
+  else
+    passed=$((passed + 1)); return
   fi
+  failed=$((failed + 1))
+  # what Neovim itself printed, for a suite that went wrong
+  [[ -s $out ]] && sed 's/^/    | /' "$out" | head -40
 }
 
-for suite in $suites; do
-  [[ $want == all || $want == "$suite" ]] && run "$suite"
-done
-exit $status
+for suite in $chosen; do run "$suite"; done
+echo
+echo "$passed passed, $failed failed, $skipped skipped"
+[[ $failed -eq 0 ]] || exit 1
+if [[ $skipped -gt 0 && ${CREASE_TEST_NO_SKIP:-} == 1 ]]; then
+  echo "CREASE_TEST_NO_SKIP=1: a skipped suite fails the run"; exit 1
+fi
