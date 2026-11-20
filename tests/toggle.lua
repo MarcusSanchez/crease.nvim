@@ -176,6 +176,28 @@ lib.run(function(t)
   ranges.toggle()
   check("the cursor stays where it was", vim.api.nvim_win_get_cursor(0), { 13, 3 })
 
+  -- folding switched off in the window (`zn`): folding a region switches
+  -- it on, as Vim's own `zc` and `za` do
+  toggled(13)
+  vim.cmd("setlocal nofoldenable")
+  vim.api.nvim_win_set_cursor(0, { 21, 0 })
+  ranges.toggle()
+  check("with folding switched off, a toggle switches it on and folds the region; what was closed is closed", {
+    vim.wo.foldenable,
+    closed(),
+  }, { true, "12..14 20..22" })
+  vim.cmd("setlocal nofoldenable")
+  ranges.toggle()
+  check("on a region that was closed all along, it switches folding on and leaves the region closed", {
+    vim.wo.foldenable,
+    closed(),
+  }, { true, "12..14 20..22" })
+  vim.cmd("setlocal nofoldenable")
+  vim.api.nvim_win_set_cursor(0, { 19, 0 })
+  ranges.toggle()
+  check("beside a region closed unseen, the chain", { vim.wo.foldenable, closed() }, { true, "12..14 18..22" })
+  vim.cmd("normal! zR")
+
   -- the function under the toggle, by itself: rows as the server counts
   -- them in, the lines of the fold to close out, the shared line claimed
   vim.cmd("normal! zR")

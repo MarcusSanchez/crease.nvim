@@ -243,6 +243,76 @@ lib.run(function(t)
   }, { "2..10 2..4 4..10 4..7 7..10 14..16", "2..10", "0222333333000111" })
   vim.cmd("normal! zR")
 
+  -- the same with another fold closed, and a fold that is new, around
+  -- that one: the chain and the other fold are closed after, the new one
+  -- is not
+  fresh()
+  folds.close_exact(2, 10)
+  folds.close_exact(14, 16)
+  server.ranges = standin.ranges({ FIRST, SECOND, THIRD, G, { 12, 14 } })
+  asked = #server.asked()
+  vim.api.nvim_buf_set_text(buf, 12, 0, 12, 0, { " " })
+  vim.wait(2000, function()
+    return #server.asked() > asked
+  end, 5)
+  settle()
+  check("through a rebuild that takes the function away and puts a new fold around the other", {
+    spans(ranges.ranges(0)),
+    closed(),
+  }, { "2..10 2..4 4..10 4..7 7..10 13..16 14..16", "2..10 14..16" })
+  vim.cmd("normal! zR")
+
+  -- a window with folding switched off: the chain is closed all the same,
+  -- to show when folding is switched on, and nothing else is
+  fresh()
+  vim.cmd("setlocal nofoldenable")
+  local off = { folds.close_exact(2, 10), vim.fn.foldclosed(2), vim.wo.foldenable }
+  vim.cmd("setlocal foldenable")
+  check("with folding switched off in the window, a chain closes unseen, and it alone", {
+    off,
+    closed(),
+    levels(),
+  }, { { true, -1, false }, "2..10", all })
+  vim.cmd("normal! zR")
+
+  -- while someone types, Vim rebuilds no folds: the chain is not tried
+  vim.keymap.set("i", "<F9>", function()
+    _G.crease_test_typing = { folds.close_exact(2, 10), rebuilds }
+  end)
+  rebuilds = 0
+  vim.cmd('silent execute "normal Gox\\<F9>\\<Esc>"')
+  vim.keymap.del("i", "<F9>")
+  check("while typing, a chain is not tried, and no rebuild is made for it", _G.crease_test_typing, { false, 0 })
+  vim.cmd("silent undo")
+  vim.cmd("normal! zR")
+
+  -- a chain that is the whole buffer, first line to last
+  local whole = { "fn h(", "  a,", ") {", "  x", "}" }
+  vim.cmd.edit(vim.fn.fnameescape(dir .. "/whole.txt"))
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, whole)
+  vim.cmd("silent write")
+  local signature = standin.new()
+  signature.ranges = standin.ranges({ { 0, 1 }, { 2, 3 } })
+  signature.attach(0)
+  settle()
+  vim.cmd("normal! zR")
+  local before = levels()
+  check("parameters and body: a chain from the buffer's first line to its last", {
+    spans(ranges.ranges(0)),
+    folds.close_exact(1, 5),
+    closed(),
+    levels() == before,
+  }, { "1..5 1..3 3..5", true, "1..5", true })
+  open(1)
+  check("opened again, neither the parameters nor the body is closed", closed(), "")
+  vim.lsp.get_client_by_id(signature.client_id):stop()
+  vim.wait(2000, function()
+    return vim.lsp.get_client_by_id(signature.client_id) == nil
+  end, 5)
+  settle()
+  vim.cmd("bwipeout!")
+  buf = vim.api.nvim_get_current_buf()
+
   -- without Neovim's private function the same holds
   vim._foldupdate = nil
   fresh()

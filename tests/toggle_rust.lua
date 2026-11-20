@@ -51,6 +51,15 @@ lib.suite({ server = "rust_analyzer", dir = "rust", file = "src/lib.rs", timeout
   check("the function opened again: the parameters are still closed", closed(), "17..22")
   check("the parameters opened, then the body folded: the line is the body's again", toggled(19, 19, 38), "22..41")
 
+  -- the function is a chain of the two, and so has no line of its own
+  vim.cmd("normal! zR")
+  check("the whole function closes with parameters and body open", {
+    folds.close_exact(17, 41),
+    closed(),
+  }, { true, "17..41" })
+  vim.cmd("17foldopen")
+  check("and opened again, neither of them is closed", closed(), "")
+
   -- other regions
   check("inside a match: the match", toggled(24), "23..26")
   check("inside a one-branch if: the if", toggled(36), "35..37")

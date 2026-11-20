@@ -490,12 +490,12 @@ lib.run(function(t)
     folds.close_exact(1, 3)
     vim.cmd("setlocal nofoldenable")
     answer({ A, B, I })
-    local off = { vim.wo.foldenable, closed() }
+    local off = { vim.wo.foldenable, vim.fn.foldclosed(1), vim.fn.foldclosed(5) }
     vim.cmd("setlocal foldenable")
     check(
       name("with folding switched off, the rebuild leaves it off and closes nothing for when it is on again"),
       { off, closed(), levels() },
-      { { false, "" }, "1..3", all }
+      { { false, -1, -1 }, "1..3", all }
     )
     fresh({ A })
     server.ranges = standin.ranges({ A, B, I })

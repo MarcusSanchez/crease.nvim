@@ -242,9 +242,31 @@ lib.run(function(t)
   -- folding switched off in the window
   vim.cmd("normal! zR")
   vim.wo.foldenable = false
-  check("with 'nofoldenable' nothing closes", { folds.close_exact(2, 6), closed(first) }, { false, "" })
-  check("and the option is left alone", vim.wo.foldenable, false)
+  -- (Vim keeps which folds are closed and shows, and reports, none)
+  local options_set = 0
+  local watch = vim.api.nvim_create_autocmd("OptionSet", {
+    callback = function()
+      options_set = options_set + 1
+    end,
+  })
+  check("with 'nofoldenable' a fold is closed all the same, and nothing shows", {
+    folds.close_exact(2, 6),
+    vim.fn.foldclosed(2),
+    closed(first),
+  }, { true, -1, "2..6" })
+  check(
+    "lines that are no fold close nothing there either",
+    { folds.close_exact(2, 5), closed(first) },
+    { false, "2..6" }
+  )
+  vim.api.nvim_del_autocmd(watch)
+  check("and the option is left alone, and not seen to be set", { vim.wo.foldenable, options_set }, { false, 0 })
   vim.wo.foldenable = true
+  check("with folding switched on again, that fold and no other is closed", {
+    vim.fn.foldclosed(2),
+    closed(first),
+  }, { 2, "2..6" })
+  vim.cmd("normal! zR")
 
   -- folds that are open for the moment and count as closed
   indent(nested)

@@ -21,22 +21,42 @@ M.visiting = nil
 ---@type (fun(start: integer, stop: integer): boolean)?
 M.reach = nil
 
---- The closed folds in a window, as "start:stop" keys.
+--- Call `fn` in the current window with folding switched on. With
+--- 'nofoldenable' (`zn`) Vim keeps which folds are closed and reports none
+--- of them: nothing could be read, and a fold closed could not be told
+--- from one that was not. The option is put back.
+local function seeing(fn)
+  if vim.wo.foldenable then
+    return fn()
+  end
+  vim.cmd("noautocmd setlocal foldenable")
+  local ok, result = pcall(fn)
+  vim.cmd("noautocmd setlocal nofoldenable")
+  if not ok then
+    error(result, 0)
+  end
+  return result
+end
+
+--- The closed folds in a window, as "start:stop" keys. (Closed as Vim
+--- keeps them: in a window with folding switched off too.)
 ---@return table<string, true>
 function M.closed_set(win)
   local set = {}
   vim.api.nvim_win_call(win, function()
-    local line, last = 1, vim.fn.line("$")
-    while line <= last do
-      local s = vim.fn.foldclosed(line)
-      if s ~= -1 then
-        local e = vim.fn.foldclosedend(line)
-        set[s .. ":" .. e] = true
-        line = e + 1
-      else
-        line = line + 1
+    seeing(function()
+      local line, last = 1, vim.fn.line("$")
+      while line <= last do
+        local s = vim.fn.foldclosed(line)
+        if s ~= -1 then
+          local e = vim.fn.foldclosedend(line)
+          set[s .. ":" .. e] = true
+          line = e + 1
+        else
+          line = line + 1
+        end
       end
-    end
+    end)
   end)
   return set
 end
@@ -47,22 +67,24 @@ end
 function M.closed(win)
   local folds = {}
   vim.api.nvim_win_call(win, function()
-    local visiting = M.visiting and M.visiting(win) or {} -- outermost first
-    local last, line = vim.fn.line("$"), 1
-    while line <= last do
-      local start = vim.fn.foldclosed(line)
-      if start ~= -1 then
-        folds[#folds + 1] = { start = start, stop = vim.fn.foldclosedend(line) }
-        line = vim.fn.foldclosedend(line) + 1
-      elseif visiting[1] and line == visiting[1].start then
-        for _, v in ipairs(visiting) do -- the inner ones opened with it
-          folds[#folds + 1] = { start = v.start, stop = v.stop }
+    seeing(function()
+      local visiting = M.visiting and M.visiting(win) or {} -- outermost first
+      local last, line = vim.fn.line("$"), 1
+      while line <= last do
+        local start = vim.fn.foldclosed(line)
+        if start ~= -1 then
+          folds[#folds + 1] = { start = start, stop = vim.fn.foldclosedend(line) }
+          line = vim.fn.foldclosedend(line) + 1
+        elseif visiting[1] and line == visiting[1].start then
+          for _, v in ipairs(visiting) do -- the inner ones opened with it
+            folds[#folds + 1] = { start = v.start, stop = v.stop }
+          end
+          line = visiting[1].stop + 1
+        else
+          line = line + 1
         end
-        line = visiting[1].stop + 1
-      else
-        line = line + 1
       end
-    end
+    end)
   end)
   return folds
 end
@@ -75,7 +97,7 @@ end
 --- told by both its ends: the parent of a closed fold may start on the
 --- same line. A fold none of whose lines is its own is left to `M.reach`.
 ---@return boolean
-function M.close_exact(start, stop)
+local function close_exact(start, stop)
   local function closed()
     return vim.fn.foldclosed(start) == start and vim.fn.foldclosedend(start) == stop
   end
@@ -101,6 +123,15 @@ function M.close_exact(start, stop)
     end
   end
   return M.reach ~= nil and M.reach(start, stop) == true and closed()
+end
+
+--- As above. In a window with folding switched off the fold is closed all
+--- the same, to show when folding is switched on again.
+---@return boolean
+function M.close_exact(start, stop)
+  return seeing(function()
+    return close_exact(start, stop)
+  end)
 end
 
 --- The closed folds in every window showing the buffer, to put back after

@@ -471,14 +471,6 @@ end
 local function foldupdate(buf)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     if vim.wo[win].foldmethod == "expr" then
-      -- with folding switched off (`zn`) Vim reports nothing closed, and
-      -- what the rebuild closes would show when it is switched on again
-      local off = not vim.wo[win].foldenable
-      if off then
-        api.nvim_win_call(win, function()
-          vim.cmd("noautocmd setlocal foldenable")
-        end)
-      end
       local before = folds.closed_set(win)
       reevaluate(win, buf)
       api.nvim_win_call(win, function()
@@ -503,9 +495,6 @@ local function foldupdate(buf)
             local s, e = key:match("^(%d+):(%d+)$")
             folds.close_exact(tonumber(s), tonumber(e))
           end
-        end
-        if off then
-          vim.cmd("noautocmd setlocal nofoldenable")
         end
       end)
     end
@@ -981,8 +970,15 @@ function M.toggle()
     vim.cmd("normal! za") -- treesitter's or indent folds: Vim's toggle
     return
   end
+  -- as Vim's own `za` and `zc` do, folding a region switches folding on
+  local off = not vim.wo.foldenable
+  if off then
+    vim.cmd("setlocal foldenable")
+  end
   if vim.fn.foldclosed(lnum) ~= -1 then
-    vim.cmd("normal! zo")
+    if not off then -- (switched on just now, the fold the cursor is in was closed all along)
+      vim.cmd("normal! zo")
+    end
     return
   end
   local r = range_at(st, lnum - 1)
