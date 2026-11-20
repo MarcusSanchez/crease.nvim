@@ -195,6 +195,23 @@ lib.run(function(t)
     "call(g(1), {", --              31
     "  x = 1,", --                  32
     "})", --                        33
+    "if a then", --                 34
+    "  x()", --                     35
+    "elseif b then", --             36
+    "  x()", --                     37
+    "elseif c then", --             38
+    "  x()", --                     39
+    "elseif d then", --             40
+    "  x()", --                     41
+    "elseif e then", --             42
+    "  x()", --                     43
+    "elseif f then", --             44
+    "  x()", --                     45
+    "elseif g then", --             46
+    "  x()", --                     47
+    "elseif h then", --             48
+    "  x()", --                     49
+    "end", --                       50
   })
   check("lua: a function reads through its `end`", reads(1, 3), "local function f(a) ... end")
   local built = chunks(1, 3)
@@ -223,6 +240,16 @@ lib.run(function(t)
   }, { { "@punctuation.bracket.lua", 14, 4 }, { "@punctuation.bracket.lua", 16, 1 } })
   check("lua: wrapped parameters, then the body", reads(17, 22), "local function g( ... ) ... end")
   check("lua: the parameters alone", reads(17, 20), "local function g( ... )")
+  check("lua: the closer the line goes on with is drawn dim, as the bracket it closes", {
+    piece(chunks(17, 22), "("),
+    piece(chunks(17, 22), ")"),
+  }, { { "FoldEllipsis", 17, 16 }, { "FoldEllipsis", 20, 0 } })
+  check(
+    "lua: the line goes on through six lines that close a block, and then to the fold's end",
+    reads(34, 50),
+    "if a then ... elseif b then ... elseif c then ... elseif d then ... elseif e then ... elseif f then"
+      .. " ... elseif g then ... end"
+  )
   check("lua: a block closed inside the fold, further in, does not go on the line", reads(25, 30), "if a then ... end")
   check("lua: a comment is a comment's colour, not the spell checker's mark", {
     reads(23, 24),
@@ -247,6 +274,23 @@ lib.run(function(t)
     1,
     15,
   })
+  vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+  vim.api.nvim_buf_set_extmark(
+    lua,
+    ns,
+    0,
+    6,
+    { end_row = 1, end_col = 2, hl_group = "CreaseTestColour", priority = 200 }
+  )
+  check(
+    "an extmark that runs on into the next line colours the rest of this one",
+    piece(chunks(1, 3), "function f(a)"),
+    {
+      "CreaseTestColour",
+      1,
+      6,
+    }
+  )
   vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
   -- brackets in a colour each (rainbow brackets): a closer has the colour of
   -- the bracket it closes, which is not the nearest one that was opened
@@ -285,6 +329,14 @@ lib.run(function(t)
   check("c: a block comment", { reads(7, 9), chunks(7, 9)[1][2] }, { "/* ... */", "@comment.c" })
   check("c: a condition wrapped before its brace", reads(10, 14), "if (a && ... { ... }")
   check("c: arguments wrapped before the brace", reads(15, 18), "void g(int a, ... int b) { ... }")
+  -- a comment that starts in mid-line and ends on the next: each of its
+  -- lines is a comment from where the comment is to where it stops
+  file("c", { "int x = 1; /* a long note", " */", "int y;" })
+  check("c: a comment over two lines is in the comment's colour on both", {
+    reads(1, 2),
+    piece(chunks(1, 2), "/* a long note"),
+    piece(chunks(1, 2), "*/"),
+  }, { "int x = 1; /* a long note ... */", { "@comment.c", 1, 11 }, { "@comment.c", 2, 1 } })
 
   -- imports by the server's word
   local buf = file("c", { "#include <a.h>", "#include <b.h>", "", "int main(void) {", "    return 0;", "}" })
@@ -302,6 +354,48 @@ lib.run(function(t)
     return vim.lsp.get_client_by_id(server.client_id) == nil
   end, 5)
   t.wait(30)
+
+  -- closing tags, and what is not one --------------------------------------------------------
+
+  file("txt", { "<div>", "  x", "</div>", "<a", "  href", "/>", "let bits = <<", "  1,", ">>" })
+  check("a closing tag closes an element as a bracket closes a block", { reads(1, 3), reads(4, 6) }, {
+    "<div> ... </div>",
+    "<a ... />",
+  })
+  check("and is drawn as the tag it is, in one piece", piece(chunks(1, 3), "</div>"), { "Folded", 3, 0 })
+  check("`>>` closes what `<<` opened, and is no tag", reads(7, 9), "let bits = << ... >>")
+
+  -- lines indented with tabs: a place in the line is not a place in what is drawn ------------------
+
+  file("txt", {
+    "\timport a", --     1
+    "\timport b", --     2
+    "\t/*", --           3
+    "\t * x", --         4
+    "\t */", --          5
+    "\t/*", --           6
+    "\tx", --            7
+    "\t*/", --           8
+    "\t<div>", --        9
+    "\t\tx", --         10
+    "\t</div>", --      11
+    "\tfn send(", --    12
+    "\t\ta,", --        13
+    "\t) -> R {", --    14
+  })
+  check("an import run indented with a tab", reads(1, 2), "    import ...")
+  check("a block comment indented with tabs", { reads(3, 5), reads(6, 8) }, { "    /* ... */", "    /* ... */" })
+  check("its `*/` stands where it is", piece(chunks(3, 5), "*/"), { "Folded", 5, 2 })
+  check("a closing tag indented with a tab", { reads(9, 11), piece(chunks(9, 11), "</div>") }, {
+    "    <div> ... </div>",
+    { "Folded", 11, 1 },
+  })
+  check("what follows a closer on a line indented with a tab", reads(12, 14), "    fn send( ... ) -> R {")
+  local buf = file("txt", { "/*", " x", " */  " })
+  check("blanks after a block comment's end are not drawn, and are no cells", {
+    reads(1, 3),
+    #line.cells(line.build(buf, 1, 3)),
+  }, { "/* ... */", 9 })
 
   check("every piece that names a place in the buffer holds the text that is there", unsound, {})
 end)

@@ -142,10 +142,33 @@ local function slice(c, i, j)
   return out
 end
 
---- The chunk without its trailing blanks.
-local function rtrimmed(c)
-  local kept = #c[1]:gsub("%s+$", "")
-  return kept < #c[1] and slice(c, 1, kept) or c
+--- Of a line's chunks, what stands in its columns `from` to `to` (1-based
+--- bytes of the line itself, to its end without `to`). A place in the
+--- line is not a place in what is drawn: a tab is one byte there and
+--- several here.
+---@param chunks crease.line.Chunk[] of one line, each with its place in it
+---@return crease.line.Chunk[]
+local function between(chunks, from, to)
+  local out = {}
+  for _, c in ipairs(chunks) do
+    local raw = c[5]
+    local first, last = c[4] + 1, c[4] + #raw -- the columns the chunk stands in
+    if last >= from and first <= (to or last) then
+      if first >= from and last <= (to or last) then
+        out[#out + 1] = c
+      else
+        local ntabs = select(2, raw:gsub("\t", ""))
+        local width = ntabs > 0 and (#c[1] - (#raw - ntabs)) / ntabs or 1
+        --- How many bytes are drawn for the chunk's first `n`.
+        local function drawn(n)
+          return n + select(2, raw:sub(1, n):gsub("\t", "")) * (width - 1)
+        end
+        local i, j = math.max(from, first) - first + 1, math.min(to or last, last) - first + 1
+        out[#out + 1] = slice(c, drawn(i - 1) + 1, drawn(j))
+      end
+    end
+  end
+  return out
 end
 
 --- Columns of the first line's openers still unmatched at its end, bottom
@@ -350,15 +373,8 @@ local function imports(f)
   if not keyword or select(2, trailing_openers(f.head)) then
     return
   end
-  local pos, want = 0, #f.head:match("^%s*") + #keyword
-  for _, c in ipairs((highlighted(f.buf, f.first, f.head))) do
-    if pos >= want then
-      break
-    end
-    local text = c[1]
-    f.chunks[#f.chunks + 1] = pos + #text > want and slice(c, 1, want - pos) or c
-    pos = pos + #text
-  end
+  local want = #f.head:match("^%s*") + #keyword
+  vim.list_extend(f.chunks, between((highlighted(f.buf, f.first, f.head)), 1, want))
   f.chunks[#f.chunks + 1] = { " ...", "FoldEllipsis" }
   return f.chunks
 end
@@ -375,14 +391,8 @@ local function block_comment(f)
   end
   vim.list_extend(f.chunks, (highlighted(f.buf, f.first, f.head)))
   f.chunks[#f.chunks + 1] = { " ... ", "FoldEllipsis" }
-  local pos = 0
-  for _, c in ipairs((highlighted(f.buf, f.last, f.foot))) do
-    local text = c[1]
-    if pos + #text > close - 1 then
-      f.chunks[#f.chunks + 1] = rtrimmed(slice(c, math.max(close - pos, 1)))
-    end
-    pos = pos + #text
-  end
+  -- (from the `*/` to the last thing on the line that is not a blank)
+  vim.list_extend(f.chunks, between((highlighted(f.buf, f.last, f.foot)), close, #f.foot:gsub("%s+$", "")))
   return f.chunks
 end
 
@@ -484,14 +494,8 @@ local function tail(f, lnum, line)
   if closers:match("^[</>]") then
     -- a closing tag keeps its own colours (the one closer that isn't dim:
     -- `</main>` reads as the tag it is, not as punctuation)
-    local indent, pos = #f.foot:match("^%s*"), 0
-    for _, c in ipairs((highlighted(f.buf, f.last, f.foot))) do
-      local text = c[1]
-      if pos + #text > indent and pos < indent + #closers then
-        chunks[#chunks + 1] = slice(c, math.max(indent - pos + 1, 1), indent + #closers - pos)
-      end
-      pos = pos + #text
-    end
+    local indent = #f.foot:match("^%s*")
+    vim.list_extend(chunks, between((highlighted(f.buf, f.last, f.foot)), indent + 1, indent + #closers))
     return chunks
   end
   local _, hl = highlighted(f.buf, lnum, line)
@@ -620,7 +624,8 @@ function M.render(chunks, cursor, leftcol, labels)
   local out, seen = {}, 0 -- seen: the cells gone by
   for _, c in ipairs(chunks) do
     local text, group = c[1], c[2]
-    local parts = characters(text)
+    -- (nothing to drop and nothing to mark, as on most lines: the chunk as it is)
+    local parts = (skip > 0 or marked) and characters(text) or nil
     local count = parts and #parts or #text
     local touched = skip > 0
     if marked and not touched then
