@@ -38,4 +38,12 @@ lib.run(function(t)
   t.check("gleam: its bracketed regions", supplement("gleam").nodes:find("(function_parameters)", 1, true) ~= nil, true)
   t.check("a parser with nothing to add", { supplement("go"), supplement("lua") }, {})
   t.check("no parser, nothing to add", supplement(nil), nil)
+
+  -- a fold line of a language's own
+  local own = require("crease.languages").line
+  t.check("go has a fold line of its own for some folds; lua and no filetype have none", {
+    type(own("go")),
+    own("lua"),
+    own(nil),
+  }, { "function" })
 end)

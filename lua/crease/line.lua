@@ -437,12 +437,15 @@ local function tail(f, lnum, line)
   local closers, rest = closer(f.foot, f.filetype)
   local chunks = f.chunks
 
-  -- a head that opens nothing the last line closes (a condition wrapped
-  -- over lines before its `{`) is followed by the line that does open it,
-  -- so `if self`, `{`, `}` reads `if self ... { ... }`
-  if closers and #unmatched_openers(line) == 0 then
-    local ccol = f.foot:find("[%)%]}]")
-    local opener = ccol and opening_line(f.buf, f.last, ccol)
+  -- a head that does not open what the last line closes (a condition
+  -- wrapped over lines before its `{`) is followed by the line that does,
+  -- so `if self`, `{`, `}` reads `if self ... { ... }`. The head may have
+  -- a bracket of its own still open: `if (a &&`, `b)`, `{`, `}`.
+  local open = unmatched_openers(line)
+  local innermost = open[#open] and line:sub(open[#open], open[#open])
+  local ccol = f.foot:find("[%)%]}]")
+  if closers and ccol and innermost ~= pairs_of[f.foot:sub(ccol, ccol)] then
+    local opener = opening_line(f.buf, f.last, ccol)
     if opener and opener > lnum and opener < f.last then
       continue_with(f, opener, hidden_brackets(f.line(opener), false))
       lnum, line = opener, f.line(opener)
@@ -474,6 +477,7 @@ local function tail(f, lnum, line)
     return chunks
   end
   local _, hl = highlighted(f.buf, lnum, line)
+  hl = hl or {} -- (no parser, no colours: the closer of a bracket in mid-line is plain)
   local dim_from = select(2, trailing_openers(line))
   local openers = unmatched_openers(line)
   local indent = #f.foot:match("^%s*")

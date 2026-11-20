@@ -1,0 +1,307 @@
+-- The fold line as text: what a closed fold reads as, piece by piece, and
+-- which buffer position each piece stands for. Without a parser, and with
+-- the two that come with Neovim (Lua and C).
+local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
+local lib = dofile(here .. "/lib.lua")
+local standin = dofile(here .. "/server.lua")
+lib.run(function(t)
+  local check = t.check
+  local line = require("crease.line")
+  require("crease").setup()
+  local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")
+  local files = 0
+  --- A new file of the lines, named with the extension; tabs are 4 wide.
+  local function file(extension, lines)
+    files = files + 1
+    vim.cmd.edit(vim.fn.fnameescape(("%s/line%d.%s"):format(dir, files, extension)))
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+    vim.bo.tabstop = 4
+    return vim.api.nvim_get_current_buf()
+  end
+  local unsound = {} -- chunks that do not stand for the buffer text they say they do
+  --- The fold line for lines first..last of the current buffer: its chunks.
+  local function chunks(first, last)
+    local buf = vim.api.nvim_get_current_buf()
+    local built = line.build(buf, first, last)
+    local tab = string.rep(" ", vim.bo.tabstop)
+    for index, c in ipairs(built) do
+      if c[3] then
+        local source = vim.api.nvim_buf_get_lines(buf, c[3] - 1, c[3], false)[1] or ""
+        if source:sub(c[4] + 1, c[4] + #c[5]) ~= c[5] or c[1] ~= c[5]:gsub("\t", tab) then
+          unsound[#unsound + 1] = ("%s %d..%d, chunk %d: %s"):format(
+            vim.fn.bufname(),
+            first,
+            last,
+            index,
+            vim.inspect(c)
+          )
+        end
+      elseif c[4] or c[5] then
+        unsound[#unsound + 1] = ("%s %d..%d, chunk %d has a column and no line"):format(
+          vim.fn.bufname(),
+          first,
+          last,
+          index
+        )
+      end
+    end
+    return built
+  end
+  --- The same as the text it shows.
+  local function reads(first, last)
+    local out = {}
+    for _, c in ipairs(chunks(first, last)) do
+      out[#out + 1] = c[1]
+    end
+    return table.concat(out)
+  end
+  --- The chunk whose text is `text`: its group, line and column.
+  local function piece(built, text, nth)
+    local seen = 0
+    for _, c in ipairs(built) do
+      if c[1] == text then
+        seen = seen + 1
+        if seen == (nth or 1) then
+          return { c[2], c[3], c[4] }
+        end
+      end
+    end
+  end
+
+  -- without a parser -----------------------------------------------------------------------
+
+  file("txt", { "func main() {", "  x", "}" })
+  check("a block reads as its first line, dots, and its closer", reads(1, 3), "func main() { ... }")
+  check("as three pieces: the line as it is, the dots, the closer where it stands", chunks(1, 3), {
+    { "func main() {", "Folded", 1, 0, "func main() {" },
+    { " ... ", "FoldEllipsis" },
+    { "}", "FoldEllipsis", 3, 0, "}" },
+  })
+  file("txt", { "x = f(", "  1", ");", "y = [", "  1,", "  2]", "z = {", "  1", "}," })
+  check("a closer keeps the `;` or `,` after it", { reads(1, 3), reads(7, 9) }, { "x = f( ... );", "z = { ... }," })
+  check("a last line that starts with no closer: dots and no more", reads(4, 6), "y = [ ...")
+  file("txt", { "call(a, {", "  x", "})" })
+  check("two closers on the last line, the second for a bracket in mid-line", reads(1, 3), "call(a, { ... })")
+  file("txt", { "fn send(", "  a,", ") -> R {", "  body", "}" })
+  check("a fold that ends on a line with more after its closer shows that too", reads(1, 3), "fn send( ... ) -> R {")
+  check("where each piece of that last line stands", {
+    piece(chunks(1, 3), ")"),
+    piece(chunks(1, 3), " -> R {"),
+  }, { { "FoldEllipsis", 3, 0 }, { "Folded", 3, 1 } })
+  check("and the fold from that line on reads from it", reads(3, 5), ") -> R { ... }")
+  file("txt", { "if a &&", "   b", "{", "  x", "}" })
+  check("a fold that ends on the line opening the body shows that line", reads(1, 3), "if a && ... {")
+  file("txt", { "\tfoo(", "\t\ta", "\t)" })
+  check("tabs are shown at their width, and stand for themselves", chunks(1, 3), {
+    { "    foo(", "Folded", 1, 0, "\tfoo(" },
+    { " ... ", "FoldEllipsis" },
+    { ")", "FoldEllipsis", 3, 1, ")" },
+  })
+
+  -- imports
+  file("txt", { "import os", "import sys", "from a import b", "", "import (", '  "a"', '  "b"', ")" })
+  check(
+    "a run of import lines reads as the word and dots",
+    { reads(1, 3), reads(1, 2) },
+    { "import ...", "import ..." }
+  )
+  check("one import over several lines keeps its brackets", reads(5, 8), "import ( ... )")
+  file("txt", { "from a import b", "from c import d" })
+  check("a run that starts with `from`", reads(1, 2), "from ...")
+  file("txt", { "import a,", "  b", "x = 1" })
+  check("one import that wraps, with no bracket, is a line like any other", reads(1, 2), "import a, ...")
+  -- by the server's word: Go's `import (` block is one, and keeps its brackets
+  local block = file("txt", { "import (", '  "a"', '  "b"', ")", "", "x" })
+  local go_server = standin.new()
+  go_server.ranges = standin.ranges({ { 0, 2, "imports" } })
+  go_server.attach(block)
+  t.wait(30)
+  check("a bracketed block the server calls imports keeps its brackets", {
+    require("crease.ranges").kind(0, 1, 4),
+    reads(1, 4),
+  }, { "imports", "import ( ... )" })
+  vim.lsp.get_client_by_id(go_server.client_id):stop()
+  vim.wait(2000, function()
+    return vim.lsp.get_client_by_id(go_server.client_id) == nil
+  end, 5)
+  t.wait(30)
+
+  -- block comments
+  file("txt", { "/**", " * doc", " */", "/* note", "   more */", "/* a */ {", "  x", "}" })
+  check("a block comment closes with its `*/`", { reads(1, 3), reads(4, 5) }, { "/** ... */", "/* note ... */" })
+  check("the `*/` stands where it is", piece(chunks(1, 3), "*/"), { "Folded", 3, 1 })
+  check("a comment that ends on the first line is no block comment", reads(6, 8), "/* a */ { ... }")
+  file("txt", { "/* a */ int x = f(", "  1); /* b */" })
+  check("nor when the last line ends with a comment of its own", reads(1, 2), "/* a */ int x = f( ...")
+
+  -- a language's own line: Go's error check
+  file("go", {
+    "\tif err != nil {",
+    "\t\treturn err",
+    "\t}",
+    "\tif x {",
+    "\t\treturn nil",
+    "\t}",
+    "\tif err != nil {",
+    "\t\tlog(err)",
+    "\t\treturn err",
+    "\t}",
+    "\tif err != nil {",
+    "\t\treturn err",
+    "",
+    "\t}",
+  })
+  check("go: an error check reads as the one line it is", reads(1, 3), "    if err != nil { return err }")
+  check("go: with the block as one dim piece", chunks(1, 3)[2], { "{ return err }", "FoldEllipsis" })
+  check("go: a block that returns no error reads as any block", reads(4, 6), "    if x { ... }")
+  check("go: and so does a longer one", reads(7, 10), "    if err != nil { ... }")
+  check("go: or one of four lines, though its second is the return", reads(11, 14), "    if err != nil { ... }")
+  file("txt", { "\tif err != nil {", "\t\treturn err", "\t}" })
+  check("the same lines in another language read as any block", reads(1, 3), "    if err != nil { ... }")
+
+  -- Lua: keywords close, and the colours are the open line's --------------------------------
+
+  local lua = file("lua", {
+    "local function f(a)", --        1
+    "  return a", --                 2
+    "end", --                        3
+    "if a then", --                  4
+    "  x()", --                      5
+    "elseif b then", --              6
+    "  y()", --                      7
+    "else", --                       8
+    "  z()", --                      9
+    "end", --                       10
+    "local t = {", --               11
+    "  1,", --                      12
+    "}", --                         13
+    "call(a, {", --                 14
+    "  x = 1,", --                  15
+    "})", --                        16
+    "local function g(", --         17
+    "  a,", --                      18
+    "  b", --                       19
+    ")", --                         20
+    "  return a", --                21
+    "end", --                       22
+    "-- one", --                    23
+    "-- two", --                    24
+    "if a then", --                 25
+    "  if b then", --               26
+    "    x()", --                   27
+    "  end", --                     28
+    "  y()", --                     29
+    "end", --                       30
+    "call(g(1), {", --              31
+    "  x = 1,", --                  32
+    "})", --                        33
+  })
+  check("lua: a function reads through its `end`", reads(1, 3), "local function f(a) ... end")
+  local built = chunks(1, 3)
+  check("lua: the first line is in the colours it has when open", {
+    piece(built, "local"),
+    piece(built, "function"),
+    piece(built, "f"),
+  }, { { "@keyword.lua", 1, 0 }, { "@keyword.function.lua", 1, 6 }, { "@function.lua", 1, 15 } })
+  check("lua: the `end` is drawn dim, letter by letter, each standing where it is", {
+    piece(built, "e"),
+    piece(built, "n"),
+    piece(built, "d"),
+  }, { { "FoldEllipsis", 3, 0 }, { "FoldEllipsis", 3, 1 }, { "FoldEllipsis", 3, 2 } })
+  check("lua: an if reads through every branch", reads(4, 10), "if a then ... elseif b then ... else ... end")
+  check("lua: one branch alone", reads(6, 7), "elseif b then ...")
+  check("lua: a table", reads(11, 13), "local t = { ... }")
+  check("lua: the bracket a fold hides behind is dim, with its closer", {
+    piece(chunks(11, 13), "{"),
+    piece(chunks(11, 13), "}"),
+  }, { { "FoldEllipsis", 11, 10 }, { "FoldEllipsis", 13, 0 } })
+  built = chunks(14, 16)
+  check("lua: two closers", reads(14, 16), "call(a, { ... })")
+  check("lua: the closer of a bracket in mid-line has that bracket's colour", {
+    piece(built, "("),
+    piece(built, ")"),
+  }, { { "@punctuation.bracket.lua", 14, 4 }, { "@punctuation.bracket.lua", 16, 1 } })
+  check("lua: wrapped parameters, then the body", reads(17, 22), "local function g( ... ) ... end")
+  check("lua: the parameters alone", reads(17, 20), "local function g( ... )")
+  check("lua: a block closed inside the fold, further in, does not go on the line", reads(25, 30), "if a then ... end")
+  check("lua: a comment is a comment's colour, not the spell checker's mark", {
+    reads(23, 24),
+    chunks(23, 24)[1][2],
+  }, { "-- one ...", "@comment.lua" })
+
+  -- what else colours the open line: extmarks, by priority, if they set a colour
+  local ns = vim.api.nvim_create_namespace("crease_test")
+  vim.api.nvim_set_hl(0, "CreaseTestColour", { fg = "#ff0000" })
+  vim.api.nvim_set_hl(0, "CreaseTestLine", { underline = true })
+  vim.api.nvim_buf_set_extmark(lua, ns, 0, 15, { end_col = 16, hl_group = "CreaseTestColour", priority = 200 })
+  vim.api.nvim_buf_set_extmark(lua, ns, 0, 0, { end_col = 5, hl_group = "CreaseTestLine", priority = 200 })
+  built = chunks(1, 3)
+  check("an extmark that sets a colour colours the fold line too; one that only underlines does not", {
+    piece(built, "f"),
+    piece(built, "local"),
+  }, { { "CreaseTestColour", 1, 15 }, { "@keyword.lua", 1, 0 } })
+  vim.api.nvim_set_hl(0, "CreaseTestOther", { fg = "#00ff00" })
+  vim.api.nvim_buf_set_extmark(lua, ns, 0, 15, { end_col = 16, hl_group = "CreaseTestOther", priority = 100 })
+  check("of two that colour the same place, the one with the higher priority wins", piece(chunks(1, 3), "f"), {
+    "CreaseTestColour",
+    1,
+    15,
+  })
+  vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+  -- brackets in a colour each (rainbow brackets): a closer has the colour of
+  -- the bracket it closes, which is not the nearest one that was opened
+  vim.api.nvim_buf_set_extmark(lua, ns, 30, 4, { end_col = 5, hl_group = "CreaseTestColour", priority = 200 })
+  vim.api.nvim_buf_set_extmark(lua, ns, 30, 6, { end_col = 7, hl_group = "CreaseTestOther", priority = 200 })
+  check("a closer takes the colour of the bracket it closes, past one opened and closed on the line", {
+    reads(31, 33),
+    piece(chunks(31, 33), ")", 2),
+  }, { "call(g(1), { ... })", { "CreaseTestColour", 33, 1 } })
+  vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+
+  -- C: brackets, with the syntax tree to say where each closes ---------------------------------
+
+  file("c", {
+    "int add(", --                    1
+    "    int a,", --                  2
+    "    int b", --                   3
+    ") {", --                         4
+    "    return a + b;", --           5
+    "}", --                           6
+    "/*", --                          7
+    " * doc", --                      8
+    " */", --                         9
+    "if (a &&", --                   10
+    "    b)", --                     11
+    "{", --                          12
+    "    f();", --                   13
+    "}", --                          14
+    "void g(int a,", --              15
+    "       int b) {", --            16
+    "    f();", --                   17
+    "}", --                          18
+  })
+  check("c: a wrapped signature and its body", reads(1, 6), "int add( ... ) { ... }")
+  check("c: the signature alone, and the body alone", { reads(1, 4), reads(4, 6) }, { "int add( ... ) {", ") { ... }" })
+  check("c: a block comment", { reads(7, 9), chunks(7, 9)[1][2] }, { "/* ... */", "@comment.c" })
+  check("c: a condition wrapped before its brace", reads(10, 14), "if (a && ... { ... }")
+  check("c: arguments wrapped before the brace", reads(15, 18), "void g(int a, ... int b) { ... }")
+
+  -- imports by the server's word
+  local buf = file("c", { "#include <a.h>", "#include <b.h>", "", "int main(void) {", "    return 0;", "}" })
+  local server = standin.new()
+  server.ranges = standin.ranges({ { 3, 4 } })
+  server.attach(buf)
+  t.wait(30)
+  check("c: an #include run reads as the word and dots", {
+    require("crease.ranges").kind(0, 1, 2),
+    reads(1, 2),
+    chunks(1, 2)[1],
+  }, { "imports", "#include ...", { "#include", "@keyword.import.c", 1, 0, "#include" } })
+  vim.lsp.get_client_by_id(server.client_id):stop()
+  vim.wait(2000, function()
+    return vim.lsp.get_client_by_id(server.client_id) == nil
+  end, 5)
+  t.wait(30)
+
+  check("every piece that names a place in the buffer holds the text that is there", unsound, {})
+end)
