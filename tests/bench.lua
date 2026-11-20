@@ -1,0 +1,50 @@
+-- The Neovim the server-backed suites run in: this plugin, two language
+-- servers and the machine's treesitter parsers. No plugin manager, nothing
+-- from the user's config.
+--
+--   nvim --clean -u tests/bench.lua
+--
+-- gopls and rust-analyzer are found on PATH.
+--
+-- Stock Neovim bundles few parsers (c, lua, markdown, vim, vimdoc, query).
+-- CREASE_TEST_RUNTIME names more: a list of directories, separated by ":",
+-- each holding `parser/<lang>.so` or `queries/<lang>/*.scm` the way a
+-- runtimepath entry does. They go after Neovim's own, so a bundled parser
+-- keeps its bundled queries.
+local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h")
+
+--- A path as a 'runtimepath' entry: the option is a comma-separated list.
+local function entry(path)
+  return (path:gsub(",", "\\,"))
+end
+
+-- The option is put together as a string. vim.opt's prepend() and append()
+-- split on every comma, escaped or not, and drop what they take for a
+-- repeated entry: two directories under one path with a comma in it would
+-- lose the second.
+local rtp = { entry(root), vim.o.runtimepath }
+for dir in (vim.env.CREASE_TEST_RUNTIME or ""):gmatch("[^:]+") do
+  rtp[#rtp + 1] = entry(dir)
+end
+vim.o.runtimepath = table.concat(rtp, ",")
+
+vim.o.swapfile = false
+
+-- highlighting for every filetype a parser is found for
+vim.api.nvim_create_autocmd("FileType", {
+  callback = function(ev)
+    pcall(vim.treesitter.start, ev.buf)
+  end,
+})
+
+vim.lsp.config("gopls", {
+  cmd = { "gopls" },
+  filetypes = { "go" },
+  root_markers = { "go.mod" },
+})
+vim.lsp.config("rust_analyzer", {
+  cmd = { "rust-analyzer" },
+  filetypes = { "rust" },
+  root_markers = { "Cargo.toml" },
+})
+vim.lsp.enable({ "gopls", "rust_analyzer" })
