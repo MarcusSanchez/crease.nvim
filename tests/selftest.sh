@@ -35,7 +35,7 @@ for tool in nvim bash dirname mktemp seq sleep grep sed awk head cp mkdir rm pgr
 done
 
 export CREASE_TEST_SUITES="$here/selftest"
-export CREASE_TEST_PLAIN="pass fail error empty syntax nobody twice prints callback late leave deadline spin spin_child skip skip_part breaks silenced own_dirs wait needs_bench"
+export CREASE_TEST_PLAIN="pass fail error empty syntax nobody twice prints callback late leave deadline spin spin_child skip skip_part breaks silenced own_dirs wait needs_bench child_noisy child_status child_left child_spin"
 export CREASE_TEST_BENCH="b_plain b_write b_zread b_unknown b_server"
 unset CREASE_TEST_NO_SKIP CREASE_TEST_LIMIT
 ok=0 bad=0
@@ -140,6 +140,18 @@ expect "a suite that never yields is killed" 1 "did not finish" "0 passed, 1 fai
 CREASE_TEST_LIMIT=4 CREASE_SELFTEST_PID="$mine/child.pid" runner spin_child
 expect "a suite killed with a process of its own running" 1 "did not finish" "0 passed, 1 failed"
 check "and that process is not left running" gone "$mine/child.pid"
+
+# a suite's child Neovim is held to the same rules
+runner child_noisy
+expect "an error in a child Neovim's callback" 1 "a child Neovim had something to say" "raised in the child" "0 passed, 1 failed"
+runner child_status
+expect "a child Neovim that leaves with a status" 1 "a child Neovim left with status 4" "0 passed, 1 failed"
+CREASE_SELFTEST_PID="$mine/left.pid" runner child_left
+expect "a child Neovim the suite never stopped" 0 "1 passed, 0 failed, 0 skipped"
+check "is stopped for it" gone "$mine/left.pid"
+CREASE_TEST_LIMIT=4 CREASE_SELFTEST_PID="$mine/spun.pid" runner child_spin
+expect "a suite killed with a child Neovim running" 1 "did not finish" "0 passed, 1 failed"
+check "and the child is not left running" gone "$mine/spun.pid"
 
 # skips
 runner skip
