@@ -147,6 +147,12 @@ and what closes it. >
     import ...
     /** ... */
 <
+The colours are those of the open line, wherever they come from:
+treesitter where it colours the buffer, Vim's own syntax where it does not
+(on a Neovim with no parsers added, that is most languages), and over
+either what a language server's semantic tokens or another plugin lays on
+it. A file nothing colours has a plain fold line.
+
 The line scrolls sideways with the rest of the window ('nowrap'); Vim's own
 fold line stays where it is. A tab in it is as wide as it is in the open
 line.
@@ -163,10 +169,16 @@ CreaseEllipsis  What is drawn and does not stand there in the buffer: the
                 behind. Linked to |hl-Comment|.
                                                 *hl-CreaseCaret*
 CreaseCaret     The caret on a fold line (not here yet). Reversed.
+                                                *hl-CreaseText*
+CreaseText      Text that nothing colours. It has the colour of ordinary
+                text (the foreground of |hl-Normal|), as in an open line,
+                worked out again at every change of colourscheme.
 
-Both are defaults: a colourscheme's definition or your own stands. What
-no group colours is drawn as |hl-Folded|, and the whole line is on its
-background.
+A colourscheme's definition of any of these, or your own, stands. The
+whole line is on the background of |hl-Folded|. To have uncoloured text in
+that group's colour as well: >vim
+    highlight link CreaseText Folded
+<
 
 If the fold line fails, the fold is drawn as Vim draws it, and the error
 is kept for |:checkhealth|.

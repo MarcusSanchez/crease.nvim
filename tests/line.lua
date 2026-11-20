@@ -11,11 +11,15 @@ lib.run(function(t)
   local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")
   local files = 0
   --- A new file of the lines, named with the extension; tabs are 4 wide.
-  local function file(extension, lines)
+  --- `treesitter`: have treesitter colour it, where Neovim would not by itself.
+  local function file(extension, lines, treesitter)
     files = files + 1
     vim.cmd.edit(vim.fn.fnameescape(("%s/line%d.%s"):format(dir, files, extension)))
     vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
     vim.bo.tabstop = 4
+    if treesitter then
+      vim.treesitter.start()
+    end
     return vim.api.nvim_get_current_buf()
   end
   local unsound = {} -- chunks that do not stand for the buffer text they say they do
@@ -75,8 +79,9 @@ lib.run(function(t)
 
   file("txt", { "func main() {", "  x", "}" })
   check("a block reads as its first line, dots, and its closer", reads(1, 3), "func main() { ... }")
-  check("as three pieces: the line as it is, the dots, the closer where it stands", chunks(1, 3), {
-    { "func main() {", "Folded", 1, 0, "func main() {" },
+  check("as pieces: the line, the bracket the fold hides behind, the dots, the closer where it stands", chunks(1, 3), {
+    { "func main() ", "CreaseText", 1, 0, "func main() " },
+    { "{", "CreaseEllipsis", 1, 12, "{" },
     { " ... ", "CreaseEllipsis" },
     { "}", "CreaseEllipsis", 3, 0, "}" },
   })
@@ -85,18 +90,23 @@ lib.run(function(t)
   check("a last line that starts with no closer: dots and no more", reads(4, 6), "y = [ ...")
   file("txt", { "call(a, {", "  x", "})" })
   check("two closers on the last line, the second for a bracket in mid-line", reads(1, 3), "call(a, { ... })")
+  check("the first dim as the bracket the fold hides behind, the second plain as the bracket it closes", {
+    piece(chunks(1, 3), "}"),
+    piece(chunks(1, 3), ")"),
+  }, { { "CreaseEllipsis", 3, 0 }, { "CreaseText", 3, 1 } })
   file("txt", { "fn send(", "  a,", ") -> R {", "  body", "}" })
   check("a fold that ends on a line with more after its closer shows that too", reads(1, 3), "fn send( ... ) -> R {")
   check("where each piece of that last line stands", {
     piece(chunks(1, 3), ")"),
     piece(chunks(1, 3), " -> R {"),
-  }, { { "CreaseEllipsis", 3, 0 }, { "Folded", 3, 1 } })
+  }, { { "CreaseEllipsis", 3, 0 }, { "CreaseText", 3, 1 } })
   check("and the fold from that line on reads from it", reads(3, 5), ") -> R { ... }")
   file("txt", { "if a &&", "   b", "{", "  x", "}" })
   check("a fold that ends on the line opening the body shows that line", reads(1, 3), "if a && ... {")
   file("txt", { "\tfoo(", "\t\ta", "\t)" })
   check("tabs are shown at their width, and stand for themselves", chunks(1, 3), {
-    { "    foo(", "Folded", 1, 0, "\tfoo(" },
+    { "    foo", "CreaseText", 1, 0, "\tfoo" },
+    { "(", "CreaseEllipsis", 1, 4, "(" },
     { " ... ", "CreaseEllipsis" },
     { ")", "CreaseEllipsis", 3, 1, ")" },
   })
@@ -132,7 +142,7 @@ lib.run(function(t)
   -- block comments
   file("txt", { "/**", " * doc", " */", "/* note", "   more */", "/* a */ {", "  x", "}" })
   check("a block comment closes with its `*/`", { reads(1, 3), reads(4, 5) }, { "/** ... */", "/* note ... */" })
-  check("the `*/` stands where it is", piece(chunks(1, 3), "*/"), { "Folded", 3, 1 })
+  check("the `*/` stands where it is", piece(chunks(1, 3), "*/"), { "CreaseText", 3, 1 })
   check("a comment that ends on the first line is no block comment", reads(6, 8), "/* a */ { ... }")
   file("txt", { "/* a */ int x = f(", "  1); /* b */" })
   check("nor when the last line ends with a comment of its own", reads(1, 2), "/* a */ int x = f( ...")
@@ -155,7 +165,7 @@ lib.run(function(t)
     "\t}",
   })
   check("go: an error check reads as the one line it is", reads(1, 3), "    if err != nil { return err }")
-  check("go: with the block as one dim piece", chunks(1, 3)[2], { "{ return err }", "CreaseEllipsis" })
+  check("go: with the block as one dim piece", chunks(1, 3)[#chunks(1, 3)], { "{ return err }", "CreaseEllipsis" })
   check("go: a block that returns no error reads as any block", reads(4, 6), "    if x { ... }")
   check("go: and so does a longer one", reads(7, 10), "    if err != nil { ... }")
   check("go: or one of four lines, though its second is the return", reads(11, 14), "    if err != nil { ... }")
@@ -307,6 +317,7 @@ lib.run(function(t)
 
   -- C: brackets, with the syntax tree to say where each closes ---------------------------------
 
+  -- (Neovim has a parser for C and does not colour C with it unless told to)
   file("c", {
     "int add(", --                    1
     "    int a,", --                  2
@@ -326,7 +337,7 @@ lib.run(function(t)
     "       int b) {", --            16
     "    f();", --                   17
     "}", --                          18
-  })
+  }, true)
   check("c: a wrapped signature and its body", reads(1, 6), "int add( ... ) { ... }")
   check("c: the signature alone, and the body alone", { reads(1, 4), reads(4, 6) }, { "int add( ... ) {", ") { ... }" })
   check("c: a block comment", { reads(7, 9), chunks(7, 9)[1][2] }, { "/* ... */", "@comment.c" })
@@ -334,7 +345,7 @@ lib.run(function(t)
   check("c: arguments wrapped before the brace", reads(15, 18), "void g(int a, ... int b) { ... }")
   -- a comment that starts in mid-line and ends on the next: each of its
   -- lines is a comment from where the comment is to where it stops
-  file("c", { "int x = 1; /* a long note", " */", "int y;" })
+  file("c", { "int x = 1; /* a long note", " */", "int y;" }, true)
   check("c: a comment over two lines is in the comment's colour on both", {
     reads(1, 2),
     piece(chunks(1, 2), "/* a long note"),
@@ -342,7 +353,7 @@ lib.run(function(t)
   }, { "int x = 1; /* a long note ... */", { "@comment.c", 1, 11 }, { "@comment.c", 2, 1 } })
 
   -- imports by the server's word
-  local buf = file("c", { "#include <a.h>", "#include <b.h>", "", "int main(void) {", "    return 0;", "}" })
+  local buf = file("c", { "#include <a.h>", "#include <b.h>", "", "int main(void) {", "    return 0;", "}" }, true)
   local server = standin.new()
   server.ranges = standin.ranges({ { 3, 4 } })
   server.attach(buf)
@@ -358,6 +369,127 @@ lib.run(function(t)
   end, 5)
   t.wait(30)
 
+  -- Vim's own syntax, where treesitter does not colour the buffer ----------------------------------
+
+  local c = file("c", {
+    "static int add(int a, const char *s) { /* note */", --  1
+    "    return a + 1; // more", --                           2
+    "}", --                                                   3
+    "int main(void) {", --                                    4
+    "    return 0;", --                                       5
+    "}", --                                                   6
+  })
+  check("a C file on a Neovim as it comes: Vim's syntax colours it, treesitter does not", {
+    vim.treesitter.highlighter.active[c] ~= nil,
+    vim.bo.syntax,
+  }, { false, "c" })
+  built = chunks(1, 3)
+  check("its fold line reads the same", { reads(1, 3), reads(4, 6) }, {
+    "static int add(int a, const char *s) { /* note */ ... }",
+    "int main(void) { ... }",
+  })
+  check("and is in the groups of Vim's syntax, where they stand", {
+    piece(built, "static"),
+    piece(built, "int"),
+    piece(built, "int", 2),
+    piece(built, "/*"),
+    piece(built, " note "),
+  }, {
+    { "cStorageClass", 1, 0 },
+    { "cType", 1, 7 },
+    { "cType", 1, 15 },
+    { "cCommentStart", 1, 39 },
+    { "cComment", 1, 41 },
+  })
+  -- each cell against what Neovim itself says stands at that place: the
+  -- innermost syntax item that has a look (`cParen` and `cBlock` have
+  -- none: what is in them shows through)
+  local differ, groups = {}, {}
+  for index, cell in ipairs(line.cells(built)) do
+    if cell.lnum == 1 and cell.ch ~= " " then
+      local stack = vim.inspect_pos(c, 0, cell.col).syntax
+      local group = "CreaseText"
+      for depth = #stack, 1, -1 do
+        if next(vim.api.nvim_get_hl(0, { name = stack[depth].hl_group, link = false })) then
+          group = stack[depth].hl_group
+          break
+        end
+      end
+      groups[group] = true
+      if cell.hl ~= group then
+        differ[#differ + 1] = ("cell %d, %s: %s, open %s"):format(index, cell.ch, cell.hl, group)
+      end
+    end
+  end
+  check("every cell of the first line is in the group that colours it when open", { differ, vim.tbl_count(groups) }, {
+    {},
+    5,
+  })
+  check("what no syntax group colours is plain, the bracket the fold hides behind dim", {
+    piece(chunks(4, 6), " main("),
+    piece(chunks(4, 6), "{"),
+    piece(chunks(4, 6), "}"),
+  }, { { "CreaseText", 4, 3 }, { "CreaseEllipsis", 4, 15 }, { "CreaseEllipsis", 6, 0 } })
+  -- where a bracket closes is still asked of the syntax tree, which nothing else keeps current here
+  file("c", { "int add(", "    int a,", "    int b", ") {", "    return a + b;", "}" })
+  check("a wrapped signature in a C file treesitter does not colour", {
+    vim.treesitter.highlighter.active[vim.api.nvim_get_current_buf()] ~= nil,
+    reads(1, 6),
+    piece(chunks(1, 6), "int"),
+  }, { false, "int add( ... ) { ... }", { "cType", 1, 0 } })
+  vim.cmd("buffer " .. c)
+  -- extmarks colour a line treesitter does not colour, too (semantic tokens)
+  vim.api.nvim_buf_set_extmark(c, ns, 0, 11, { end_col = 14, hl_group = "CreaseTestColour", priority = 125 })
+  check("an extmark's colour is laid over Vim's syntax as over treesitter's", {
+    piece(chunks(1, 3), "add"),
+    piece(chunks(1, 3), "static"),
+  }, { { "CreaseTestColour", 1, 11 }, { "cStorageClass", 1, 0 } })
+  vim.api.nvim_buf_clear_namespace(c, ns, 0, -1)
+  -- from another buffer's window: Vim answers about syntax for the current buffer only
+  vim.cmd("new")
+  check("a buffer that is not the current one is coloured by its own syntax", line.build(c, 1, 3)[1], {
+    "static",
+    "cStorageClass",
+    1,
+    0,
+    "static",
+  })
+  vim.cmd("bwipeout!")
+  -- treesitter told to colour the buffer, and told to stop
+  vim.treesitter.start()
+  check("once treesitter colours the buffer, the fold line is in its groups", {
+    piece(chunks(1, 3), "static"),
+    piece(chunks(1, 3), "add"),
+  }, { { "@keyword.modifier.c", 1, 0 }, { "@function.c", 1, 11 } })
+  vim.treesitter.stop()
+  check(
+    "and in Vim's again when it stops",
+    { vim.bo.syntax, piece(chunks(1, 3), "static"), piece(chunks(1, 3), "add") },
+    {
+      "c",
+      { "cStorageClass", 1, 0 },
+      nil,
+    }
+  )
+  vim.bo.syntax = ""
+  check("with no syntax either, the line is one flat piece", chunks(1, 3)[1], {
+    "static int add(int a, const char *s) { /* note */",
+    "CreaseText",
+    1,
+    0,
+    "static int add(int a, const char *s) { /* note */",
+  })
+  vim.bo.syntax = "c"
+  file("txt", { "call(a, {", "  x", "})" })
+  vim.api.nvim_buf_set_extmark(0, ns, 0, 0, { end_col = 4, hl_group = "CreaseTestColour", priority = 125 })
+  vim.api.nvim_buf_set_extmark(0, ns, 0, 4, { end_col = 5, hl_group = "CreaseTestOther", priority = 125 })
+  check("a file nothing colours but extmarks: the closer of a bracket in mid-line takes that bracket's", {
+    piece(chunks(1, 3), "call"),
+    piece(chunks(1, 3), "("),
+    piece(chunks(1, 3), ")"),
+  }, { { "CreaseTestColour", 1, 0 }, { "CreaseTestOther", 1, 4 }, { "CreaseTestOther", 3, 1 } })
+  vim.api.nvim_buf_clear_namespace(0, ns, 0, -1)
+
   -- closing tags, and what is not one --------------------------------------------------------
 
   file("txt", { "<div>", "  x", "</div>", "<a", "  href", "/>", "let bits = <<", "  1,", ">>" })
@@ -365,7 +497,7 @@ lib.run(function(t)
     "<div> ... </div>",
     "<a ... />",
   })
-  check("and is drawn as the tag it is, in one piece", piece(chunks(1, 3), "</div>"), { "Folded", 3, 0 })
+  check("and is drawn as the tag it is, in one piece", piece(chunks(1, 3), "</div>"), { "CreaseText", 3, 0 })
   check("`>>` closes what `<<` opened, and is no tag", reads(7, 9), "let bits = << ... >>")
 
   -- lines indented with tabs: a place in the line is not a place in what is drawn ------------------
@@ -388,27 +520,27 @@ lib.run(function(t)
   })
   check("an import run indented with a tab", reads(1, 2), "    import ...")
   check("a block comment indented with tabs", { reads(3, 5), reads(6, 8) }, { "    /* ... */", "    /* ... */" })
-  check("its `*/` stands where it is", piece(chunks(3, 5), "*/"), { "Folded", 5, 2 })
+  check("its `*/` stands where it is", piece(chunks(3, 5), "*/"), { "CreaseText", 5, 2 })
   check("a closing tag indented with a tab", { reads(9, 11), piece(chunks(9, 11), "</div>") }, {
     "    <div> ... </div>",
-    { "Folded", 11, 1 },
+    { "CreaseText", 11, 1 },
   })
   check("what follows a closer on a line indented with a tab", reads(12, 14), "    fn send( ... ) -> R {")
   -- a tab is as wide as it is where it stands
   file("txt", { "a\tb = {", "\t1,", "}", "\ta\tb(", "\t1,", "\t)", "\230\151\165\tb {", "\t1", "}" })
   check("a tab after text reaches to the next tab stop, and no further", chunks(1, 3)[1], {
-    "a   b = {",
-    "Folded",
+    "a   b = ",
+    "CreaseText",
     1,
     0,
-    "a\tb = {",
+    "a\tb = ",
   })
   check("tabs of two widths on a line: two pieces, in each of which a tab has one width", {
     chunks(4, 6)[1],
     chunks(4, 6)[2],
     reads(4, 6),
-  }, { { "    a", "Folded", 4, 0, "\ta" }, { "   b(", "Folded", 4, 2, "\tb(" }, "    a   b( ... )" })
-  check("after a character two columns wide", chunks(7, 9)[1][1], "\230\151\165  b {")
+  }, { { "    a", "CreaseText", 4, 0, "\ta" }, { "   b", "CreaseText", 4, 2, "\tb" }, "    a   b( ... )" })
+  check("after a character two columns wide", chunks(7, 9)[1][1], "\230\151\165  b ")
   vim.bo.vartabstop = "2,6"
   check("tab stops of several widths", reads(4, 6), "  a     b( ... )")
   vim.bo.vartabstop = ""

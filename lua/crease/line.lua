@@ -1,6 +1,7 @@
 -- The fold line: a closed fold's first line coloured as when it is open
--- (treesitter captures, and whatever extmarks colour it: rainbow brackets,
--- semantic tokens), then ` ... ` and the closing bracket from its last
+-- (treesitter captures or Vim's own syntax, whichever colours the buffer,
+-- and whatever extmarks colour it: rainbow brackets, semantic tokens),
+-- then ` ... ` and the closing bracket from its last
 -- line, so a folded block reads `func main() { ... }`. The dots and that
 -- bracket are only drawn: the real lines are untouched.
 --
@@ -25,11 +26,29 @@ local ranges = require("crease.ranges")
 
 --- The plugin's own highlight groups: `CreaseEllipsis` for what is drawn
 --- and not in the buffer where it stands (the dots, the closer, the
---- bracket a fold hides behind), `CreaseCaret` for the caret. Text no
---- group colours is `Folded`, Vim's own.
+--- bracket a fold hides behind), `CreaseCaret` for the caret, and
+--- `CreaseText` for text that nothing colours: it is drawn as in an open
+--- line, in the colour of ordinary text, on the fold's background.
+--- (`Folded` has a colour of its own for text, a comment's grey in
+--- Neovim's colours: a name no syntax group colours would be dimmer
+--- closed than open, and dimmer than the keywords beside it.)
+local text_set ---@type table? what `CreaseText` was last set to here
+
 local function highlights()
   vim.api.nvim_set_hl(0, "CreaseEllipsis", { link = "Comment", default = true })
   vim.api.nvim_set_hl(0, "CreaseCaret", { reverse = true, default = true })
+  -- ordinary text's colour is worked out, not linked to (a link to Normal
+  -- would bring Normal's background with it): so it is worked out again
+  -- whenever this is run, unless the group is somebody else's by now.
+  -- (Not set as a default: Vim puts a default link back when a
+  -- colourscheme clears the groups, and it would then pass for a choice.)
+  local now = vim.api.nvim_get_hl(0, { name = "CreaseText" })
+  if next(now) == nil or vim.deep_equal(now, text_set) then
+    local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
+    -- (ordinary text in the terminal's own colour: no colour to name)
+    text_set = (normal.fg or normal.ctermfg) and { fg = normal.fg, ctermfg = normal.ctermfg } or { link = "Folded" }
+    vim.api.nvim_set_hl(0, "CreaseText", text_set)
+  end
 end
 
 --- Define the groups, now and after every change of colourscheme (which
@@ -106,21 +125,53 @@ local function expanding(buf, lnum)
   end
 end
 
---- The fold's first line as highlighted chunks, from the buffer's treesitter
---- highlights query (per-column, last capture wins, like the highlighter).
----@param dim? table<integer, boolean> 1-based columns drawn dim (the brackets the fold hides behind)
----@return { [1]: string, [2]: string }[] chunks, table<integer, string> hl per byte column
-local function highlighted(buf, lnum, line, dim)
+--- The buffer's syntax tree, parsed, if there is a parser for it. (Asking
+--- for a node parses nothing: the tree has to be current first.)
+---@return vim.treesitter.LanguageTree? parser, TSTree? tree
+local function parsed(buf, lnum)
   local lang = vim.treesitter.language.get_lang(vim.bo[buf].filetype)
   local ok, parser = pcall(vim.treesitter.get_parser, buf, lang)
-  local query = ok and parser and vim.treesitter.query.get(parser:lang(), "highlights")
-  local tree = query and parser:parse({ lnum - 1, lnum })[1]
-  local chunks, add = {}, expanding(buf, lnum)
-  if not tree then
-    add(chunks, line, "Folded", 0)
-    return chunks
+  if not (ok and parser) then
+    return
   end
-  local hl = {} ---@type table<integer, string> column (1-based) -> group
+  return parser, parser:parse({ lnum - 1, lnum })[1]
+end
+
+--- The smallest named node at a place in the buffer (1-based line and
+--- byte column), if the buffer has a parser.
+---@return TSNode?
+local function node_at(buf, lnum, col)
+  if not parsed(buf, lnum) then
+    return
+  end
+  local ok, node =
+    pcall(vim.treesitter.get_node, { bufnr = buf, pos = { lnum - 1, col - 1 }, ignore_injections = true })
+  return ok and node or nil
+end
+
+--- Whether treesitter colours the buffer when it is open. A parser alone
+--- does not say so: Neovim comes with parsers for C and Markdown, and
+--- colours those files by Vim's own syntax unless told otherwise.
+local function treesitter_highlights(buf)
+  local ok, active = pcall(function()
+    return vim.treesitter.highlighter.active[buf] ~= nil
+  end)
+  return ok and active
+end
+
+--- Give the line's columns the groups of treesitter's highlights query
+--- (last capture wins, like the highlighter).
+---@param hl table<integer, string> column (1-based) -> group
+---@return boolean whether treesitter is what colours the buffer
+local function captures(buf, lnum, line, hl)
+  if not treesitter_highlights(buf) then
+    return false
+  end
+  local parser, tree = parsed(buf, lnum)
+  local query = parser and tree and vim.treesitter.query.get(parser:lang(), "highlights")
+  if not query then
+    return false
+  end
   for id, node in query:iter_captures(tree:root(), buf, lnum - 1, lnum) do
     local name = query.captures[id]
     -- captures that aren't highlights: `_`-prefixed helpers the queries
@@ -140,6 +191,45 @@ local function highlighted(buf, lnum, line, dim)
         hl[col] = group
       end
     end
+  end
+  return true
+end
+
+local syntax_names = {} ---@type table<integer, string|false> a syntax group's id -> its name
+
+--- Give the line's columns the groups of Vim's own syntax, which is what
+--- colours a buffer treesitter does not: on an install with no parsers
+--- added, nearly every language.
+---@param hl table<integer, string> column (1-based) -> group
+local function syntax(buf, lnum, line, hl)
+  if vim.bo[buf].syntax == "" then
+    return
+  end
+  -- (Vim answers for the current buffer only)
+  vim.api.nvim_buf_call(buf, function()
+    for col = 1, #line do
+      local id = vim.fn.synID(lnum, col, 1)
+      if id ~= 0 then
+        if syntax_names[id] == nil then
+          local name = vim.fn.synIDattr(id, "name")
+          syntax_names[id] = name ~= "" and name or false
+        end
+        hl[col] = syntax_names[id] or nil
+      end
+    end
+  end)
+end
+
+--- A line as highlighted chunks: in the colours it has when it is open.
+--- Those are treesitter's where treesitter colours the buffer, and Vim's
+--- own syntax where it does not; over either, whatever extmarks colour.
+--- A line nothing colours is one flat piece.
+---@param dim? table<integer, boolean> 1-based columns drawn dim (the brackets the fold hides behind)
+---@return crease.line.Chunk[] chunks, table<integer, string> hl per byte column
+local function highlighted(buf, lnum, line, dim)
+  local hl = {} ---@type table<integer, string> column (1-based) -> group
+  if not captures(buf, lnum, line, hl) then
+    syntax(buf, lnum, line, hl)
   end
   -- Everything else that colours the open line is an extmark: rainbow
   -- brackets, LSP semantic tokens (catppuccin's @lsp.* overrides), etc. Lay
@@ -174,10 +264,11 @@ local function highlighted(buf, lnum, line, dim)
   end
   -- columns above are byte offsets into the real line; tabs are expanded
   -- per chunk afterwards so they display at their width
+  local chunks, add = {}, expanding(buf, lnum)
   local from, cur = 1, hl[1]
   for col = 2, #line + 1 do
     if hl[col] ~= cur or col == #line + 1 then
-      add(chunks, line:sub(from, col - 1), cur or "Folded", from - 1)
+      add(chunks, line:sub(from, col - 1), cur or "CreaseText", from - 1)
       from, cur = col, hl[col]
     end
   end
@@ -296,9 +387,8 @@ end
 --- The line holding the opener that the bracket at (lnum, col) closes,
 --- via the treesitter node ending at that bracket.
 local function opening_line(buf, lnum, col)
-  local ok, node =
-    pcall(vim.treesitter.get_node, { bufnr = buf, pos = { lnum - 1, col - 1 }, ignore_injections = true })
-  if not ok or not node then
+  local node = node_at(buf, lnum, col)
+  if not node then
     return
   end
   while node do
@@ -321,9 +411,8 @@ local function tag_end_line(buf, lnum, line)
   if not line:match("^%s*<[%w%.%-_]*") or line:find(">", col, true) then
     return
   end
-  local ok, node =
-    pcall(vim.treesitter.get_node, { bufnr = buf, pos = { lnum - 1, col - 1 }, ignore_injections = true })
-  if not ok or not node then
+  local node = node_at(buf, lnum, col)
+  if not node then
     return
   end
   local tags =
@@ -341,9 +430,8 @@ end
 --- syntax tree: the bracket's parent node (parameters, arguments, a block)
 --- ends on that line. nil when treesitter can't say.
 local function closing_line(buf, lnum, col)
-  local ok, node =
-    pcall(vim.treesitter.get_node, { bufnr = buf, pos = { lnum - 1, col - 1 }, ignore_injections = true })
-  if not ok or not node then
+  local node = node_at(buf, lnum, col)
+  if not node then
     return
   end
   -- get_node returns the smallest *named* node at the position: for `(`
@@ -566,7 +654,6 @@ local function tail(f, lnum, line)
     return chunks
   end
   local _, hl = highlighted(f.buf, lnum, line)
-  hl = hl or {} -- (no parser, no colours: the closer of a bracket in mid-line is plain)
   local dim_from = select(2, trailing_openers(line))
   local openers = unmatched_openers(line)
   local indent = #f.foot:match("^%s*")
@@ -576,7 +663,7 @@ local function tail(f, lnum, line)
     if pairs_of[ch] then
       local col = table.remove(openers)
       if col and not (dim_from and col >= dim_from) then
-        group = hl[col] or "Folded"
+        group = hl[col] or "CreaseText"
       end
     end
     chunks[#chunks + 1] = { ch, group, f.last, indent + i - 1, ch }

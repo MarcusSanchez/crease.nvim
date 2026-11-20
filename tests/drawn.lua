@@ -310,7 +310,7 @@ lib.run(function(t)
   local differ, groups = {}, {}
   for index, c in ipairs(line.cells(line.build(buf, 1, 3))) do
     if c.lnum == 1 and c.ch ~= " " and c.col < #head - 1 then
-      local group = "Folded"
+      local group = "CreaseText"
       for _, capture in ipairs(vim.inspect_pos(buf, 0, c.col).treesitter) do
         if capture.capture ~= "spell" and capture.capture ~= "nospell" and capture.capture:sub(1, 1) ~= "_" then
           group = capture.hl_group
@@ -407,6 +407,34 @@ lib.run(function(t)
   check("a definition of the colourscheme's, or the user's, stands", groups(), { { fg = 0x123456 }, defaults[2] })
   vim.cmd("colorscheme default")
   check("until the next colourscheme", groups(), defaults)
+  -- text that nothing colours: ordinary text's colour, on the fold's background
+  local function text()
+    local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
+    local group = vim.api.nvim_get_hl(0, { name = "CreaseText" })
+    return { group.fg ~= nil and group.fg == normal.fg, group.bg, group.link }
+  end
+  local first = vim.api.nvim_get_hl(0, { name = "CreaseText" }).fg
+  check("text nothing colours has ordinary text's colour and no background of its own", text(), { true })
+  vim.cmd("colorscheme habamax")
+  check("another colourscheme's ordinary text is another colour: it is worked out again", {
+    text(),
+    vim.api.nvim_get_hl(0, { name = "CreaseText" }).fg ~= first,
+  }, { { true }, true })
+  vim.api.nvim_set_hl(0, "CreaseText", { fg = "#654321" })
+  vim.cmd("doautocmd ColorScheme")
+  crease.setup()
+  check("unless the group is somebody's own by then", vim.api.nvim_get_hl(0, { name = "CreaseText" }), {
+    fg = 0x654321,
+  })
+  vim.cmd("hi clear")
+  vim.api.nvim_set_hl(0, "Normal", {})
+  vim.cmd("doautocmd ColorScheme")
+  check("ordinary text in the terminal's own colour: there is no colour to name, and Folded's it is", {
+    vim.api.nvim_get_hl(0, { name = "Normal" }),
+    vim.api.nvim_get_hl(0, { name = "CreaseText" }),
+  }, { {}, { link = "Folded" } })
+  vim.cmd("colorscheme default")
+  check("and ordinary text's again when it has one", text(), { true })
   vim.cmd("redraw")
   vim.api.nvim_set_hl(0, "CreaseTestLabel", { underline = true })
   local asked = {}
@@ -482,6 +510,59 @@ lib.run(function(t)
     true
   )
   vim.cmd("bwipeout!")
+  leave(server)
+
+  -- colours without treesitter: a C file on a Neovim as it comes is
+  -- coloured by Vim's own syntax. Its first line closed, over the same
+  -- line open: any two coloured places drawn alike in one are drawn alike
+  -- in the other. (The closed line has the fold's background, so the two
+  -- rows cannot be compared place by place; and ordinary text has no
+  -- look of its own in an open line, so it is left out and checked apart.)
+  local signature = 'static char *s = "text"; /* note */ int f(void) {'
+  buf, server = folded("syntax.c", {
+    signature,
+    "    return a + 1;",
+    "}",
+    signature,
+    "    return a + 1;",
+    "}",
+  }, { { 0, 2 }, { 3, 5 } })
+  vim.cmd("1foldclose")
+  vim.cmd("redraw")
+  local plain = signature:find("=", 1, true)
+  local coloured, ordinary = {}, {}
+  for col = 1, #signature - 1 do -- (the last column is the bracket the fold hides behind)
+    if signature:sub(col, col) ~= " " then
+      table.insert(alike(2, col, plain) and ordinary or coloured, col)
+    end
+  end
+  local apart, looks = {}, {}
+  for index, col in ipairs(coloured) do
+    looks[vim.fn.screenattr(2, col)] = true
+    for _, other in ipairs(vim.list_slice(coloured, index + 1)) do
+      if alike(1, col, other) ~= alike(2, col, other) then
+        apart[#apart + 1] = col .. " and " .. other
+      end
+    end
+  end
+  check("a C file with no treesitter colours: the closed line is drawn in the open line's colours", {
+    vim.treesitter.highlighter.active[buf] ~= nil,
+    row(1),
+    row(2),
+    apart,
+    vim.tbl_count(looks) >= 3,
+  }, { false, signature .. " ... }", signature, {}, true })
+  local dim = {}
+  for _, col in ipairs(ordinary) do
+    if not alike(1, col, plain) or alike(1, col, #signature) then
+      dim[#dim + 1] = col
+    end
+  end
+  check("its ordinary text is drawn one way, and not as the bracket the fold hides behind", {
+    signature:sub(ordinary[1], ordinary[1]),
+    #ordinary > 5,
+    dim,
+  }, { "*", true, {} })
   leave(server)
 
   -- tabs: a tab is as wide as it is where it stands, in the fold line as
