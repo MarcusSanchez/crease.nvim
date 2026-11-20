@@ -5,8 +5,20 @@
 -- bracket are only drawn: the real lines are untouched.
 --
 -- Every chunk of the line remembers the buffer position its text comes
--- from.
+-- from, so the line can be read as cells (M.cells): one for each character,
+-- standing for a position in the buffer or for text that is only drawn.
 local M = {}
+
+--- The caret cell to draw in a fold line, if any: (win, buf, first line)
+--- -> cell index. Set by whoever keeps a caret on fold lines.
+---@type fun(win: integer, buf: integer, start: integer): integer?
+M.caret = nil
+
+--- Set to a function returning labels to draw over a fold line's cells
+--- (`{ [cell] = { text, highlight } }`, a cell one past the end allowed):
+--- jump labels, for one.
+---@type (fun(win: integer, buf: integer, start: integer): table<integer, string[]>?)?
+M.labels = nil
 
 local languages = require("crease.languages")
 local ranges = require("crease.ranges")
@@ -17,6 +29,12 @@ local ranges = require("crease.ranges")
 ---@field [3] integer? buffer line the text comes from
 ---@field [4] integer? 0-based byte column it starts at there
 ---@field [5] string? the raw text there (tabs unexpanded)
+
+---@class crease.line.Cell
+---@field ch string
+---@field hl string highlight group
+---@field lnum integer? buffer line, nil for drawn text
+---@field col integer? 0-based byte column
 
 -- closer -> opener; quotes close themselves (multi-line strings fold too)
 local pairs_of = { [")"] = "(", ["]"] = "[", ["}"] = "{", ['"'] = '"', ["'"] = "'", ["`"] = "`" }
@@ -539,6 +557,128 @@ function M.build(buf, first_lnum, last_lnum)
   }
   local own = languages.line(f.filetype)
   return imports(f) or block_comment(f) or (own and own(f, highlighted)) or tail(f, walk(f))
+end
+
+--- The fold line's cells, one per displayed character: `ch`, and for a
+--- character drawn from a buffer line the line and 0-based byte column it
+--- stands for (each space of an expanded tab stands for the tab).
+---@param chunks crease.line.Chunk[]
+---@return crease.line.Cell[]
+function M.cells(chunks)
+  local cells = {}
+  for _, c in ipairs(chunks) do
+    if c[3] then
+      local raw, text = c[5], c[1]
+      local ntabs = select(2, raw:gsub("\t", ""))
+      local width = ntabs > 0 and (#text - (#raw - ntabs)) / ntabs or 1
+      local starts = vim.str_utf_pos(raw)
+      for n, b in ipairs(starts) do
+        local ch = raw:sub(b, (starts[n + 1] or #raw + 1) - 1)
+        if ch == "\t" then
+          for _ = 1, width do
+            cells[#cells + 1] = { ch = " ", hl = c[2], lnum = c[3], col = c[4] + b - 1 }
+          end
+        else
+          cells[#cells + 1] = { ch = ch, hl = c[2], lnum = c[3], col = c[4] + b - 1 }
+        end
+      end
+    else
+      local text = c[1]
+      local starts = vim.str_utf_pos(text)
+      for n, b in ipairs(starts) do
+        cells[#cells + 1] = { ch = text:sub(b, (starts[n + 1] or #text + 1) - 1), hl = c[2] }
+      end
+    end
+  end
+  return cells
+end
+
+--- The chunks as 'foldtext' takes them, `{ text, group }` only, with the
+--- cell at index `cursor` (if any) drawn as the caret, and the first
+--- `leftcol` cells dropped: Vim draws a fold line from column one however
+--- far the window is scrolled sideways, so with 'nowrap' a folded line
+--- stayed put while every real line scrolled away.
+---@param chunks crease.line.Chunk[]
+---@param cursor integer?
+---@param leftcol integer?
+function M.render(chunks, cursor, leftcol, labels)
+  local skip = leftcol or 0
+  -- what to draw differently, by cell (past the scrolled-off ones): a
+  -- label's text and highlight, the caret's highlight over the cell's own
+  local marks = {} ---@type table<integer, { text: string?, hl: string }>
+  for cell, l in pairs(labels or {}) do
+    if cell > skip then
+      marks[cell - skip] = { text = l[1], hl = l[2] }
+    end
+  end
+  if cursor and cursor > skip then
+    local m = marks[cursor - skip]
+    marks[cursor - skip] = { text = m and m.text, hl = "FoldCursor" }
+  end
+  local out, seen = {}, 0
+  for _, c in ipairs(chunks) do
+    local text = c[1]
+    if skip > 0 then
+      local n = vim.fn.strchars(text)
+      if n <= skip then
+        skip = skip - n
+        text = ""
+      else
+        text = vim.fn.strcharpart(text, skip)
+        skip = 0
+      end
+    end
+    local n = vim.fn.strchars(text)
+    local marked = false
+    for cell = seen + 1, seen + n do
+      if marks[cell] then
+        marked = true
+        break
+      end
+    end
+    if not marked then
+      if text ~= "" then
+        out[#out + 1] = { text, c[2] }
+      end
+    else
+      local run = "" -- the chunk's unmarked characters, kept together
+      for i = 0, n - 1 do
+        local ch, m = vim.fn.strcharpart(text, i, 1), marks[seen + i + 1]
+        if m then
+          if run ~= "" then
+            out[#out + 1] = { run, c[2] }
+            run = ""
+          end
+          out[#out + 1] = { m.text or ch, m.hl }
+        else
+          run = run .. ch
+        end
+      end
+      if run ~= "" then
+        out[#out + 1] = { run, c[2] }
+      end
+    end
+    seen = seen + n
+  end
+  local past = marks[seen + 1] -- a label after the line's last character
+  if past and past.text then
+    out[#out + 1] = { past.text, past.hl }
+  end
+  return out
+end
+
+--- 'foldtext': the fold line of the fold being drawn, with the caret
+--- where the `caret` hook says there is one in this window, scrolled
+--- sideways as far as the window is.
+function M.text()
+  local buf, win = vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_win()
+  local chunks = M.build(buf, vim.v.foldstart, vim.v.foldend)
+  return M.render(
+    chunks,
+    M.caret and M.caret(win, buf, vim.v.foldstart) or nil,
+    vim.fn.winsaveview().leftcol,
+    M.labels and M.labels(win, buf, vim.v.foldstart) or nil
+  )
 end
 
 return M
