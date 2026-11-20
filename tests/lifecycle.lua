@@ -418,8 +418,96 @@ lib.run(function(t)
   settle()
   check("the one asked for after it is", known(), makes("a", 2))
   again.held = false
+  settle()
+
+  -- a second server on the buffer: what it said of the old text is not
+  -- kept for the new one either
+  local extra = standin.new()
+  extra.ranges = standin.ranges({ { 0, 1 } })
+  extra.attach(buf)
+  settle()
+  check("(two servers on the file)", known(), "1..2 3..5")
+  extra.held = true
+  asked_again = #again.asked()
+  vim.fn.writefile({ "fn d() {", "  v", "}", "", "tail", "tail" }, dir .. "/reload.sfx")
+  again.ranges = sends("a")
+  vim.cmd("silent checktime")
+  vim.wait(2000, function()
+    return #again.asked() > asked_again
+  end, 5)
+  settle()
+  check("read again with one server answering: the other's old answer is not mixed in", {
+    vim.api.nvim_buf_line_count(0),
+    known(),
+  }, { 6, makes("a") })
+  extra.held = false
+  stop(extra)
   vim.lsp.enable(again.name, false)
   stop(again)
+
+  -- an answer from a server that has been taken off the buffer since
+  buf = open("detached.txt")
+  local staying, leaving = standin.new(), standin.new()
+  staying.ranges = sends("bi")
+  leaving.ranges = sends("a")
+  staying.attach(buf)
+  leaving.attach(buf)
+  settle()
+  leaving.held = true
+  leaving.ranges = sends("a", 1)
+  staying.ranges = sends("bi", 1)
+  edit(staying, buf)
+  vim.wait(2000, function()
+    return leaving.waiting > 0
+  end, 5)
+  vim.lsp.buf_detach_client(buf, leaving.client_id)
+  settle()
+  check("a server taken off the buffer: its folds go", known(), makes("bi", 1))
+  leaving.release()
+  settle()
+  check("and an answer of its that was still on its way is not used", known(), makes("bi", 1))
+  leaving.held = false
+  stop(staying)
+  stop(leaving)
+
+  -- the server goes and comes back (restarted): what was closed is closed again
+  buf = open("restart.txt")
+  local before_restart = standin.new()
+  before_restart.ranges = sends("abi")
+  before_restart.attach(buf)
+  settle()
+  check(
+    "a fold closed that only the server knows",
+    { folds.close_exact(5, 9), spans(folds.closed(0)) },
+    { true, "5..9" }
+  )
+  stop(before_restart)
+  check("with the server gone that fold is no fold", { known(), spans(folds.closed(0)) }, { "none", "" })
+  local after_restart = standin.new()
+  after_restart.ranges = sends("abi")
+  after_restart.attach(buf)
+  settle()
+  check("the server back, the text unchanged: the fold is closed again", {
+    known(),
+    spans(folds.closed(0)),
+  }, { makes("abi"), "5..9" })
+  -- (the `if` block is closed, lines 6..8; five lines added above put the
+  -- first function on just those lines)
+  vim.cmd("normal! zR")
+  folds.close_exact(6, 8)
+  stop(after_restart)
+  vim.api.nvim_buf_set_lines(buf, 0, 0, false, { "// 1", "// 2", "// 3", "// 4", "// 5" })
+  local third = standin.new()
+  third.ranges = sends("abi", 5)
+  third.attach(buf)
+  settle()
+  -- (that block is a fold by its indentation too, so Vim kept it closed
+  -- and moved it; what must not happen is the first function closing)
+  check("the text changed while it was away: nothing is closed by old line numbers", {
+    known(),
+    spans(folds.closed(0)),
+  }, { makes("abi", 5), "11..13" })
+  stop(third)
 
   -- imports close when a file is opened, and only then --------------------------------------------
 

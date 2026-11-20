@@ -405,6 +405,57 @@ lib.run(function(t)
       { "", "111011111" }
     )
 
+    -- a fold that is new inside a closed fold: Vim makes it closed, and
+    -- nobody asked for that
+    fresh({ A, B })
+    folds.close_exact(5, 9)
+    answer({ A, B, I })
+    local shut = closed()
+    vim.cmd("5foldopen")
+    check(name("a fold that appears inside a closed fold is open when that one is opened"), {
+      shut,
+      closed(),
+      levels(),
+    }, { "5..9", "", all })
+    fresh({ A, B, I })
+    folds.close_exact(6, 8)
+    folds.close_exact(5, 9)
+    answer({ A, B, I, { 6, 6 } })
+    vim.cmd("5foldopen")
+    check(name("what was closed inside a closed fold is still closed inside it"), closed(), "6..8")
+    -- at fold level 0 every fold is to be closed (`zM`): a new one is left so
+    fresh({ A, B })
+    vim.cmd("normal! zM")
+    answer({ A, B, I })
+    vim.cmd("5foldopen")
+    check(name("at fold level 0 a fold that appears inside a closed fold stays closed, with the rest"), {
+      vim.wo.foldlevel,
+      closed(),
+    }, { 0, "1..3 6..8" })
+    -- the same from another window: typing a block into a function that
+    -- is closed in the first
+    fresh({ A, B })
+    folds.close_exact(5, 9)
+    local closed_in = vim.api.nvim_get_current_win()
+    vim.cmd("split")
+    vim.cmd("normal! zR")
+    server.ranges = standin.ranges({ A, { 4, 10 }, { 5, 6 }, { 7, 8 } })
+    local typed_asked = #server.asked()
+    vim.cmd('silent execute "normal 5Goif c {\\<CR>w\\<CR>}\\<Esc>"')
+    vim.wait(2000, function()
+      return #server.asked() > typed_asked
+    end, 5)
+    settle()
+    local outer = closed(closed_in)
+    vim.api.nvim_win_call(closed_in, function()
+      vim.cmd("5foldopen")
+    end)
+    check(name("a block typed into a function that is closed in another window is open there"), {
+      outer,
+      closed(closed_in),
+    }, { "5..12", "" })
+    vim.cmd("only")
+
     -- every window showing the buffer, each with its own closed folds
     fresh({ A })
     folds.close_exact(1, 3)
@@ -577,7 +628,7 @@ lib.run(function(t)
       vim.wait(60, function()
         return false
       end)
-      during = { known(buf), vim.deepcopy(rebuilt), closed(file_window) }
+      during = { known(buf), vim.deepcopy(rebuilt), closed(file_window), ranges.ranges(buf), ranges.kind(buf, 1, 3) }
     end)
     check(
       name("a first answer while typing folds nothing yet: no rebuild announced, no imports closed"),

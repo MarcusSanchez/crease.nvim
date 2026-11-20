@@ -45,6 +45,7 @@ local api = vim.api
 ---@field s integer
 ---@field e integer
 ---@field kind? string
+---@field fresh true? Vim has not been shown this range's fold yet
 
 ---@class crease.State
 ---@field ranges crease.Range[]? the server's ranges, normalised; neighbours may share a line
@@ -421,7 +422,7 @@ end
 --- (for tests and :lua inspection); nil without server folds.
 function M.ranges(buf)
   local st = state_of(buf)
-  if not (st and st.ranges) then
+  if not (st and st.levels) then -- (ranges kept while someone types fold nothing yet)
     return nil
   end
   return vim.tbl_map(function(r)
@@ -433,7 +434,7 @@ end
 --- spanning exactly these 1-based lines, if it has one.
 function M.kind(buf, start, stop)
   local st = state_of(buf)
-  if not (st and st.ranges) then
+  if not (st and st.levels) then
     return nil
   end
   for _, r in ipairs(st.ranges) do
@@ -460,15 +461,87 @@ end
 --- function for this is not public. Should it go, or change, setting the
 --- fold method again has Vim do the same work (7 ms on 5,000 lines,
 --- either way).
-local function reevaluate(win, buf)
-  if not pcall(vim._foldupdate, win, 0, api.nvim_buf_line_count(buf)) then
+---@param top? integer the rows to work out again, the last one not included; every row if not given
+---@param bottom? integer
+local function reevaluate(win, buf, top, bottom)
+  if not pcall(vim._foldupdate, win, top or 0, bottom or api.nvim_buf_line_count(buf)) then
     api.nvim_win_call(win, function()
       vim.cmd("noautocmd setlocal foldmethod=expr")
     end)
   end
 end
 
+--- The folds Vim is about to be shown for the first time, by their lines.
+---@return { [1]: integer, [2]: integer }[]
+local function fresh_folds(st)
+  local out = {}
+  if not (st and st.ranges and st.levels) then
+    return out
+  end
+  -- (who has a shared row, as M.resolve deals them out)
+  local ends, starts = {}, {}
+  for _, r in ipairs(st.ranges) do
+    ends[r.e], starts[r.s] = true, true
+  end
+  for _, r in ipairs(st.ranges) do
+    if r.fresh then
+      local s, e = r.s, r.e
+      if starts[e] and st.owners[e] == "start" then
+        e = e - 1
+      end
+      if ends[s] and st.owners[s] ~= "start" then
+        s = s + 1
+      end
+      if e > s then
+        out[#out + 1] = { s + 1, e + 1 }
+      end
+    end
+  end
+  return out
+end
+
+--- In the current window, between two lines: open the folds that are new
+--- (`fresh`) where they lie inside a closed fold. Vim makes a new fold
+--- closed there, as it does wherever another fold is closed, and a closed
+--- fold hides what is closed inside it: the fold that holds one is opened,
+--- seen to, and closed as it was.
+local function open_fresh(fresh, first, last)
+  local line = first
+  while line <= last do
+    local s = vim.fn.foldclosed(line)
+    if s == -1 then
+      line = line + 1
+    else
+      local e = vim.fn.foldclosedend(line)
+      local new, holds = false, false
+      for _, f in ipairs(fresh) do
+        if f[1] == s and f[2] == e then
+          new = true
+        elseif f[1] >= s and f[2] <= e then
+          holds = true
+        end
+      end
+      if not (new or holds) then
+        line = e + 1
+      else
+        vim.cmd(("silent! %dfoldopen"):format(s))
+        if vim.fn.foldclosed(s) == s and vim.fn.foldclosedend(s) == e then
+          line = e + 1 -- it would not open
+        elseif not new then
+          open_fresh(fresh, s, e)
+          folds.close_exact(s, e)
+          line = e + 1
+        end
+        -- (a new fold stays open, and the same line is looked at again:
+        -- what is inside it may be closed as well)
+      end
+    end
+  end
+end
+
+---@param buf integer
 local function foldupdate(buf)
+  local fresh = fresh_folds(states[buf])
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     if vim.wo[win].foldmethod == "expr" then
       local before = folds.closed_set(win)
@@ -496,12 +569,24 @@ local function foldupdate(buf)
             folds.close_exact(tonumber(s), tonumber(e))
           end
         end
+        -- (not at fold level 0, where every fold is to be closed: `zM`)
+        if #fresh > 0 and vim.wo.foldlevel > 0 and next(folds.closed_set(win)) then
+          open_fresh(fresh, 1, api.nvim_buf_line_count(buf))
+        end
       end)
     end
   end
 end
 
 local autofold ---@type fun(buf: integer)
+
+--- What was closed in a buffer when its last folding server left, and the
+--- text it was closed in.
+local gone = {} ---@type table<integer, { text: string, closed: table<integer, crease.Fold[]> }>
+
+local function text_of(buf)
+  return vim.fn.sha256(table.concat(api.nvim_buf_get_lines(buf, 0, -1, false), "\n"))
+end
 
 --- Rebuild the buffer's folds. For a state's first answer (`first`), which
 --- replaces treesitter's folds with the server's: keep what is closed
@@ -514,11 +599,24 @@ local function rebuild(buf, first)
   -- (the server may have gone, or taken its answer back, while this waited)
   if first and states[buf] == first and first.ranges then
     closed = folds.snapshot(buf)
+    -- a server that went and is back (restarted) with the text as it was:
+    -- what was closed when it went is closed again
+    local was = gone[buf]
+    gone[buf] = nil
+    if was and was.text == text_of(buf) then
+      for win, list in pairs(was.closed) do
+        closed[win] = vim.list_extend(closed[win] or {}, list)
+      end
+    end
     if not first.levels then
       relevel(first) -- an answer that came while someone typed: its levels start now
     end
   end
   foldupdate(buf)
+  local st = states[buf]
+  for _, r in ipairs(st and st.levels and st.ranges or {}) do
+    r.fresh = nil -- Vim has seen it now
+  end
   if closed then
     folds.restore(buf, closed)
     api.nvim_exec_autocmds("User", { pattern = "CreaseRebuilt", modeline = false, data = { buf = buf } })
@@ -595,10 +693,10 @@ local function reach(start, stop)
   local was, was_end = vim.fn.foldclosed(stop), vim.fn.foldclosedend(stop)
   local real = st.levels[stop - 1]
   st.levels[stop - 1] = { depth }
-  reevaluate(win, buf)
+  reevaluate(win, buf, start - 1, stop)
   vim.cmd(("silent! %dfoldclose"):format(stop))
   st.levels[stop - 1] = real
-  reevaluate(win, buf)
+  reevaluate(win, buf, start - 1, stop)
   local s, e = vim.fn.foldclosed(start), vim.fn.foldclosedend(start)
   if s == start and e == stop then
     return true
@@ -680,12 +778,14 @@ local autofolded = {} ---@type table<integer, true?> buffers whose imports have 
 --- again when a server is restarted: by then they may have been opened.)
 function autofold(buf)
   local st = states[buf]
-  if not config.options.close_imports or autofolded[buf] or not (st and st.levels) then
+  if autofolded[buf] or not (st and st.levels) then
     return
   end
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     if api.nvim_win_get_config(win).relative == "" then
-      autofolded[buf] = true
+      autofolded[buf] = true -- (with the switch off too: switched on later, it is for files opened after)
+    end
+    if api.nvim_win_get_config(win).relative == "" and config.options.close_imports then
       api.nvim_win_call(win, function()
         for _, r in ipairs(st.ranges) do
           if r.kind and autofold_kinds[r.kind] then
@@ -792,7 +892,9 @@ local function apply(buf, st)
   for _, id in ipairs(ids) do
     vim.list_extend(ranges, st.answers[id])
   end
-  vim.list_extend(ranges, treesitter_ranges(buf))
+  if #ranges > 0 then -- (what treesitter adds, it adds to a server's folds)
+    vim.list_extend(ranges, treesitter_ranges(buf))
+  end
   local first = st.levels == nil
   if #ranges == 0 then
     -- nothing from any server (taplo answers so): treesitter's folds
@@ -804,7 +906,15 @@ local function apply(buf, st)
     return
   end
   local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local shown = {} ---@type table<string, crease.Range> the ranges there were, by their rows
+  for _, r in ipairs(st.ranges or {}) do
+    shown[r.s .. ":" .. r.e] = r
+  end
   st.ranges = M.normalize(ranges, lines, vim.bo[buf].filetype)
+  for _, r in ipairs(st.ranges) do
+    local was = shown[r.s .. ":" .. r.e]
+    r.fresh = (was == nil or was.fresh) and true or nil -- not there before, or not shown to Vim yet
+  end
   -- A first answer while someone types is kept, and moved with the lines,
   -- but folds nothing yet: Vim rebuilds no folds until the typing ends,
   -- and what is closed then is to be closed after.
@@ -827,6 +937,8 @@ local function ask(buf, client)
   client:request("textDocument/foldingRange", params, function(err, result)
     if states[buf] ~= st or not api.nvim_buf_is_valid(buf) then
       return
+    elseif not vim.lsp.buf_is_attached(buf, client.id) then
+      return -- taken off the buffer since it was asked
     elseif st.edits ~= edits then
       return -- the text has changed since: the change's own request answers for it
     elseif err then
@@ -982,7 +1094,7 @@ function M.setup()
   api.nvim_create_autocmd({ "BufUnload", "BufWipeout" }, {
     group = expression,
     callback = function(ev)
-      autofolded[ev.buf] = nil
+      autofolded[ev.buf], gone[ev.buf] = nil, nil
     end,
   })
   folds.reach = reach
@@ -1081,6 +1193,9 @@ function M.setup()
           end)
           return
         end
+      end
+      if api.nvim_buf_is_loaded(ev.buf) then
+        gone[ev.buf] = { text = text_of(ev.buf), closed = folds.snapshot(ev.buf) }
       end
       states[ev.buf] = nil -- back to treesitter's folds
       vim.schedule(function()

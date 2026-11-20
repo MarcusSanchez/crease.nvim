@@ -129,9 +129,15 @@ lib.run(function(t)
     ranges.kind(0, 1, 4),
   }, { "1..4 6..10 14..19 15..17", "imports" })
 
-  -- nothing from the server at all: what treesitter adds is still folds
+  -- nothing from the server at all: the buffer is not the server's, and
+  -- treesitter's own folds for C stay (its additions alone would leave
+  -- `main` unfolded)
   buf = open("c", {})
-  check("with no region from the server, treesitter's are the folds", known(), "1..3 5..9 14..16")
+  check("with no region from the server, the buffer keeps treesitter's own folds", {
+    known(),
+    vim.fn.foldlevel(15) > 0,
+    vim.fn.foldlevel(17) > 0,
+  }, { "none", true, true })
 
   -- no parser, nothing added
   buf = open("txt", { MAIN })
@@ -162,6 +168,20 @@ lib.run(function(t)
     closed(),
   }, { "1..3 5..9 13..18 14..16", "imports", "" })
   crease.setup()
+  vim.cmd("enew")
+  vim.cmd("buffer " .. buf)
+  settle()
+  check("switched on later, it closes nothing in a file that was open already", closed(), "")
+  -- a buffer deleted and opened again is a file opened again
+  local name = vim.api.nvim_buf_get_name(buf)
+  stop()
+  vim.cmd("bdelete " .. buf)
+  vim.cmd.edit(vim.fn.fnameescape(name))
+  server = standin.new()
+  server.ranges = standin.ranges({ MAIN })
+  server.attach(0)
+  settle()
+  check("deleted and opened again, the file has its imports closed", closed(), "1..3")
 
   -- other kinds a server names are folds like any other
   -- (the second is a region treesitter adds too: the server's word for it is kept)

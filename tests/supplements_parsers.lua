@@ -159,7 +159,7 @@ lib.suite({}, function(t)
     "}", --                    10
   }
   if open("main.cpp", "cpp", { { 7, 8 } }, cpp) then
-    check("c++: the #include run, as imports and closed, and the conditional", {
+    check("c++: the #include run, as imports, and the conditional", {
       vim.treesitter.get_parser(0):lang(),
       spans(ranges.ranges(0)),
       ranges.kind(0, 1, 2),

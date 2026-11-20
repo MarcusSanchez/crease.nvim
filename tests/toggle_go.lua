@@ -91,6 +91,12 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   local notify = vim.notify
   vim.notify = function() end
   local wrong, last = {}, vim.api.nvim_buf_line_count(buf)
+  local covered = {} -- the lines that are in some region
+  for _, r in ipairs(ranges.ranges(0)) do
+    for line = r[1], r[2] do
+      covered[line] = true
+    end
+  end
   for first = 1, last do
     for second = 0, last do
       vim.cmd("normal! zR")
@@ -102,6 +108,8 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
         #once > 1 or (#once == 1 and not (is_range[spans(once)] and once[1].start <= first and first <= once[1].stop))
       then
         fault = "closed " .. spans(once)
+      elseif #once == 0 and covered[first] then
+        fault = "closed nothing, on a line that is in a region"
       elseif second > 0 then
         local was = vim.fn.foldclosed(second) ~= -1
         vim.api.nvim_win_set_cursor(0, { second, 0 })
