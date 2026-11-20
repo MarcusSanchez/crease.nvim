@@ -1,12 +1,12 @@
-.PHONY: test test-servers test-all
+.PHONY: test test-bench test-all
 
-# the suites that need no language server
+# the suites that need nothing but Neovim
 test:
 	@tests/run.sh
 
-# the suites that need gopls and rust-analyzer (see tests/bench.lua)
-test-servers:
-	@tests/run.sh --servers
+# the suites that need language servers or parsers (see tests/bench.lua)
+test-bench:
+	@tests/run.sh --bench
 
 test-all:
 	@tests/run.sh --all

@@ -1,19 +1,22 @@
 -- Shared scaffolding for the suites: a result log, PASS/FAIL checks, and
--- for the server-backed suites a body that runs once a language server is
--- attached to a file of a fixture project.
+-- for the suites that run in the bench (tests/bench.lua) a body that runs
+-- in a fixture project, once its language server is attached if it names
+-- one.
 local M = {}
 
 ---@class tests.Helpers
 ---@field log fun(s: string)
 ---@field check fun(name: string, got: any, want: any)
 ---@field checks integer how many checks have run
+---@field skips integer how many times something was skipped
+---@field skip fun(reason: string) say that part of the suite cannot run here, and go on
 ---@field wait fun(ms: integer) let that long pass, events being handled
 
 --- The result log at `path` and the checks that write to it.
 ---@return tests.Helpers
 function M.open(path)
   local logf = assert(io.open(path, "w"))
-  local t = { checks = 0 } ---@type tests.Helpers
+  local t = { checks = 0, skips = 0 } ---@type tests.Helpers
   function t.log(s)
     logf:write(s, "\n")
     logf:flush()
@@ -30,6 +33,10 @@ function M.open(path)
       t.log(("%s %s: %s (want %s)"):format(pass and "PASS" or "FAIL", name, show(got), show(want)))
     end
   end
+  function t.skip(reason)
+    t.skips = t.skips + 1
+    t.log("SKIP " .. reason)
+  end
   function t.wait(ms)
     vim.wait(ms, function()
       return false
@@ -38,8 +45,9 @@ function M.open(path)
   return t
 end
 
---- What a suite's body throws to end the suite as skipped: nothing failed,
---- but nothing was tested either, and the runner says so.
+--- What a suite's body throws to end the suite there as skipped. Nothing
+--- failed, but not everything was tested, and the runner says so; it does
+--- the same for a suite that went on after a `t.skip()`.
 ---@param reason string
 function M.skip(reason)
   error({ skip = reason }, 0)
@@ -72,9 +80,9 @@ function M.run(body, deadline)
     end, deadline or 50000)
     local ok, err = pcall(body, t)
     if not ok and type(err) == "table" and err.skip then
-      t.log("SKIP " .. err.skip)
+      t.skip(err.skip)
       ok = true
-    elseif ok and t.checks == 0 then
+    elseif ok and t.checks == 0 and t.skips == 0 then
       ok, err = false, "the suite ran no checks"
     end
     finish(ok and "DONE" or ("ERROR: " .. tostring(err)))
@@ -86,33 +94,59 @@ function M.run(body, deadline)
   end
 end
 
+--- A server's folding ranges as one string, in the server's own 0-based
+--- rows: "2..4 imports, 9..11, ...", sorted.
+---@param ranges lsp.FoldingRange[]
+function M.answer(ranges)
+  ranges = vim.deepcopy(ranges)
+  table.sort(ranges, function(a, b)
+    if a.startLine ~= b.startLine then
+      return a.startLine < b.startLine
+    elseif a.endLine ~= b.endLine then
+      return a.endLine < b.endLine
+    end
+    return (a.kind or "") < (b.kind or "")
+  end)
+  local out = {}
+  for _, r in ipairs(ranges) do
+    out[#out + 1] = r.startLine .. ".." .. r.endLine .. (r.kind and (" " .. r.kind) or "")
+  end
+  return table.concat(out, ", ")
+end
+
 ---@class tests.Suite : tests.Helpers
----@field client vim.lsp.Client the server, attached to the current buffer
+---@field client? vim.lsp.Client the server, attached to the current buffer
 ---@field request fun(method: string, params: table): any the server's answer
 
 ---@class tests.SuiteOpts
----@field server string the server's name in tests/bench.lua
----@field dir string the fixture project, under tests/fixtures
----@field file string the file to open, relative to the project
+---@field dir? string a fixture project, under tests/fixtures: the working directory
+---@field file? string the file to open, relative to the project
+---@field server? string a server's name in tests/bench.lua, to wait for
 ---@field timeout? integer ms to wait for the server to attach (30000)
 
---- Run a suite against a language server: the body runs with `file` open
---- in the runner's copy of the fixture project, the project as the working
---- directory and the server attached. A server that is not installed skips
---- the suite; one that is and does not attach fails it.
+--- Run a suite in the bench: the body runs in the runner's copy of the
+--- fixtures, with `file` open and `server` attached to it if they are
+--- named. A server that is not installed skips the suite; one that is and
+--- does not attach fails it.
 ---@param opts tests.SuiteOpts
 ---@param body fun(t: tests.Suite)
 function M.suite(opts, body)
   M.run(function(t)
     ---@cast t tests.Suite
     local fixtures = assert(vim.env.CREASE_FIXTURES, "CREASE_FIXTURES is not set: this suite needs tests/run.sh")
+    vim.cmd.cd(vim.fn.fnameescape(fixtures .. (opts.dir and ("/" .. opts.dir) or "")))
+    if not opts.server then
+      if opts.file then
+        vim.cmd.edit(vim.fn.fnameescape(opts.file))
+      end
+      return body(t)
+    end
     local config =
       assert(vim.lsp.config[opts.server], opts.server .. " is not configured: this suite needs tests/bench.lua")
     local cmd = config.cmd[1]
     if vim.fn.executable(cmd) == 0 then
       M.skip(cmd .. " is not installed")
     end
-    vim.cmd.cd(vim.fn.fnameescape(fixtures .. "/" .. opts.dir))
     vim.cmd.edit(vim.fn.fnameescape(opts.file))
     local function attached()
       return vim.lsp.get_clients({ bufnr = 0, name = opts.server })[1]

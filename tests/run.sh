@@ -2,30 +2,30 @@
 # Headless test suites. Each one runs in its own Neovim, started with
 # --clean, and prints PASS/FAIL lines.
 #
-#   tests/run.sh             # the suites that need no language server
-#   tests/run.sh --servers   # the ones that do
+#   tests/run.sh             # the suites that need nothing but Neovim
+#   tests/run.sh --bench     # the ones that need language servers or parsers
 #   tests/run.sh --all
 #   tests/run.sh ranges      # one suite, of either kind
 #
-# The server suites run under tests/bench.lua (which says where servers and
-# parsers come from), each in its own copy of tests/fixtures. A suite whose
-# server is not installed prints SKIP and does not fail the run, unless
-# CREASE_TEST_NO_SKIP=1 says that every suite has to run.
+# The second kind run under tests/bench.lua (which says where servers and
+# parsers come from), each in its own copy of tests/fixtures. A suite that
+# lacks a server or a parser prints SKIP and does not fail the run, unless
+# CREASE_TEST_NO_SKIP=1 says that everything has to run.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
 plain="setup languages ranges rules"
-servers="probe_go probe_rust"
+bench="probe_go probe_rust probe_parsers"
 
 case ${1:-} in
   "") chosen=$plain ;;
-  --servers) chosen=$servers ;;
-  --all) chosen="$plain $servers" ;;
+  --bench) chosen=$bench ;;
+  --all) chosen="$plain $bench" ;;
   *)
     chosen=
-    for suite in $plain $servers; do [[ $suite == "$1" ]] && chosen=$1; done
+    for suite in $plain $bench; do [[ $suite == "$1" ]] && chosen=$1; done
     if [[ -z $chosen ]]; then
-      echo "usage: tests/run.sh [--servers | --all | $(echo $plain $servers | tr ' ' '|')]" >&2; exit 2
+      echo "usage: tests/run.sh [--bench | --all | $(echo $plain $bench | tr ' ' '|')]" >&2; exit 2
     fi ;;
 esac
 
@@ -55,7 +55,7 @@ run() { # suite name
   # data and cache directories are its own (and never the real ~/.local)
   export XDG_STATE_HOME="$dir/xdg/state" XDG_DATA_HOME="$dir/xdg/data" XDG_CACHE_HOME="$dir/xdg/cache"
   export CREASE_ROOT="$root" CREASE_SUITE="$here/$name.lua" CREASE_LOG="$log"
-  if [[ " $servers " == *" $name "* ]]; then
+  if [[ " $bench " == *" $name "* ]]; then
     cp -R "$here/fixtures" "$dir/fixtures"
     (cd "$dir/fixtures" && CREASE_FIXTURES="$dir/fixtures" \
       exec nvim --clean -u "$here/bench.lua" --headless -c "$load" >"$out" 2>&1) &
