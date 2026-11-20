@@ -143,6 +143,119 @@ lib.run(function(t)
   check("(which were diff folds, closed)", { before[1], before[3] }, { "diff", 1 })
   child.stop()
 
+  -- a window the plugin has stays as its user left it ------------------------------------------
+
+  -- a Lua file: Neovim's filetype plugin replaces the fold expression at
+  -- every FileType, which is every time the file is read
+  child = lib.child({ cwd = dir, init = "vim.o.autoread = true\n" .. setup, args = { "a.lua" } })
+  child.lua("vim.cmd('normal! zM')")
+  local shut = "expr | " .. ours .. " | 0"
+  check(
+    "`zM` in a Lua file closes its folds",
+    { child.lua(folding).now, child.lua("return vim.fn.foldclosed(1)") },
+    { shut, 1 }
+  )
+  child.lua("vim.cmd('edit')")
+  check("and they stay closed when the file is read again", child.lua(folding).now, shut)
+  child.lua("vim.cmd('edit!')")
+  check("or read again by force", child.lua(folding).now, shut)
+  child.lua("vim.bo.filetype = 'lua'")
+  check("or its filetype is set again", child.lua(folding).now, shut)
+  child.lua(
+    "vim.fn.writefile({ 'local x = 1', 'local function g()', '  return x', 'end' }, 'a.lua') vim.cmd('silent checktime')"
+  )
+  check("or it changes on disk", { child.lua("return vim.fn.line('$')"), child.lua(folding).now }, { 4, shut })
+  child.stop()
+  write("a.lua", { "local function f(a)", "  if a then", "    return 1", "  end", "  return 2", "end" })
+
+  -- someone who sets the plugin's expression everywhere themselves
+  child = lib.child({
+    cwd = dir,
+    init = ("vim.o.foldmethod = 'expr'\nvim.o.foldexpr = %q\n"):format(ours) .. setup,
+    args = { "b.txt" },
+  })
+  child.lua("vim.cmd('normal! zM') vim.cmd('edit c.txt') vim.cmd('normal! zM') vim.cmd('edit')")
+  check("with the expression set everywhere by hand, a `zM` survives the file being read again", {
+    child.lua("return vim.wo.foldexpr == " .. ("%q"):format(ours)),
+    child.lua("return vim.wo.foldlevel"),
+  }, { true, 0 })
+  child.stop()
+
+  -- a buffer deleted and opened again is a file opened again
+  child = lib.child({ cwd = dir, init = setup, args = { "b.txt" } })
+  child.lua("vim.cmd('edit c.txt') vim.cmd('bdelete b.txt') vim.cmd('edit b.txt')")
+  check("a file deleted from the buffer list and opened again has its folds open", child.lua(folding).now, plugins)
+  child.stop()
+
+  -- 'foldlevelstart' is how Vim is told what a file's folds start as
+  child = lib.child({ cwd = dir, init = "vim.o.foldlevelstart = 0\n" .. setup, args = { "b.txt" } })
+  check("with 'foldlevelstart' set, a window is taken and its fold level left to that", child.lua(folding).now, shut)
+  child.lua("vim.cmd('edit c.txt')")
+  check("for the next file too", child.lua(folding).now, shut)
+  child.stop()
+  child = lib.child({ cwd = dir, init = "vim.o.foldlevelstart = 1\n" .. setup, args = { "b.txt" } })
+  check("any 'foldlevelstart'", child.lua(folding).now, "expr | " .. ours .. " | 1")
+  child.stop()
+
+  -- folding switched off is no way of folding: the window is taken, and
+  -- the folds are the plugin's when it is switched on
+  child = lib.child({ cwd = dir, init = "vim.o.foldenable = false\n" .. setup, args = { "b.txt" } })
+  check("a window with folding switched off is taken, and left switched off", {
+    child.lua(folding).now,
+    child.lua("return vim.wo.foldenable"),
+  }, { plugins, false })
+  child.stop()
+
+  -- what is not a file --------------------------------------------------------------------------------
+
+  child = lib.child({ cwd = dir, init = setup, args = { "b.txt" } })
+  local function window()
+    return child.lua("return { vim.bo.buftype, vim.wo.foldmethod, vim.wo.foldexpr }")
+  end
+  child.lua("vim.cmd('terminal true')")
+  check("a terminal is left alone", window(), { "terminal", "manual", "0" })
+  child.lua("vim.cmd('bwipeout!') vim.cmd('split') vim.cmd('terminal true')")
+  check("in a split too", window(), { "terminal", "manual", "0" })
+  child.lua("vim.cmd('bwipeout!') vim.cmd('silent! only') vim.cmd('edit .')")
+  check("a directory listing is left alone", {
+    child.lua("return vim.fn.isdirectory(vim.fn.bufname()) == 1"),
+    child.lua("return vim.wo.foldmethod"),
+  }, { true, "manual" })
+  child.lua("vim.cmd('edit b.txt') vim.cmd('new') vim.bo.buftype = 'nofile'")
+  check("a new buffer made into a scratch buffer is let go again", window(), { "nofile", "manual", "0" })
+  child.lua("vim.cmd('bwipeout!')")
+  check("the file's window is still the plugin's", child.lua(folding).now, plugins)
+  child.lua("vim.bo.buftype = ''")
+  check("and stays so when its buffer is said to be a file, which it is", child.lua(folding).now, plugins)
+  child.stop()
+
+  -- filetype plugins that fold their own way, and stop --------------------------------------------------
+
+  -- (Neovim's for pkl switches syntax folding on, and takes it back when the filetype goes)
+  child = lib.child({ cwd = dir, init = setup, args = { "a.lua" } })
+  child.lua("vim.bo.filetype = 'pkl'")
+  check("a filetype plugin that folds its own way has the window", child.lua("return vim.wo.foldmethod"), "syntax")
+  child.lua("vim.bo.filetype = 'go'")
+  check("and when the filetype changes again, the plugin has it back", child.lua(folding).now, plugins)
+  child.stop()
+
+  -- diff mode left again
+  child = lib.child({ cwd = dir, init = setup, args = { "-d", "left.txt", "right.txt" } })
+  child.lua("vim.cmd('diffoff!')")
+  local both = child.lua([[
+    local out = {}
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      out[#out + 1] = vim.wo[win].foldmethod .. " | " .. vim.wo[win].foldexpr
+    end
+    return out
+  ]])
+  check(
+    "with diff mode switched off, both windows fold the plugin's way",
+    both,
+    { "expr | " .. ours, "expr | " .. ours }
+  )
+  child.stop()
+
   -- the switch off: nothing is claimed, then or later
   child =
     lib.child({ cwd = dir, init = "require('crease').setup({ options = { foldexpr = false } })\n", args = { "a.lua" } })

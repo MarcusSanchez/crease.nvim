@@ -11,9 +11,14 @@ M.errors = {}
 M.counts = {}
 
 --- An error as text with where it was raised. Anything can be raised, not
---- only a string.
+--- only a string: an object that has a word for itself says it.
 local function describe(err)
-  return debug.traceback(type(err) == "string" and err or vim.inspect(err, { newline = " ", indent = "" }), 2)
+  local text = err
+  if type(err) ~= "string" then
+    local meta = getmetatable(err)
+    text = (meta and meta.__tostring) and tostring(err) or vim.inspect(err, { newline = " ", indent = "" })
+  end
+  return debug.traceback(text, 2)
 end
 
 --- Call `fn` with the arguments given. If it raises, remember the error
@@ -22,7 +27,11 @@ end
 ---@param fallback any
 ---@param fn function
 function M.call(what, fallback, fn, ...)
-  local ok, result = xpcall(fn, describe, ...)
+  -- (where it was raised is worked out for the first failure only: a fold
+  -- expression that fails does so on every line, at every rebuild)
+  local ok, result = xpcall(fn, function(err)
+    return M.errors[what] == nil and describe(err) or true
+  end, ...)
   if ok then
     return result
   end

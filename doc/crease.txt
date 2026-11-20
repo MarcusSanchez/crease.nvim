@@ -24,10 +24,11 @@ Nothing happens until `setup()` is called: >lua
 It can be called at any time: files that are open and language servers that
 are running are taken up as they are.
 
-Run |:checkhealth| `crease` to check the installation. It also shows an
-error raised inside the fold expression: Neovim itself discards those, and a
-file is left without folds and without a message. The plugin says so the
-first time it happens, and keeps that error for the health check.
+Run |:checkhealth| `crease` to check the installation: it says whether
+setup() has been called. It also shows an error raised inside the fold
+expression: Neovim itself discards those, and a file is left without folds
+and without a message. The plugin says so the first time it happens, and
+keeps that error for the health check.
 
 ==============================================================================
 OPTIONS                                                       *crease-options*
@@ -41,19 +42,22 @@ Every option is optional. The defaults: >lua
       -- the Vim options it sets in the windows it takes over, or false to
       -- leave every window alone (|crease-vim-options|)
       options = { foldexpr = true, foldlevel = true },
-      -- close import runs when a file opens
+      -- close import blocks when a file opens
       close_imports = true,
-      -- closed folds survive closing the file
-      persist = { enabled = true, dir = vim.fn.stdpath("state") .. "/crease" },
-      -- draw the fold line
-      line = { enabled = true },
-      -- a caret that walks the fold line
-      caret = { enabled = true, hide_cursor = true },
-      -- a search opens a fold only while the cursor is in it
-      search = { visit = true },
-      -- "auto" | true | false
-      integrations = { flash = "auto" },
     })
+<
+A name that is no option, or a value of the wrong kind, is an error, and
+setup() then changes nothing. `options` also takes true or false, for all
+of its switches at once.
+
+These belong to parts of the plugin that are not written yet. They are
+accepted and do nothing: >lua
+
+      persist = { enabled = true, dir = vim.fn.stdpath("state") .. "/crease" },
+      line = { enabled = true },
+      caret = { enabled = true, hide_cursor = true },
+      search = { visit = true },
+      integrations = { flash = "auto" }, -- "auto" | true | false
 <
 ==============================================================================
 VIM OPTIONS                                               *crease-vim-options*
@@ -74,8 +78,11 @@ folds a way nobody chose for it:
 
 A window is left alone if a way of folding was chosen for it in particular:
 diff mode, a modeline (`vim: fdm=marker`), a `:setlocal`, a filetype plugin
-that was asked to fold (`g:markdown_folding`). So is a window that shows
-something other than a file: help, a terminal, a quickfix list.
+that folds its own way (`g:markdown_folding`). So is a window that shows
+something other than a file: help, a terminal, a quickfix list, a directory
+listing. A new, empty buffer counts as a file to be, and its window is
+taken; if the buffer is then made into something else ('buftype' set), the
+window is given back.
 
 'foldmethod' and 'foldexpr'                                `options.foldexpr`
     Set to "expr" and to the plugin's fold expression in a window as it is
@@ -83,19 +90,25 @@ something other than a file: help, a terminal, a quickfix list.
     plugin already has, it is put back.
 
     A window that folds manually is taken the next time a file is shown in
-    it; to keep one out of the plugin's hands, give it another method or
-    switch folding off there ('nofoldenable').
+    it: manual folding cannot be told from Vim's default. To keep a window
+    out of the plugin's hands, give it another fold method. Switching
+    folding off ('nofoldenable') does not keep it out: the window is taken,
+    and shows the plugin's folds when folding is switched on.
 
     With the switch off, no window is taken. Set them yourself where you
     want the plugin's folds: >vim
         setlocal foldmethod=expr foldexpr=v:lua.require'crease'.foldexpr()
 <
 'foldlevel'                                               `options.foldlevel`
-    Set to 99 in a window as it is taken, if it is still 0. Vim's default
-    closes every fold of a file as it opens; the plugin closes nothing by
-    itself but import blocks. Any other value is taken for yours and left
-    alone, and so is the level of a window the plugin already has: `zM`
-    there stays `zM`.
+    Set to 99 when a window the plugin has first shows a file, if it is
+    still 0. Vim's default closes every fold of a file as it opens; the
+    plugin closes nothing by itself but import blocks. Any other value is
+    taken for yours and left alone. After that the level is yours: `zM`
+    stays `zM` when the file is read again or its filetype is set.
+
+    If you have set 'foldlevelstart' (to 0 or more), the plugin leaves the
+    fold level to it. A modeline that asks for level 0 cannot be told from
+    Vim's default, and gets 99.
 
 Saved sessions and views record the fold options of their windows. One saved
 before the plugin was installed is taken over when it is loaded; one saved

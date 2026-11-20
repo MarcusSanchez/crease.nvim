@@ -50,15 +50,61 @@ M.defaults = {
 ---@type crease.Config
 M.options = vim.deepcopy(M.defaults)
 
---- Replace the options with the defaults and `opts` over them.
+--- Whether setup() has been called.
+M.configured = false
+
+--- What a value is called in a message.
+local function a(value)
+  local kind = type(value)
+  return (kind == "string" and ("%q"):format(value)) or (kind == "table" and "a table") or ("a " .. kind)
+end
+
+--- Raise an error for the first thing in `opts` that is no option: a name
+--- there is none of, or a value of another kind than the default's.
+local function validate(opts, defaults, path)
+  for name, value in pairs(opts) do
+    local full, default = path .. tostring(name), defaults[name]
+    local function wrong(wanted, got)
+      error(("crease: `%s` is to be %s, not %s"):format(full, wanted, got or ("a " .. type(value))), 0)
+    end
+    if default == nil then
+      error(("crease: `%s` is not an option"):format(full), 0)
+    elseif full == "integrations.flash" then
+      if value ~= "auto" and type(value) ~= "boolean" then
+        wrong('"auto", true or false', a(value))
+      end
+    elseif type(default) == "table" then
+      if full == "options" and type(value) == "boolean" then -- all of them, or none
+      elseif type(value) ~= "table" then
+        wrong("a table")
+      else
+        validate(value, default, full .. ".")
+      end
+    elseif type(default) == "boolean" then
+      if type(value) ~= "boolean" then
+        wrong("true or false")
+      end
+    elseif type(value) ~= type(default) then
+      wrong("a " .. type(default))
+    end
+  end
+end
+
+--- Replace the options with the defaults and `opts` over them. What is no
+--- option raises an error, and changes nothing.
 ---@param opts? table
 ---@return crease.Config
 function M.set(opts)
+  if opts ~= nil and type(opts) ~= "table" then
+    error("crease: setup() takes a table of options, not a " .. type(opts), 0)
+  end
   opts = vim.deepcopy(opts or {})
-  if opts.options == false then
-    opts.options = { foldexpr = false, foldlevel = false }
+  validate(opts, M.defaults, "")
+  if type(opts.options) == "boolean" then
+    opts.options = { foldexpr = opts.options, foldlevel = opts.options }
   end
   M.options = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts)
+  M.configured = true
   return M.options
 end
 

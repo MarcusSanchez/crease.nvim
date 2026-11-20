@@ -8,6 +8,13 @@ function M.check()
   else
     vim.health.error("Neovim 0.11 or newer is required")
   end
+  if require("crease.config").configured then
+    vim.health.ok("setup() has been called")
+  else
+    vim.health.warn("setup() has not been called: nothing folds the plugin's way", {
+      'Call require("crease").setup() from your configuration.',
+    })
+  end
   -- what Neovim would have swallowed
   local guard = require("crease.guard")
   local errors = guard.errors

@@ -235,6 +235,28 @@ lib.run(function(t)
   health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
   check(":checkhealth can show that one as well", health:find("code = 7", 1, true) ~= nil, true)
   vim.cmd("bwipeout!")
+  -- an error that says what it is
+  guard.errors, guard.counts, said = {}, {}, {}
+  vim.treesitter.foldexpr = function()
+    error(setmetatable({}, {
+      __tostring = function()
+        return "an error with a word for itself"
+      end,
+    }))
+  end
+  fill(lua, "lua")
+  check("an error that is an object with its own text gives level 0 as well", levels(), "0 0 0 0 0 0 0 0")
+  t.wait(20)
+  check(
+    "and is said in its own words",
+    said[1] and said[1][1]:find("an error with a word for itself", 1, true) ~= nil,
+    true
+  )
+  check("the place it was raised is kept for the first failure only: the rest are counted", {
+    guard.errors["the fold expression"]:find("stack traceback", 1, true) ~= nil,
+    guard.counts["the fold expression"] > 1,
+  }, { true, true })
+  vim.cmd("bwipeout!")
   vim.treesitter.foldexpr, vim.notify = treesitter_foldexpr, notify
   fill(lua, "lua")
   check("the fold expression works again once the cause is gone", crease.foldexpr(1), ">1")
