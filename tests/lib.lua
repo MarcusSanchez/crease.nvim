@@ -47,6 +47,71 @@ function M.open(path)
   return t
 end
 
+---@class tests.ChildOpts
+---@field init? string Lua source for its init.lua; the plugin is on its runtimepath already
+---@field args? string[] the rest of its command line: the files to open
+---@field cwd? string its working directory
+
+---@class tests.Child
+---@field lua fun(code: string, ...): any run Lua in it, with the arguments as `...`; what the code returns
+---@field messages fun(): string what it has to say for itself: `:messages`
+---@field stop fun(): integer quit it; its exit status
+
+local children = {} ---@type tests.Child[]
+
+--- A second Neovim, started the way someone starts theirs: `init` is its
+--- init.lua, read before the files named in `args`, which are read before
+--- VimEnter. A suite's own Neovim has started long before its body runs;
+--- what a plugin does during startup can only be seen in this one.
+---
+--- It runs until `stop()`, or the end of the suite. Like the suite's own
+--- Neovim it has to be silent and leave with status 0, or the suite fails:
+--- an error in a callback there shows in its `:messages` and nowhere else.
+---@param opts? tests.ChildOpts
+---@return tests.Child
+function M.child(opts)
+  opts = opts or {}
+  local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h") .. "/child" .. (#children + 1)
+  vim.fn.mkdir(dir, "p")
+  local init = dir .. "/init.lua"
+  local runtimepath = ('vim.o.runtimepath = %q .. "," .. vim.o.runtimepath'):format(
+    (vim.env.CREASE_ROOT:gsub(",", "\\,"))
+  )
+  vim.fn.writefile(vim.split(runtimepath .. "\n" .. (opts.init or ""), "\n"), init)
+  local cmd = { vim.v.progpath, "--clean", "--embed", "--headless", "-u", init }
+  vim.list_extend(cmd, opts.args or {})
+  local job = vim.fn.jobstart(cmd, { rpc = true, cwd = opts.cwd })
+  assert(job > 0, "could not start a child Neovim")
+  -- the first request is answered once it has started
+  assert(vim.rpcrequest(job, "nvim_get_vvar", "vim_did_enter") == 1, "the child Neovim answered before it had started")
+
+  local child, status = {}, nil ---@type tests.Child, integer?
+  function child.lua(code, ...)
+    return vim.rpcrequest(job, "nvim_exec_lua", code, { ... })
+  end
+  function child.messages()
+    return vim.trim(child.lua("return vim.fn.execute('messages')"))
+  end
+  function child.stop()
+    if not status then
+      local said = child.messages()
+      pcall(vim.rpcnotify, job, "nvim_command", "qall!")
+      status = vim.fn.jobwait({ job }, 5000)[1]
+      if status == -1 then
+        vim.fn.jobstop(job)
+        error("a child Neovim did not quit when told to", 0)
+      elseif said ~= "" then
+        error("a child Neovim had something to say: " .. said, 0)
+      elseif status ~= 0 then
+        error("a child Neovim left with status " .. status, 0)
+      end
+    end
+    return status
+  end
+  children[#children + 1] = child
+  return child
+end
+
 --- What a suite's body throws to end the suite there as skipped. Nothing
 --- failed, but not everything was tested, and the runner says so; it does
 --- the same for a suite that went on after a `t.skip()`.
@@ -100,6 +165,14 @@ function M.run(body, deadline)
       finish(("ERROR: not finished after %d seconds"):format((deadline or 50000) / 1000))
     end, deadline or 50000)
     local ok, err = pcall(body, t)
+    -- a child Neovim still running is stopped, and judged like one stopped
+    -- by the body
+    for _, child in ipairs(children) do
+      local stopped, why = pcall(child.stop)
+      if ok and not stopped then
+        ok, err = false, why
+      end
+    end
     -- what the body's last step scheduled runs before the verdict
     vim.wait(20, function()
       return false
