@@ -14,8 +14,7 @@
 --    `queries/<lang>/`), which then replaces a bundled parser and its
 --    queries together;
 --  - nvim-treesitter itself: its plugin files tell Neovim which parser a
---    filetype uses (typescriptreact is tsx, sh is bash) and define the
---    predicates its queries need.
+--    filetype uses (typescriptreact is tsx, sh is bash).
 -- Without the variable the bench has the bundled parsers only.
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h")
 
