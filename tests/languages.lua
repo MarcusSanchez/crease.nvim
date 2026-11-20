@@ -19,4 +19,23 @@ lib.run(function(t)
   t.check("zsh is sh", keywords("zsh") == sh, true)
   t.check("a filetype without keyword blocks has none", keywords("go"), nil)
   t.check("no filetype, no keywords", keywords(nil), nil)
+
+  -- what treesitter adds to a server's folds, by parser
+  local supplement = require("crease.languages").supplement
+  local c = supplement("c")
+  t.check("c: preprocessor conditionals as regions, #include runs as imports", {
+    c.nodes,
+    c.runs,
+  }, { "[(preproc_ifdef) (preproc_if)] @e", { query = "(preproc_include) @e", kind = "imports" } })
+  t.check("c: its parser, which comes with Neovim, knows both queries", {
+    (pcall(vim.treesitter.query.parse, "c", c.nodes)),
+    (pcall(vim.treesitter.query.parse, "c", c.runs.query)),
+  }, { true, true })
+  t.check("cpp is c", supplement("cpp") == c, true)
+  local tsx = supplement("tsx")
+  t.check("tsx: JSX elements, and no runs", { tsx.nodes:find("jsx_element", 1, true) ~= nil, tsx.runs }, { true })
+  t.check("javascript is tsx", supplement("javascript") == tsx, true)
+  t.check("gleam: its bracketed regions", supplement("gleam").nodes:find("(function_parameters)", 1, true) ~= nil, true)
+  t.check("a parser with nothing to add", { supplement("go"), supplement("lua") }, {})
+  t.check("no parser, nothing to add", supplement(nil), nil)
 end)

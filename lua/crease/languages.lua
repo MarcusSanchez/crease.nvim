@@ -1,5 +1,6 @@
--- What the plugin knows about each language, by filetype: so far, the
--- keywords that delimit its blocks.
+-- What the plugin knows about each language: by filetype, the keywords
+-- that delimit its blocks; by treesitter parser, the regions to add to
+-- what its language server folds.
 local M = {}
 
 --- Blocks delimited by keywords, as sets of words: `open` and `close` count
@@ -40,6 +41,51 @@ local languages = {
   },
 }
 languages.bash, languages.zsh = languages.sh, languages.sh
+
+--- Regions treesitter knows that a server leaves out, as queries that
+--- capture them as `@e`. `nodes`: each capture is a region, from its first
+--- line to its last (treesitter's nodes already end on the closer; one
+--- that shares both lines with a range of the server's is the same fold).
+--- `runs`: consecutive captures fold as one region of the given kind (a
+--- run of `#include`s, like Go's import block).
+---@class crease.Supplement
+---@field nodes? string
+---@field runs? { query: string, kind: string }
+
+-- By parser, not filetype: one parser serves several filetypes
+-- (javascript and javascriptreact; typescriptreact is parsed as tsx).
+---@type table<string, crease.Supplement>
+local supplements = {}
+-- The typescript server reports JSX elements inconsistently (a `<Hero ... />`
+-- gets a range, the `<script ... />` beside it none): elements, fragments
+-- (elements with an empty name), self-closing elements, and opening tags
+-- that wrap (the attribute list on its own).
+local jsx = { nodes = "[(jsx_element) (jsx_self_closing_element) (jsx_opening_element)] @e" }
+supplements.tsx, supplements.javascript = jsx, jsx
+-- Gleam's server folds only top-level declarations, and a wrapped
+-- signature from its `)` line: every bracketed region, the function (so
+-- a wrapped signature folds as parameters + body like Go's), blocks,
+-- case, literals, argument lists.
+supplements.gleam = {
+  nodes = "[(function) (function_parameters) (block) (case) (anonymous_function)"
+    .. " (arguments) (data_constructor_arguments) (record_update)"
+    .. " (list) (tuple) (bit_array) (unqualified_imports)] @e",
+}
+-- clangd has nothing for preprocessor conditionals (here through their
+-- `#endif`) and `#include` runs.
+local preproc = {
+  nodes = "[(preproc_ifdef) (preproc_if)] @e",
+  runs = { query = "(preproc_include) @e", kind = "imports" },
+}
+supplements.c, supplements.cpp = preproc, preproc
+
+--- What treesitter adds to a server's folds for a parser's language, if
+--- anything.
+---@param parser? string the treesitter language, as `parser:lang()` names it
+---@return crease.Supplement?
+function M.supplement(parser)
+  return parser and supplements[parser] or nil
+end
 
 --- The filetype's keyword blocks, if its blocks are delimited by keywords.
 ---@param filetype? string

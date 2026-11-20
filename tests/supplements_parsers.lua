@@ -1,0 +1,168 @@
+-- What treesitter adds to a thin server's folds in the languages whose
+-- parsers have to be installed: JSX elements (the typescript and javascript
+-- parsers), every bracketed region of Gleam, C++'s preprocessor. Each is
+-- skipped where its parser is missing (CREASE_TEST_RUNTIME, see
+-- tests/bench.lua). On the stand-in server, which answers what the real
+-- one is known to leave out.
+local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
+local lib = dofile(here .. "/lib.lua")
+local standin = dofile(here .. "/server.lua")
+local ranges = require("crease.ranges")
+local folds = require("crease.folds")
+local languages = require("crease.languages")
+
+require("crease").setup()
+lib.suite({}, function(t)
+  local check = t.check
+  local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")
+  local function spans(list)
+    local out = {}
+    for _, r in ipairs(list or {}) do
+      out[#out + 1] = (r[1] or r.start) .. ".." .. (r[2] or r.stop)
+    end
+    return table.concat(out, " ")
+  end
+  local server ---@type tests.Server?
+  --- A file of `lines`, and a server that answers `answer` for it. Whether
+  --- the parser is there.
+  local function open(name, parser, answer, lines)
+    local client = server and vim.lsp.get_client_by_id(server.client_id)
+    if client then
+      client:stop()
+      vim.wait(2000, function()
+        return vim.lsp.get_client_by_id(server.client_id) == nil
+      end, 5)
+      t.wait(30)
+    end
+    server = nil
+    if not vim.treesitter.language.add(parser) then
+      t.skip("no " .. parser .. " parser")
+      return false
+    end
+    vim.cmd.edit(vim.fn.fnameescape(dir .. "/" .. name))
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+    vim.cmd("silent write")
+    server = standin.new()
+    server.ranges = standin.ranges(answer)
+    server.attach(0)
+    t.wait(30)
+    vim.cmd("normal! zR")
+    return true
+  end
+  --- Every range is a fold Vim holds: it closes, by its own lines. (A
+  --- range that starts on the line another ends on has that line only once
+  --- it is folded: until then its fold starts a line later.)
+  local function all_close()
+    local all, failed = ranges.ranges(0), {}
+    for _, r in ipairs(all) do
+      local first = r[1]
+      for _, other in ipairs(all) do
+        if other[2] == r[1] and other[1] ~= r[1] then
+          first = r[1] + 1
+        end
+      end
+      vim.cmd("normal! zR")
+      if not folds.close_exact(first, r[2]) then
+        failed[#failed + 1] = first .. ".." .. r[2]
+      end
+    end
+    vim.cmd("normal! zR")
+    return failed
+  end
+  for _, parser in ipairs({ "tsx", "javascript", "gleam", "c", "cpp" }) do
+    local spec = languages.supplement(parser)
+    if spec and vim.treesitter.language.add(parser) then
+      check(parser .. ": the queries are ones its parser knows", {
+        spec.nodes == nil or pcall(vim.treesitter.query.parse, parser, spec.nodes),
+        spec.runs == nil or pcall(vim.treesitter.query.parse, parser, spec.runs.query),
+      }, { true, true })
+    end
+  end
+
+  -- JSX: the server names the function and the parenthesised expression
+  local jsx = {
+    "export const App = () => {", --   1
+    "  return (", --                   2
+    "    <main>", --                   3  an element: 3..16
+    "      <Hero", --                  4  one that closes itself: 4..7
+    '        title="x"', --            5
+    "        big", --                  6
+    "      />", --                     7
+    "      <p>", --                    8  8..10
+    "        text", --                 9
+    "      </p>", --                  10
+    "      <a", --                    11  11..15, its opening tag 11..13, and so its body 13..15
+    '        href="/"', --            12
+    "      >", --                     13
+    "        home", --                14
+    "      </a>", --                  15
+    "    </main>", --                 16
+    "  );", --                        17
+    "};", --                          18
+  }
+  local jsx_folds = "1..18 2..17 3..16 4..7 8..10 11..15 11..13 13..15"
+  if open("app.tsx", "tsx", { { 0, 16 }, { 1, 15 } }, jsx) then
+    check("tsx: a file of it is parsed as tsx", { vim.bo.filetype, vim.treesitter.get_parser(0):lang() }, {
+      "typescriptreact",
+      "tsx",
+    })
+    check(
+      "tsx: elements, a self-closing one, a wrapped opening tag and the body after it",
+      spans(ranges.ranges(0)),
+      jsx_folds
+    )
+    check("tsx: Vim holds each as a fold", all_close(), {})
+  end
+  if open("app.jsx", "javascript", { { 0, 16 }, { 1, 15 } }, jsx) then
+    check("jsx: parsed as javascript", vim.treesitter.get_parser(0):lang(), "javascript")
+    check("jsx: the same regions", spans(ranges.ranges(0)), jsx_folds)
+  end
+  if open("plain.js", "javascript", { { 0, 3 } }, { "function f() {", "  return [", "    1,", "  ];", "}" }) then
+    check("javascript without JSX: nothing to add", spans(ranges.ranges(0)), "1..5")
+  end
+
+  -- Gleam: the server names the function from the line its signature ends on
+  local gleam = {
+    "pub fn main(", --      1  the function 1..13, its parameters 1..4
+    "  a: Int,", --         2
+    "  b: Int,", --         3
+    ") -> Int {", --        4  the body, the server's: 4..13
+    "  let x = [", --       5  a list 5..8
+    "    1,", --            6
+    "    2,", --            7
+    "  ]", --               8
+    "  case a {", --        9  a case 9..12
+    "    1 -> b", --       10
+    "    _ -> a + x", --   11
+    "  }", --              12
+    "}", --                13
+  }
+  if open("main.gleam", "gleam", { { 3, 11 } }, gleam) then
+    check("gleam: the function, its parameters, a list and a case beside the server's body", {
+      vim.treesitter.get_parser(0):lang(),
+      spans(ranges.ranges(0)),
+    }, { "gleam", "1..13 1..4 4..13 5..8 9..12" })
+    check("gleam: Vim holds each as a fold", all_close(), {})
+  end
+
+  -- C++: as C
+  local cpp = {
+    "#include <vector>", --     1  1..2, imports
+    "#include <string>", --     2
+    "", --                      3
+    "#ifndef SIZE", --          4  4..6
+    "#define SIZE 4", --        5
+    "#endif", --                6
+    "", --                      7
+    "int main() {", --          8  the server's: 8..10
+    "  return SIZE;", --        9
+    "}", --                    10
+  }
+  if open("main.cpp", "cpp", { { 7, 8 } }, cpp) then
+    check("c++: the #include run, as imports and closed, and the conditional", {
+      vim.treesitter.get_parser(0):lang(),
+      spans(ranges.ranges(0)),
+      ranges.kind(0, 1, 2),
+    }, { "cpp", "1..2 4..6 8..10", "imports" })
+  end
+end)

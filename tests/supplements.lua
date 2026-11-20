@@ -1,0 +1,210 @@
+-- What treesitter adds to a thin server's folds, and the imports closing
+-- when a file opens. C stands for the rest here: its parser comes with
+-- Neovim, and clangd names neither `#include` runs nor preprocessor
+-- conditionals. On the stand-in server. (The languages whose parsers have
+-- to be installed are in tests/supplements_parsers.lua.)
+local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
+local lib = dofile(here .. "/lib.lua")
+local standin = dofile(here .. "/server.lua")
+lib.run(function(t)
+  local check = t.check
+  local crease = require("crease")
+  local ranges = require("crease.ranges")
+  local folds = require("crease.folds")
+  crease.setup()
+  local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")
+  local text = {
+    "#include <stdio.h>", --        1  a run of three: 1..3, imports
+    "#include <stdlib.h>", --       2
+    '#include "mine.h"', --         3
+    "", --                          4
+    "#ifdef DEBUG", --              5  a conditional through its #endif: 5..9
+    "#define LOG(x) puts(x)", --    6
+    "#else", --                     7
+    "#define LOG(x)", --            8
+    "#endif", --                    9
+    "", --                         10
+    "#include <string.h>", --      11  one by itself is no run
+    "", --                         12
+    "int main(void) {", --         13  the one region the server names: 13..18
+    "#if LEVEL > 1", --            14  14..16
+    '  puts("high");', --          15
+    "#endif", --                   16
+    "  return 0;", --              17
+    "}", --                        18
+  }
+  local MAIN = { 12, 16 } -- as a server sends it: 0-based, a line short of the closer
+  local function spans(list)
+    local out = {}
+    for _, r in ipairs(list or {}) do
+      out[#out + 1] = (r[1] or r.start) .. ".." .. (r[2] or r.stop)
+    end
+    return table.concat(out, " ")
+  end
+  local function known(buf)
+    return ranges.has(buf or 0) and spans(ranges.ranges(buf or 0)) or "none"
+  end
+  local function closed(win)
+    return spans(folds.closed(win or 0))
+  end
+  local function settle()
+    t.wait(30)
+  end
+  local server ---@type tests.Server?
+  local files = 0
+  local function stop()
+    local client = server and vim.lsp.get_client_by_id(server.client_id)
+    if client then
+      client:stop()
+      vim.wait(2000, function()
+        return vim.lsp.get_client_by_id(server.client_id) == nil
+      end, 5)
+      settle()
+    end
+    server = nil
+  end
+  --- A new file of `lines` named with `extension`, and a new server, not
+  --- attached yet, that will answer `answer`.
+  local function file(extension, answer, lines)
+    stop()
+    files = files + 1
+    vim.cmd("silent! only")
+    vim.cmd.edit(vim.fn.fnameescape(("%s/supplements%d.%s"):format(dir, files, extension)))
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, lines or text)
+    vim.cmd("silent write")
+    server = standin.new()
+    server.ranges = standin.ranges(answer)
+    return vim.api.nvim_get_current_buf()
+  end
+  --- The same, attached and answered.
+  local function open(extension, answer, lines)
+    local buf = file(extension, answer, lines)
+    server.attach(buf)
+    settle()
+    return buf
+  end
+
+  -- what is added ------------------------------------------------------------------------------
+
+  local buf = open("c", { MAIN })
+  check("a C file is parsed", { vim.bo.filetype, vim.treesitter.get_parser(buf, nil, { error = false }) ~= nil }, {
+    "c",
+    true,
+  })
+  check(
+    "to the server's one region treesitter adds the #include run and both conditionals",
+    known(),
+    "1..3 5..9 13..18 14..16"
+  )
+  check("the run is known as imports, nothing else has a kind", {
+    ranges.kind(0, 1, 3),
+    ranges.kind(0, 5, 9),
+    ranges.kind(0, 14, 16),
+    ranges.kind(0, 13, 18),
+  }, { "imports" })
+  check("and the imports are closed as the file opens, they alone", closed(), "1..3")
+  vim.cmd("normal! zR")
+  check("Vim holds every one of them as a fold", {
+    folds.close_exact(5, 9),
+    folds.close_exact(14, 16),
+    folds.close_exact(13, 18),
+    closed(),
+  }, { true, true, true, "5..9 13..18" })
+  vim.cmd("normal! zR")
+
+  -- a region the server names as well is one fold, not two
+  buf = open("c", { MAIN, { 13, 15 }, { 0, 2 } })
+  check("regions the server names too are there once", known(), "1..3 5..9 13..18 14..16")
+
+  -- the server's answer changes, the text changes: treesitter is asked again
+  local asked = #server.asked()
+  vim.api.nvim_buf_set_lines(buf, 3, 3, false, { "#include <math.h>" })
+  server.ranges = standin.ranges({ { 13, 17 } })
+  vim.wait(2000, function()
+    return #server.asked() > asked
+  end, 5)
+  settle()
+  check("an #include added to the run: the run is a line longer after the next answer", {
+    known(),
+    ranges.kind(0, 1, 4),
+  }, { "1..4 6..10 14..19 15..17", "imports" })
+
+  -- nothing from the server at all: what treesitter adds is still folds
+  buf = open("c", {})
+  check("with no region from the server, treesitter's are the folds", known(), "1..3 5..9 14..16")
+
+  -- no parser, nothing added
+  buf = open("txt", { MAIN })
+  check("the same text in a file with no parser: the server's region alone", known(), "13..18")
+
+  -- a parser with nothing to add
+  buf = open("lua", { { 0, 1 } }, { "local function f()", "  return 1", "end", "", "local t = {", "  1,", "}" })
+  check("a parser the plugin has no additions for: the server's regions alone", known(), "1..3")
+
+  -- a query the installed parser does not know (a grammar older or newer
+  -- than the one it was written for): nothing is added, and nothing breaks
+  local languages = require("crease.languages")
+  local supplement = languages.supplement
+  languages.supplement = function()
+    return { nodes = "(no_such_node) @e", runs = { query = "(nor_this_one) @e", kind = "imports" } }
+  end
+  buf = open("c", { MAIN })
+  languages.supplement = supplement
+  check("a query its parser does not know adds nothing", known(), "13..18")
+
+  -- the imports closing ----------------------------------------------------------------------------
+
+  crease.setup({ close_imports = false })
+  buf = open("c", { MAIN })
+  check("with close_imports off the imports are folds and are not closed", {
+    known(),
+    ranges.kind(0, 1, 3),
+    closed(),
+  }, { "1..3 5..9 13..18 14..16", "imports", "" })
+  crease.setup()
+
+  -- other kinds a server names are folds like any other
+  -- (the second is a region treesitter adds too: the server's word for it is kept)
+  buf = open("c", { { 12, 16, "region" }, { 4, 8, "comment" } })
+  check("a region or a comment by the server's word is not closed, the imports are", {
+    ranges.kind(0, 13, 18),
+    ranges.kind(0, 5, 9),
+    closed(),
+  }, { "region", "comment", "1..3" })
+
+  -- a floating window on the buffer (a preview of it) is left open
+  buf = file("c", { MAIN })
+  local float = vim.api.nvim_open_win(buf, false, { relative = "editor", row = 1, col = 1, width = 40, height = 10 })
+  server.attach(buf)
+  settle()
+  check("the imports close in the window, not in a floating window on the same buffer", {
+    vim.wo[float].foldmethod,
+    closed(),
+    closed(float),
+  }, { "expr", "1..3", "" })
+  check(
+    "the floating window has the folds, open",
+    vim.api.nvim_win_call(float, function()
+      return { vim.fn.foldlevel(2), vim.fn.foldlevel(6), vim.fn.foldlevel(15) }
+    end),
+    { 1, 1, 2 }
+  )
+  vim.api.nvim_win_close(float, true)
+
+  -- shown only in a floating window when the server first answers: the
+  -- imports close when a window proper shows the buffer
+  buf = file("c", { MAIN })
+  vim.cmd("enew")
+  float = vim.api.nvim_open_win(buf, false, { relative = "editor", row = 1, col = 1, width = 40, height = 10 })
+  server.attach(buf)
+  settle()
+  check("a buffer only a floating window shows: folded by its server, nothing closed", {
+    known(buf),
+    closed(float),
+  }, { "1..3 5..9 13..18 14..16", "" })
+  vim.api.nvim_win_close(float, true)
+  vim.cmd("buffer " .. buf)
+  settle()
+  check("shown in a window proper, its imports close", closed(), "1..3")
+  stop()
+end)
