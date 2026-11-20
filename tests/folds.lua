@@ -192,11 +192,19 @@ lib.run(function(t)
   vim.api.nvim_win_call(first, function()
     vim.cmd("normal! zR")
   end)
+  -- (another buffer with the same lines and the same folds, so that a
+  -- restore that did not look would have something to close)
   local other = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_lines(other, 0, -1, false, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
   vim.api.nvim_win_set_buf(first, other)
+  vim.bo[other].shiftwidth = 2
+  vim.cmd("normal! zX")
+  vim.cmd("normal! zR")
+  check("another buffer with the same folds", { folds.close_exact(9, 10), closed(first) }, { true, "9..10" })
+  vim.cmd("normal! zR")
   folds.restore(buf, snapshot)
+  check("a window that shows another buffer is passed over", closed(first), "")
   vim.api.nvim_win_set_buf(first, buf)
-  check("so is a window that shows another buffer", closed(first), "")
   check("nothing to restore is no error", pcall(folds.restore, buf, nil), true)
 
   -- 0 is the current buffer, and none of this moves the cursor: not a

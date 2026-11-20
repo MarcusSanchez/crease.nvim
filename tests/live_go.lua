@@ -10,12 +10,18 @@ vim.o.foldmethod = "expr"
 vim.o.foldexpr = "v:lua.require'crease.ranges'.foldexpr()"
 vim.o.foldlevel = 99
 ranges.setup()
-local rebuilt, answers = {}, 0
+local rebuilt = {}
+-- the folding requests made so far: the latest one's id, and which are done
+local asked, done = 0, {}
 vim.api.nvim_create_autocmd("LspRequest", {
   callback = function(ev)
     local request = ev.data.request
-    if request.method == "textDocument/foldingRange" and request.type == "complete" then
-      answers = answers + 1
+    if request.method == "textDocument/foldingRange" then
+      if request.type == "pending" then
+        asked = ev.data.request_id
+      elseif request.type == "complete" then
+        done[ev.data.request_id] = true
+      end
     end
   end,
 })
@@ -50,9 +56,11 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   local normalised = "3..6 8..9 10..13 15..23 16..22 16..18 18..22 18..20 20..22 25..33 26..29 30..32"
   settled(normalised)
   check("the buffer's folds come from the server", ranges.has(0), true)
+  check("a buffer no server folds has none", ranges.has(vim.api.nvim_create_buf(false, true)), false)
   check("the server's ranges, normalised", spans(ranges.ranges(0)), normalised)
   check("the import block is known as one", ranges.kind(0, 3, 6), "imports")
   check("a range without a kind has none", ranges.kind(0, 10, 13), nil)
+  check("lines that start like the imports and end elsewhere are not them", ranges.kind(0, 3, 5), nil)
   check("the rebuild was announced once, for this buffer", rebuilt, { buf })
   check("the imports close when the file opens, and nothing else", closed(), "3..6")
 
@@ -119,16 +127,22 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
 
   -- an edit: the folds move at once, and the server's answer agrees
   folds.close_exact(26, 29)
-  local answered = answers
+  local before = asked
   vim.api.nvim_buf_set_lines(buf, 0, 0, false, { "// a line above everything" })
   local moved = "4..7 9..10 11..14 16..24 17..23 17..19 19..23 19..21 21..23 26..34 27..30 31..33"
   check("a line added above moves every range down, before the server answers", spans(ranges.ranges(0)), moved)
   check("and the closed fold with them", closed(), "27..30")
   local tick = vim.api.nvim_buf_get_changedtick(buf)
+  -- The request that counts is one made after the edit: the server is told
+  -- of a change a moment later, and an answer still on its way from before
+  -- is for the old text. A request is complete before its answer is
+  -- handled; answers are handled in order, so one more round trip puts
+  -- this one behind us.
   vim.wait(10000, function()
-    return answers > answered
+    return asked ~= before and done[asked]
   end, 20)
-  check("the server answered for the change", answers > answered, true)
+  check("the server was asked again after the change, and answered", asked ~= before and done[asked], true)
+  t.request("textDocument/foldingRange", { textDocument = vim.lsp.util.make_text_document_params(buf) })
   check("and its answer for the edited buffer is the same", spans(ranges.ranges(0)), moved)
   check("the fold is still closed, and nothing else has closed", closed(), "27..30")
   check("the buffer was not touched meanwhile", vim.api.nvim_buf_get_changedtick(buf), tick)
