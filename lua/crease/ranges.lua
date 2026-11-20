@@ -51,6 +51,8 @@ local api = vim.api
 ---@field owners table<integer, "start"|"end"> who gets a shared row: the range starting or the one ending there
 ---@field levels table<integer, { [1]: integer, [2]: string? }>? row -> level and ">" where a fold starts, from the resolved ranges
 ---@field moved true? lines have come or gone since the levels were worked out
+---@field answers table<integer, lsp.FoldingRange[]> each server's last answer, by client id, as far as usable; moved with the lines since
+---@field edits integer how many changes the text has seen: an answer asked for before the last one is for another text
 
 local states = {} ---@type table<integer, crease.State>
 
@@ -457,6 +459,14 @@ end
 local function foldupdate(buf)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     if vim.wo[win].foldmethod == "expr" then
+      -- with folding switched off (`zn`) Vim reports nothing closed, and
+      -- what the rebuild closes would show when it is switched on again
+      local off = not vim.wo[win].foldenable
+      if off then
+        api.nvim_win_call(win, function()
+          vim.cmd("noautocmd setlocal foldenable")
+        end)
+      end
       local before = folds.closed_set(win)
       -- Neovim's own function for this is not public. Should it go, or
       -- change, setting the fold method again has Vim do the same work
@@ -489,34 +499,55 @@ local function foldupdate(buf)
             folds.close_exact(tonumber(s), tonumber(e))
           end
         end
+        if off then
+          vim.cmd("noautocmd setlocal nofoldenable")
+        end
       end)
     end
   end
 end
 
-local waiting = {} ---@type table<integer, (fun())[]> buffers whose folds wait for typing to end, and what is to follow
+local autofold ---@type fun(buf: integer)
+
+--- Rebuild the buffer's folds. For a state's first answer (`first`), which
+--- replaces treesitter's folds with the server's: keep what is closed
+--- across the rebuild, say that it happened, for whoever has saved folds
+--- that had no matching fold until now, and close the imports.
+---@param buf integer
+---@param first? crease.State
+local function rebuild(buf, first)
+  local closed
+  -- (the server may have gone, or taken its answer back, while this waited)
+  if first and states[buf] == first and first.ranges then
+    closed = folds.snapshot(buf)
+    if not first.levels then
+      relevel(first) -- an answer that came while someone typed: its levels start now
+    end
+  end
+  foldupdate(buf)
+  if closed then
+    folds.restore(buf, closed)
+    api.nvim_exec_autocmds("User", { pattern = "CreaseRebuilt", modeline = false, data = { buf = buf } })
+    autofold(buf)
+  end
+end
+
+local waiting = {} ---@type table<integer, crease.State|true> buffers whose rebuild waits for typing to end; a state: for its first answer
 
 --- Vim rebuilds no folds in Insert or Replace mode, in any window.
 local function typing()
   return api.nvim_get_mode().mode:match("^[iR]") ~= nil
 end
 
---- Re-evaluate the buffer's folds, then call `after`: now, or once the
---- typing has ended (by <Esc>, CTRL-C or CTRL-O, in whichever buffer).
+--- Rebuild the buffer's folds: now, or once the typing has ended (by
+--- <Esc>, CTRL-C or CTRL-O, in whichever buffer).
 ---@param buf integer
----@param after? fun()
-local function update(buf, after)
+---@param first? crease.State the state whose first answer this is for
+local function update(buf, first)
   if not typing() then
-    foldupdate(buf)
-    if after then
-      after()
-    end
-    return
+    return rebuild(buf, first)
   end
-  waiting[buf] = waiting[buf] or {}
-  if after then
-    table.insert(waiting[buf], after)
-  end
+  waiting[buf] = first or true
   -- (one autocommand, however many are waiting: the group is cleared)
   api.nvim_create_autocmd("ModeChanged", {
     group = api.nvim_create_augroup("crease_rebuild", { clear = true }),
@@ -526,12 +557,9 @@ local function update(buf, after)
       end
       local due = waiting
       waiting = {}
-      for due_buf, followers in pairs(due) do
+      for due_buf, state in pairs(due) do
         if api.nvim_buf_is_valid(due_buf) then
-          foldupdate(due_buf)
-          for _, follow in ipairs(followers) do
-            follow()
-          end
+          rebuild(due_buf, state ~= true and state or nil)
         end
       end
       return true -- done: the autocommand goes
@@ -542,16 +570,16 @@ end
 --- Move the ranges with their lines when lines come or go, so that folds
 --- do not jump while the server's next answer is on its way. The levels
 --- are worked out again from the moved ranges when Vim next asks for one.
---- A change that starts inside a line (Enter at the end of one, a join)
---- leaves that line where it is: the lines after it are the ones that come
---- or go.
-local function shift(st, start_row, start_col, old_rows, new_rows)
+--- A change that starts inside a line, after text (`stays`: Enter at the
+--- end of a line, a join), leaves that line where it is: the lines after
+--- it are the ones that come or go.
+local function shift(st, start_row, stays, old_rows, new_rows)
   local delta = new_rows - old_rows
-  if delta == 0 or not st.levels then
+  if delta == 0 then
     return
   end
   local changed = start_row -- the first row the change touched
-  if start_col > 0 then
+  if stays then
     start_row = start_row + 1
   end
   local function moved(row)
@@ -561,6 +589,28 @@ local function shift(st, start_row, start_col, old_rows, new_rows)
       return row + delta
     end
   end
+  -- a range that lost its first line starts where the text after the gap
+  -- now is, and one that lost its last line ends before the gap
+  local function first_row(row)
+    return moved(row) or changed
+  end
+  local function last_row(row)
+    return moved(row) or start_row - 1
+  end
+  -- what each server last said
+  for id, answer in pairs(st.answers) do
+    local kept = {}
+    for _, r in ipairs(answer) do
+      r.startLine, r.endLine = first_row(r.startLine), last_row(r.endLine)
+      if r.endLine >= r.startLine then
+        kept[#kept + 1] = r
+      end
+    end
+    st.answers[id] = kept
+  end
+  if not st.ranges then
+    return
+  end
   local owners = {}
   for row, who in pairs(st.owners) do
     local to = moved(row)
@@ -568,12 +618,10 @@ local function shift(st, start_row, start_col, old_rows, new_rows)
       owners[to] = who
     end
   end
-  -- a range that lost its first line starts where the text after the gap
-  -- now is, one that lost its last line ends before the gap, and one left
-  -- with a single line is gone
+  -- (a range left with a single line is gone)
   local ranges = {}
   for _, r in ipairs(st.ranges) do
-    r.s, r.e = moved(r.s) or changed, moved(r.e) or start_row - 1
+    r.s, r.e = first_row(r.s), last_row(r.e)
     if r.e > r.s then
       ranges[#ranges + 1] = r
     end
@@ -584,11 +632,19 @@ end
 -- fold kinds closed when a file opens, as JetBrains collapses imports
 local autofold_kinds = { imports = true }
 
---- Close the auto-folded kinds in every window showing the buffer.
-local function autofold(buf)
+local autofolded = {} ---@type table<integer, true?> buffers whose imports have been closed since they were loaded
+
+--- Close the auto-folded kinds in every window showing the buffer: once
+--- for each time the buffer is loaded, as soon as a window shows it. (Not
+--- again when a server is restarted: by then they may have been opened.)
+function autofold(buf)
   local st = states[buf]
+  if autofolded[buf] or not (st and st.levels) then
+    return
+  end
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     if api.nvim_win_get_config(win).relative == "" then
+      autofolded[buf] = true
       api.nvim_win_call(win, function()
         for _, r in ipairs(st.ranges) do
           if r.kind and autofold_kinds[r.kind] then
@@ -716,50 +772,57 @@ local function usable(sent, count)
   return out
 end
 
-local function request(buf)
+--- The servers' answers as they stand, made into the buffer's folds.
+local function apply(buf, st)
+  local ids = vim.tbl_keys(st.answers)
+  table.sort(ids)
+  local ranges = {}
+  for _, id in ipairs(ids) do
+    vim.list_extend(ranges, st.answers[id])
+  end
+  vim.list_extend(ranges, treesitter_ranges(buf))
+  local first = st.levels == nil
+  if #ranges == 0 then
+    -- nothing from any server (taplo answers so): treesitter's folds
+    -- stay, or come back if a server had folded the buffer until now
+    st.ranges, st.levels, st.moved, st.owners = nil, nil, nil, {}
+    if not first then
+      update(buf)
+    end
+    return
+  end
+  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  st.ranges = M.normalize(ranges, lines, vim.bo[buf].filetype)
+  -- A first answer while someone types is kept, and moved with the lines,
+  -- but folds nothing yet: Vim rebuilds no folds until the typing ends,
+  -- and what is closed then is to be closed after.
+  if not (first and typing()) then
+    relevel(st)
+  end
+  update(buf, first and st or nil)
+end
+
+--- Ask a server for the buffer's folding ranges. Each server is asked and
+--- heard by itself: one that is slow or fails holds nobody else up, and
+--- what it said before stands until it says something new.
+local function ask(buf, client)
   local st = states[buf]
   if not st or not api.nvim_buf_is_loaded(buf) then
     return
   end
-  local tick = api.nvim_buf_get_changedtick(buf)
+  local edits = st.edits
   local params = { textDocument = vim.lsp.util.make_text_document_params(buf) }
-  vim.lsp.buf_request_all(buf, "textDocument/foldingRange", params, function(results)
+  client:request("textDocument/foldingRange", params, function(err, result)
     if states[buf] ~= st or not api.nvim_buf_is_valid(buf) then
       return
+    elseif st.edits ~= edits then
+      return -- the text has changed since: the change's own request answers for it
+    elseif err then
+      return -- busy, cancelled, broken
     end
-    if api.nvim_buf_get_changedtick(buf) ~= tick then
-      return -- edited since: the change's own request answers for it
-    end
-    local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
-    local ranges, answered = {}, false
-    for _, res in pairs(results) do
-      if not res.err then -- no ranges at all is an answer too
-        answered = true
-        vim.list_extend(ranges, usable(res.result, #lines))
-      end
-    end
-    if not answered then
-      return -- nothing but errors (a server busy, a request cancelled): what there is stays
-    end
-    vim.list_extend(ranges, treesitter_ranges(buf))
-    if #ranges == 0 and st.levels == nil then
-      return -- nothing from the server (taplo answers so): treesitter's folds stay
-    end
-    local first = st.levels == nil
-    -- the first answer replaces treesitter's folds with the server's: keep
-    -- what's closed across the rebuild, then say so, for whoever has saved
-    -- folds that had no matching fold until now
-    local closed = first and folds.snapshot(buf) or nil
-    st.ranges = M.normalize(ranges, lines, vim.bo[buf].filetype)
-    relevel(st)
-    update(buf, first and function()
-      if states[buf] == st then -- (the server may have gone while this waited)
-        folds.restore(buf, closed)
-        api.nvim_exec_autocmds("User", { pattern = "CreaseRebuilt", modeline = false, data = { buf = buf } })
-        autofold(buf)
-      end
-    end or nil)
-  end)
+    st.answers[client.id] = usable(result, api.nvim_buf_line_count(buf)) -- (no ranges at all is an answer too)
+    apply(buf, st)
+  end, buf)
 end
 
 -- folding ------------------------------------------------------------------------
@@ -889,10 +952,18 @@ end
 function M.setup()
   -- another filetype, another parser; and a buffer's number may be used
   -- again once it is wiped
+  local expression = api.nvim_create_augroup("crease_expression", { clear = true })
   api.nvim_create_autocmd({ "FileType", "BufWipeout" }, {
-    group = api.nvim_create_augroup("crease_expression", { clear = true }),
+    group = expression,
     callback = function(ev)
       treesitter[ev.buf] = nil
+    end,
+  })
+  -- a buffer loaded again is a file opened again
+  api.nvim_create_autocmd({ "BufUnload", "BufWipeout" }, {
+    group = expression,
+    callback = function(ev)
+      autofolded[ev.buf] = nil
     end,
   })
   local group = api.nvim_create_augroup("crease_ranges", { clear = true })
@@ -912,18 +983,24 @@ function M.setup()
       return
     end
     if not states[buf] then
-      local st = { owners = {} }
+      local st = { owners = {}, answers = {}, edits = 0 }
       states[buf] = st
       api.nvim_buf_attach(buf, false, {
         on_bytes = function(_, _, _, start_row, start_col, _, old_row, _, _, new_row)
           if states[buf] ~= st then
             return true
           end
-          shift(st, start_row, start_col, old_row, new_row)
+          st.edits = st.edits + 1
+          -- the line the change starts in stays where it is if there is
+          -- text before the change (not if that is only its indentation)
+          local stays = start_col > 0
+            and api.nvim_buf_get_text(buf, start_row, 0, start_row, start_col, {})[1]:find("%S") ~= nil
+          shift(st, start_row, stays, old_row, new_row)
         end,
-        on_reload = function()
+        on_reload = function() -- another text altogether
           if states[buf] == st then
-            st.levels = nil
+            st.ranges, st.levels, st.moved, st.owners, st.answers = nil, nil, nil, {}, {}
+            st.edits = st.edits + 1
           end
         end,
         on_detach = function()
@@ -933,7 +1010,7 @@ function M.setup()
         end,
       })
     end
-    request(buf)
+    ask(buf, client)
   end
   api.nvim_create_autocmd("LspAttach", {
     group = group,
@@ -948,7 +1025,8 @@ function M.setup()
   -- the buffers they have
   for _, client in ipairs(vim.lsp.get_clients()) do
     for buf in pairs(client.attached_buffers) do
-      if api.nvim_buf_is_loaded(buf) and not states[buf] then
+      local st = states[buf]
+      if api.nvim_buf_is_loaded(buf) and not (st and st.answers[client.id]) then
         attach(buf, client)
       end
     end
@@ -960,7 +1038,7 @@ function M.setup()
       if (m == "textDocument/didChange" or m == "textDocument/didOpen") and states[ev.buf] then
         local client = vim.lsp.get_client_by_id(ev.data.client_id)
         if client and supports(client, ev.buf) then
-          request(ev.buf)
+          ask(ev.buf, client)
         end
       end
     end,
@@ -968,15 +1046,18 @@ function M.setup()
   api.nvim_create_autocmd("LspDetach", {
     group = group,
     callback = function(ev)
-      local leaving = vim.lsp.get_client_by_id(ev.data.client_id)
-      if not states[ev.buf] or (leaving and not supports(leaving, ev.buf)) then
+      local st, leaving = states[ev.buf], vim.lsp.get_client_by_id(ev.data.client_id)
+      if not st or (leaving and not supports(leaving, ev.buf)) then
         return -- no server folds here, or none of them this server's
       end
+      st.answers[ev.data.client_id] = nil
       for _, c in ipairs(vim.lsp.get_clients({ bufnr = ev.buf })) do
         if c.id ~= ev.data.client_id and supports(c, ev.buf) then
           -- another server still folds the buffer: its ranges alone, now
           vim.schedule(function()
-            request(ev.buf)
+            if states[ev.buf] == st and api.nvim_buf_is_loaded(ev.buf) then
+              apply(ev.buf, st)
+            end
           end)
           return
         end
@@ -987,6 +1068,19 @@ function M.setup()
           update(ev.buf)
         end
       end)
+    end,
+  })
+  -- a buffer whose first answer came while no window showed it
+  api.nvim_create_autocmd("BufWinEnter", {
+    group = group,
+    callback = function(ev)
+      if states[ev.buf] and not autofolded[ev.buf] then
+        vim.schedule(function()
+          if api.nvim_buf_is_valid(ev.buf) then
+            autofold(ev.buf)
+          end
+        end)
+      end
     end,
   })
 end

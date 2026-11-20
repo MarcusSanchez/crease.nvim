@@ -77,6 +77,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
     known(),
     rebuilt,
   }, { true, normalised, { buf } })
+  check("the file was read again to start it: its imports close as when it was opened", closed(), "3..6")
 
   -- gopls there before the plugin ------------------------------------------------------------
 

@@ -107,6 +107,7 @@ lib.run(function(t)
     vim.api.nvim_buf_set_lines(0, 0, -1, false, lines or text)
     vim.cmd("silent write")
     vim.bo.shiftwidth = 2
+    vim.cmd("normal! zx")
     buf = vim.api.nvim_get_current_buf()
     server = standin.new()
     server.ranges = standin.ranges(first)
@@ -191,6 +192,7 @@ lib.run(function(t)
   edit("Enter at the end of the buffer", 9, "A\\<CR>new\\<Esc>")
   edit("Enter in the middle of a line inside a fold", 2, "A\\<Left>\\<CR>\\<Esc>")
   edit("Enter at the start of a fold's first line", 5, "I\\<CR>\\<Esc>")
+  edit("Enter after the indentation of a fold's first line: the line goes down", 6, "I\\<CR>\\<Esc>")
   -- lines joined
   edit("J on the line above a fold", 4, "J")
   edit("J on a fold's last line", 3, "J")
@@ -231,7 +233,13 @@ lib.run(function(t)
   edit("dd on a fold's first line: it starts on the next", 1, "dd", "1..2 4..8 5..7")
   edit("a fold left with one line is no range", 2, "dj", "3..7 4..6")
   edit("a fold deleted whole is no range", 1, "3dd", "2..6 3..5")
-  edit("from inside one fold to the first line of the next", 2, "lv2jd", "1..2 2..6 3..5")
+  edit("from the indentation of a line to the first line of the next fold", 2, "lv2jd", "2..6 3..5")
+  edit(
+    "from the end of a fold's first line through the next fold's: what is left starts there",
+    1,
+    "$v4jd",
+    "1..4 1..3"
+  )
 
   -- a closed fold through an undo and the answer that follows
   reset()
@@ -470,8 +478,25 @@ lib.run(function(t)
     fresh({ A })
     server.ranges = standin.ranges({ A, B, I })
     _G.crease_test_seen = nil
-    type_keys("Go// end\\<F9>\\<C-o>:lua _G.crease_test_seen = 1\\<CR>\\<Esc>", answered)
-    check(name("typing interrupted with CTRL-O"), { _G.crease_test_seen, levels() }, { 1, all_and_a_line })
+    type_keys("Go// end\\<F9>\\<C-o>:lua _G.crease_test_seen = vim.fn.foldlevel(7)\\<CR>\\<Esc>", answered)
+    check(
+      name("typing interrupted with CTRL-O: the folds are rebuilt there and then"),
+      { _G.crease_test_seen, levels() },
+      { 2, all_and_a_line }
+    )
+
+    -- folding switched off in a window
+    fresh({ A })
+    folds.close_exact(1, 3)
+    vim.cmd("setlocal nofoldenable")
+    answer({ A, B, I })
+    local off = { vim.wo.foldenable, closed() }
+    vim.cmd("setlocal foldenable")
+    check(
+      name("with folding switched off, the rebuild leaves it off and closes nothing for when it is on again"),
+      { off, closed(), levels() },
+      { { false, "" }, "1..3", all }
+    )
     fresh({ A })
     server.ranges = standin.ranges({ A, B, I })
     during = {}
@@ -555,9 +580,9 @@ lib.run(function(t)
       during = { known(buf), vim.deepcopy(rebuilt), closed(file_window) }
     end)
     check(
-      name("a first answer while typing: no rebuild announced, no imports closed yet"),
+      name("a first answer while typing folds nothing yet: no rebuild announced, no imports closed"),
       during,
-      { "1..3 5..7", {}, "" }
+      { "none", {}, "" }
     )
     check(
       name("once typing ends the folds are Vim's, the rebuild is announced and the imports close"),
@@ -566,6 +591,36 @@ lib.run(function(t)
     )
     server.held = false
     vim.cmd("bwipeout!")
+
+    -- a first answer while typing, with a fold closed, and the typing goes
+    -- on: what is closed afterwards is that fold, where its lines now are
+    fresh({})
+    check(name("(a fold by indentation, closed before any answer)"), folds.close_exact(6, 8), true)
+    local more = string.rep("\\<CR>// more", 5)
+    type_keys("ggO// new\\<F9>" .. more .. "\\<Esc>", function()
+      server.ranges = standin.ranges({ { 1, 2 }, { 5, 8 }, { 6, 7 } })
+      answered()
+    end)
+    check(name("a first answer while typing, with a fold closed and more typed after it"), {
+      known(),
+      closed(),
+    }, { "7..9 11..15 12..14", "12..14" })
+
+    -- a first answer while typing, and then the server has nothing after all
+    fresh({})
+    rebuilt = {}
+    type_keys("Go// end\\<F9>\\<Esc>", function()
+      server.ranges = standin.ranges({ A, B, I })
+      answered()
+      server.ranges = {}
+      vim.api.nvim_buf_set_text(buf, 3, 0, 3, 0, { " " })
+      answered()
+    end)
+    check(name("a first answer taken back before the typing ended folds nothing"), {
+      known(),
+      rebuilt,
+      levels(),
+    }, { "none", {}, "0100012100" })
 
     -- a first answer while typing, and then the server leaves
     fresh({})
@@ -588,7 +643,7 @@ lib.run(function(t)
       known(),
       rebuilt,
       levels(),
-    }, { { "1..3 5..9 6..8" }, "none", {}, "0100012100" })
+    }, { { "none" }, "none", {}, "0100012100" })
 
     -- the server leaves while typing
     fresh({ A, B, I })

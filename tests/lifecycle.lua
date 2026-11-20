@@ -156,14 +156,43 @@ lib.run(function(t)
   server.error = nil
   server.ranges = vim.NIL
   edit(server, buf)
-  check("a null answer is an answer: no ranges", known(), "")
+  -- the server has nothing to fold any more: the buffer is not left
+  -- without folds, the other sources have it again (line 14 is indented)
+  local function innermost() -- Vim's fold level of the most indented line
+    for number, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+      if line == "    z" then
+        return vim.fn.foldlevel(number)
+      end
+    end
+  end
+  check("a null answer is an answer: no server folds, and the other sources fold the buffer", {
+    known(),
+    innermost(),
+  }, { "none", 2 })
   server.ranges = sends("a", 8)
   edit(server, buf)
-  check("ranges again", known(), makes("a", 8))
+  check("ranges again", { known(), vim.fn.foldlevel(9), innermost() }, { makes("a", 8), 1, 0 })
   server.ranges = {}
   edit(server, buf)
-  check("an empty answer is an answer too", known(), "")
+  check("an empty answer is an answer too", { known(), innermost() }, { "none", 2 })
   stop(server)
+
+  -- written while an answer is on its way: the text is the same, and the
+  -- answer is for it
+  buf = open("written.txt")
+  local slow = standin.new()
+  slow.ranges = sends("a")
+  slow.attach(buf)
+  settle()
+  slow.held = true
+  slow.ranges = sends("ab", 1)
+  edit(slow, buf)
+  vim.cmd("silent write")
+  slow.release()
+  settle()
+  check("an answer is used though the file was written while it was on its way", known(), makes("ab", 1))
+  slow.held = false
+  stop(slow)
 
   -- an empty first answer: whatever folded the buffer before goes on doing it
   buf = open("empty.txt")
@@ -209,7 +238,7 @@ lib.run(function(t)
   check("a kind that is not a name is no kind", ranges.kind(0, 6, 8), nil)
   careless.ranges = "no list at all"
   edit(careless, buf)
-  check("an answer that is no list is an answer with no ranges", known(), "")
+  check("an answer that is no list is an answer with no ranges", known(), "none")
   stop(careless)
 
   -- a second server ---------------------------------------------------------------------------
@@ -222,12 +251,55 @@ lib.run(function(t)
   two.attach(buf)
   settle()
   check("two servers' ranges are one set of folds", known(), makes("abi"))
+  -- each server's answer stands until that server gives another
+  folds.close_exact(1, 3)
+  two.error = { code = -32801, message = "content modified" }
+  one.ranges = sends("a", 1)
+  local two_asked = #two.asked()
+  edit(one, buf)
+  vim.wait(2000, function()
+    return #two.asked() > two_asked
+  end, 5)
+  settle()
+  check("one server answers and the other fails: the failing one's folds stay, moved with the text", {
+    known(),
+    spans(folds.closed(0)),
+  }, { makes("abi", 1), "2..4" })
+  two.error = nil
+  two.held = true
+  two.ranges = sends("bi", 2)
+  one.ranges = sends("a", 2)
+  edit(one, buf)
+  check("one server answers while the other takes its time: its answer is used at once", {
+    known(),
+    two.waiting > 0,
+  }, { makes("abi", 2), true })
+  two.release()
+  settle()
+  check("and the other's when it comes", known(), makes("abi", 2))
+  two.held = false
+  two.ranges = sends("b", 3)
+  one.ranges = sends("a", 3)
+  two_asked = #two.asked()
+  edit(one, buf)
+  vim.wait(2000, function()
+    return #two.asked() > two_asked
+  end, 5)
+  settle()
+  check("each server's new answer replaces its own old one", known(), makes("ab", 3))
+  vim.cmd("normal! zR")
+  one.ranges = sends("a")
+  two.ranges = sends("bi")
+  vim.api.nvim_buf_set_lines(buf, 0, 3, false, {})
+  vim.wait(2000, function()
+    return known() == makes("abi")
+  end, 5)
   local asked = #one.asked()
   stop(two)
-  check("with one of them gone the folds are the other's alone, asked for again", {
+  check("with one of them gone the folds are the other's alone, and it need not be asked", {
     known(),
     #one.asked() - asked,
-  }, { makes("a"), 1 })
+  }, { makes("a"), 0 })
   -- a server that does not fold comes and goes: nothing to ask anyone
   asked = #one.asked()
   local mute = standin.new()
@@ -325,6 +397,48 @@ lib.run(function(t)
   vim.lsp.enable(again.name, false)
   stop(again)
 
+  -- imports close when a file is opened, and only then --------------------------------------------
+
+  buf = open("imports.txt")
+  local importing = standin.new()
+  importing.ranges = standin.ranges({ { 0, 1, "imports" }, { 4, 7 } })
+  importing.attach(buf)
+  settle()
+  check("a range the server calls imports is closed as the file opens", spans(folds.closed(0)), "1..3")
+  vim.cmd("normal! zR")
+  stop(importing)
+  local restarted = standin.new()
+  restarted.ranges = standin.ranges({ { 0, 1, "imports" }, { 4, 7 } })
+  restarted.attach(buf)
+  settle()
+  check("a server started again does not close imports that were opened since", {
+    known(),
+    spans(folds.closed(0)),
+  }, { "1..3 5..9", "" })
+  stop(restarted)
+
+  -- a first answer for a buffer that is shown nowhere
+  buf = open("hidden.txt")
+  local late_answer = standin.new()
+  late_answer.ranges = standin.ranges({ { 0, 1, "imports" }, { 4, 7 } })
+  late_answer.held = true
+  late_answer.attach(buf)
+  late_answer.release(1) -- the answer to `initialize`
+  vim.wait(2000, function()
+    return late_answer.waiting > 0
+  end, 5)
+  vim.cmd("enew")
+  late_answer.release()
+  settle()
+  late_answer.release()
+  settle()
+  check("a first answer for a buffer no window shows is taken", known(buf), "1..3 5..9")
+  vim.cmd("buffer " .. buf)
+  settle()
+  check("and its imports close when the buffer is shown", spans(folds.closed(0)), "1..3")
+  late_answer.held = false
+  stop(late_answer)
+
   -- server folds switched off with an answer on its way -----------------------------------------
 
   buf = open("late.txt")
@@ -384,6 +498,22 @@ lib.run(function(t)
     #steady.asked() - asked_off,
   }, { makes("abi", 1), 0 })
   stop(steady)
+
+  -- set up late with two servers there: both are asked
+  buf = open("both.txt")
+  local left, right = standin.new(), standin.new()
+  left.ranges = sends("a")
+  right.ranges = sends("bi")
+  left.attach(buf)
+  right.attach(buf)
+  settle()
+  require("crease").setup({ sources = { lsp = false } })
+  check("(two servers, server folds switched off)", known(), "none")
+  require("crease").setup()
+  settle()
+  check("set up with two servers already there, both are asked", known(), makes("abi"))
+  stop(left)
+  stop(right)
 
   -- buffers that are no files --------------------------------------------------------------------
 
