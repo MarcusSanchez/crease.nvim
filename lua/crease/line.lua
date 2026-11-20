@@ -23,6 +23,25 @@ M.labels = nil
 local languages = require("crease.languages")
 local ranges = require("crease.ranges")
 
+--- The plugin's own highlight groups: `CreaseEllipsis` for what is drawn
+--- and not in the buffer where it stands (the dots, the closer, the
+--- bracket a fold hides behind), `CreaseCaret` for the caret. Text no
+--- group colours is `Folded`, Vim's own.
+local function highlights()
+  vim.api.nvim_set_hl(0, "CreaseEllipsis", { link = "Comment", default = true })
+  vim.api.nvim_set_hl(0, "CreaseCaret", { reverse = true, default = true })
+end
+
+--- Define the groups, now and after every change of colourscheme (which
+--- clears them). A colourscheme's or a user's own definition stands.
+function M.setup()
+  highlights()
+  vim.api.nvim_create_autocmd("ColorScheme", {
+    group = vim.api.nvim_create_augroup("crease_line", { clear = true }),
+    callback = highlights,
+  })
+end
+
 ---@class crease.line.Chunk
 ---@field [1] string text as displayed (tabs expanded)
 ---@field [2] string highlight group
@@ -40,6 +59,53 @@ local ranges = require("crease.ranges")
 local pairs_of = { [")"] = "(", ["]"] = "[", ["}"] = "{", ['"'] = '"', ["'"] = "'", ["`"] = "`" }
 local OPENERS = "[%({%[\"'`]"
 
+--- How wide a tab is at a display column of the buffer's lines (0-based).
+---@return fun(vcol: integer): integer
+local function tab_widths(buf)
+  local stop, var = vim.bo[buf].tabstop, vim.bo[buf].vartabstop
+  if var == "" then
+    return function(vcol)
+      return stop - vcol % stop
+    end
+  end
+  local stops = vim.tbl_map(tonumber, vim.split(var, ",")) -- (the last one goes on for ever)
+  return function(vcol)
+    local at, n = 0, 1
+    while vcol >= at + stops[n] do
+      at, n = at + stops[n], math.min(n + 1, #stops)
+    end
+    return at + stops[n] - vcol
+  end
+end
+
+--- For one line, taken from its start: a function that adds the next
+--- stretch of it to a list of chunks, its tabs drawn as wide as they are
+--- where they stand. A stretch whose tabs differ in width is cut in two,
+--- so in any one chunk every tab is as wide as the next (which is how
+--- `slice`, `between` and `M.cells` find a tab's width again).
+---@return fun(chunks: crease.line.Chunk[], raw: string, group: string, col: integer)
+local function expanding(buf, lnum)
+  local width_at, vcol = tab_widths(buf), 0
+  return function(chunks, raw, group, col)
+    local text, width, start, pos = "", nil, 1, 1
+    for run, tab in raw:gmatch("([^\t]*)(\t?)") do
+      text, pos = text .. run, pos + #run
+      vcol = vcol + (run:find("[\128-\255]") and vim.fn.strdisplaywidth(run) or #run)
+      if tab ~= "" then
+        local w = width_at(vcol)
+        if width and w ~= width then
+          chunks[#chunks + 1] = { text, group, lnum, col + start - 1, raw:sub(start, pos - 1) }
+          text, start = "", pos
+        end
+        text, width, vcol, pos = text .. string.rep(" ", w), w, vcol + w, pos + 1
+      end
+    end
+    if start <= #raw then
+      chunks[#chunks + 1] = { text, group, lnum, col + start - 1, raw:sub(start) }
+    end
+  end
+end
+
 --- The fold's first line as highlighted chunks, from the buffer's treesitter
 --- highlights query (per-column, last capture wins, like the highlighter).
 ---@param dim? table<integer, boolean> 1-based columns drawn dim (the brackets the fold hides behind)
@@ -49,8 +115,10 @@ local function highlighted(buf, lnum, line, dim)
   local ok, parser = pcall(vim.treesitter.get_parser, buf, lang)
   local query = ok and parser and vim.treesitter.query.get(parser:lang(), "highlights")
   local tree = query and parser:parse({ lnum - 1, lnum })[1]
+  local chunks, add = {}, expanding(buf, lnum)
   if not tree then
-    return { { (line:gsub("\t", string.rep(" ", vim.bo[buf].tabstop))), "Folded", lnum, 0, line } }
+    add(chunks, line, "Folded", 0)
+    return chunks
   end
   local hl = {} ---@type table<integer, string> column (1-based) -> group
   for id, node in query:iter_captures(tree:root(), buf, lnum - 1, lnum) do
@@ -102,16 +170,14 @@ local function highlighted(buf, lnum, line, dim)
   -- the opening bracket(s) the fold hides behind read as part of the drawn
   -- ` ... }` tail, so they take its colour rather than a rainbow one
   for col in pairs(dim or {}) do
-    hl[col] = "FoldEllipsis"
+    hl[col] = "CreaseEllipsis"
   end
   -- columns above are byte offsets into the real line; tabs are expanded
   -- per chunk afterwards so they display at their width
-  local tab = string.rep(" ", vim.bo[buf].tabstop)
-  local chunks, from, cur = {}, 1, hl[1]
+  local from, cur = 1, hl[1]
   for col = 2, #line + 1 do
     if hl[col] ~= cur or col == #line + 1 then
-      local raw = line:sub(from, col - 1)
-      chunks[#chunks + 1] = { (raw:gsub("\t", tab)), cur or "Folded", lnum, from - 1, raw }
+      add(chunks, line:sub(from, col - 1), cur or "Folded", from - 1)
       from, cur = col, hl[col]
     end
   end
@@ -301,9 +367,10 @@ end
 --- A line's chunks without its indent, to continue the fold line after
 --- ` ... `.
 local function trimmed(chunks)
-  if chunks[1] and chunks[1][1]:match("^%s+$") then
+  while chunks[1] and chunks[1][1]:match("^%s+$") do
     table.remove(chunks, 1)
-  elseif chunks[1] then
+  end
+  if chunks[1] then
     chunks[1] = slice(chunks[1], #chunks[1][1]:match("^%s*") + 1)
   end
   return chunks
@@ -336,7 +403,7 @@ end
 
 --- ` ... ` and the line, indent dropped, as the fold line's next segment.
 local function continue_with(f, lnum, dim)
-  f.chunks[#f.chunks + 1] = { " ... ", "FoldEllipsis" }
+  f.chunks[#f.chunks + 1] = { " ... ", "CreaseEllipsis" }
   vim.list_extend(f.chunks, trimmed(highlighted(f.buf, lnum, f.line(lnum), dim)))
 end
 
@@ -375,7 +442,7 @@ local function imports(f)
   end
   local want = #f.head:match("^%s*") + #keyword
   vim.list_extend(f.chunks, between((highlighted(f.buf, f.first, f.head)), 1, want))
-  f.chunks[#f.chunks + 1] = { " ...", "FoldEllipsis" }
+  f.chunks[#f.chunks + 1] = { " ...", "CreaseEllipsis" }
   return f.chunks
 end
 
@@ -390,7 +457,7 @@ local function block_comment(f)
     return
   end
   vim.list_extend(f.chunks, (highlighted(f.buf, f.first, f.head)))
-  f.chunks[#f.chunks + 1] = { " ... ", "FoldEllipsis" }
+  f.chunks[#f.chunks + 1] = { " ... ", "CreaseEllipsis" }
   -- (from the `*/` to the last thing on the line that is not a blank)
   vim.list_extend(f.chunks, between((highlighted(f.buf, f.last, f.foot)), close, #f.foot:gsub("%s+$", "")))
   return f.chunks
@@ -487,7 +554,7 @@ local function tail(f, lnum, line)
     return chunks
   end
 
-  chunks[#chunks + 1] = { closers and " ... " or " ...", "FoldEllipsis" }
+  chunks[#chunks + 1] = { closers and " ... " or " ...", "CreaseEllipsis" }
   if not closers then
     return chunks
   end
@@ -505,7 +572,7 @@ local function tail(f, lnum, line)
   local indent = #f.foot:match("^%s*")
   for i = 1, #closers do
     local ch = closers:sub(i, i)
-    local group = "FoldEllipsis"
+    local group = "CreaseEllipsis"
     if pairs_of[ch] then
       local col = table.remove(openers)
       if col and not (dim_from and col >= dim_from) then
@@ -617,7 +684,7 @@ function M.render(chunks, cursor, leftcol, labels)
     marks[cell] = { text = l[1], hl = l[2] }
   end
   if cursor then
-    marks[cursor] = { text = marks[cursor] and marks[cursor].text, hl = "FoldCursor" }
+    marks[cursor] = { text = marks[cursor] and marks[cursor].text, hl = "CreaseCaret" }
   end
   local marked = next(marks) ~= nil
   local skip = leftcol or 0 -- columns still to drop
@@ -685,12 +752,19 @@ end
 function M.text()
   local buf, win = vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_win()
   local chunks = M.build(buf, vim.v.foldstart, vim.v.foldend)
-  return M.render(
+  local drawn = M.render(
     chunks,
     M.caret and M.caret(win, buf, vim.v.foldstart) or nil,
     vim.fn.winsaveview().leftcol,
     M.labels and M.labels(win, buf, vim.v.foldstart) or nil
   )
+  -- Vim fills the rest of the row with a character of its own, a dot
+  -- unless 'fillchars' names another. A line of code ends where it ends:
+  -- the row is filled with blanks here, unless a fill was chosen.
+  if not vim.o.fillchars:find("%f[%w]fold:") then
+    drawn[#drawn + 1] = { string.rep(" ", vim.api.nvim_win_get_width(win)), "Folded" }
+  end
+  return drawn
 end
 
 return M

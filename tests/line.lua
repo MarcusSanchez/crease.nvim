@@ -27,7 +27,10 @@ lib.run(function(t)
     for index, c in ipairs(built) do
       if c[3] then
         local source = vim.api.nvim_buf_get_lines(buf, c[3] - 1, c[3], false)[1] or ""
-        if source:sub(c[4] + 1, c[4] + #c[5]) ~= c[5] or c[1] ~= c[5]:gsub("\t", tab) then
+        -- (the text is what stands there, each tab drawn as one blank or more)
+        if
+          source:sub(c[4] + 1, c[4] + #c[5]) ~= c[5] or not c[1]:match("^" .. vim.pesc(c[5]):gsub("\t", " +") .. "$")
+        then
           unsound[#unsound + 1] = ("%s %d..%d, chunk %d: %s"):format(
             vim.fn.bufname(),
             first,
@@ -74,8 +77,8 @@ lib.run(function(t)
   check("a block reads as its first line, dots, and its closer", reads(1, 3), "func main() { ... }")
   check("as three pieces: the line as it is, the dots, the closer where it stands", chunks(1, 3), {
     { "func main() {", "Folded", 1, 0, "func main() {" },
-    { " ... ", "FoldEllipsis" },
-    { "}", "FoldEllipsis", 3, 0, "}" },
+    { " ... ", "CreaseEllipsis" },
+    { "}", "CreaseEllipsis", 3, 0, "}" },
   })
   file("txt", { "x = f(", "  1", ");", "y = [", "  1,", "  2]", "z = {", "  1", "}," })
   check("a closer keeps the `;` or `,` after it", { reads(1, 3), reads(7, 9) }, { "x = f( ... );", "z = { ... }," })
@@ -87,15 +90,15 @@ lib.run(function(t)
   check("where each piece of that last line stands", {
     piece(chunks(1, 3), ")"),
     piece(chunks(1, 3), " -> R {"),
-  }, { { "FoldEllipsis", 3, 0 }, { "Folded", 3, 1 } })
+  }, { { "CreaseEllipsis", 3, 0 }, { "Folded", 3, 1 } })
   check("and the fold from that line on reads from it", reads(3, 5), ") -> R { ... }")
   file("txt", { "if a &&", "   b", "{", "  x", "}" })
   check("a fold that ends on the line opening the body shows that line", reads(1, 3), "if a && ... {")
   file("txt", { "\tfoo(", "\t\ta", "\t)" })
   check("tabs are shown at their width, and stand for themselves", chunks(1, 3), {
     { "    foo(", "Folded", 1, 0, "\tfoo(" },
-    { " ... ", "FoldEllipsis" },
-    { ")", "FoldEllipsis", 3, 1, ")" },
+    { " ... ", "CreaseEllipsis" },
+    { ")", "CreaseEllipsis", 3, 1, ")" },
   })
 
   -- imports
@@ -152,7 +155,7 @@ lib.run(function(t)
     "\t}",
   })
   check("go: an error check reads as the one line it is", reads(1, 3), "    if err != nil { return err }")
-  check("go: with the block as one dim piece", chunks(1, 3)[2], { "{ return err }", "FoldEllipsis" })
+  check("go: with the block as one dim piece", chunks(1, 3)[2], { "{ return err }", "CreaseEllipsis" })
   check("go: a block that returns no error reads as any block", reads(4, 6), "    if x { ... }")
   check("go: and so does a longer one", reads(7, 10), "    if err != nil { ... }")
   check("go: or one of four lines, though its second is the return", reads(11, 14), "    if err != nil { ... }")
@@ -224,14 +227,14 @@ lib.run(function(t)
     piece(built, "e"),
     piece(built, "n"),
     piece(built, "d"),
-  }, { { "FoldEllipsis", 3, 0 }, { "FoldEllipsis", 3, 1 }, { "FoldEllipsis", 3, 2 } })
+  }, { { "CreaseEllipsis", 3, 0 }, { "CreaseEllipsis", 3, 1 }, { "CreaseEllipsis", 3, 2 } })
   check("lua: an if reads through every branch", reads(4, 10), "if a then ... elseif b then ... else ... end")
   check("lua: one branch alone", reads(6, 7), "elseif b then ...")
   check("lua: a table", reads(11, 13), "local t = { ... }")
   check("lua: the bracket a fold hides behind is dim, with its closer", {
     piece(chunks(11, 13), "{"),
     piece(chunks(11, 13), "}"),
-  }, { { "FoldEllipsis", 11, 10 }, { "FoldEllipsis", 13, 0 } })
+  }, { { "CreaseEllipsis", 11, 10 }, { "CreaseEllipsis", 13, 0 } })
   built = chunks(14, 16)
   check("lua: two closers", reads(14, 16), "call(a, { ... })")
   check("lua: the closer of a bracket in mid-line has that bracket's colour", {
@@ -243,7 +246,7 @@ lib.run(function(t)
   check("lua: the closer the line goes on with is drawn dim, as the bracket it closes", {
     piece(chunks(17, 22), "("),
     piece(chunks(17, 22), ")"),
-  }, { { "FoldEllipsis", 17, 16 }, { "FoldEllipsis", 20, 0 } })
+  }, { { "CreaseEllipsis", 17, 16 }, { "CreaseEllipsis", 20, 0 } })
   check(
     "lua: the line goes on through six lines that close a block, and then to the fold's end",
     reads(34, 50),
@@ -391,6 +394,33 @@ lib.run(function(t)
     { "Folded", 11, 1 },
   })
   check("what follows a closer on a line indented with a tab", reads(12, 14), "    fn send( ... ) -> R {")
+  -- a tab is as wide as it is where it stands
+  file("txt", { "a\tb = {", "\t1,", "}", "\ta\tb(", "\t1,", "\t)", "\230\151\165\tb {", "\t1", "}" })
+  check("a tab after text reaches to the next tab stop, and no further", chunks(1, 3)[1], {
+    "a   b = {",
+    "Folded",
+    1,
+    0,
+    "a\tb = {",
+  })
+  check("tabs of two widths on a line: two pieces, in each of which a tab has one width", {
+    chunks(4, 6)[1],
+    chunks(4, 6)[2],
+    reads(4, 6),
+  }, { { "    a", "Folded", 4, 0, "\ta" }, { "   b(", "Folded", 4, 2, "\tb(" }, "    a   b( ... )" })
+  check("after a character two columns wide", chunks(7, 9)[1][1], "\230\151\165  b {")
+  vim.bo.vartabstop = "2,6"
+  check("tab stops of several widths", reads(4, 6), "  a     b( ... )")
+  vim.bo.vartabstop = ""
+  -- a line the fold line goes on with loses its indentation, however it is made up
+  -- (a tab, a blank and a tab, two blanks and a tab: tabs of three widths, so three pieces)
+  local indent = "\t \t  \t"
+  file("lua", { indent .. "if a then", "x()", indent .. "else", "y()", indent .. "end" })
+  check(
+    "an indentation of several pieces is dropped whole from a line that is gone on with",
+    reads(1, 5),
+    string.rep(" ", 12) .. "if a then ... else ... end"
+  )
   local buf = file("txt", { "/*", " x", " */  " })
   check("blanks after a block comment's end are not drawn, and are no cells", {
     reads(1, 3),

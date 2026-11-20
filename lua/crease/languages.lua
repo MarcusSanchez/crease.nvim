@@ -56,7 +56,7 @@ languages.go = {
       return
     end
     vim.list_extend(f.chunks, (highlighted(f.buf, f.first, f.head:sub(1, brace - 1))))
-    f.chunks[#f.chunks + 1] = { "{ " .. ret .. " }", "FoldEllipsis" }
+    f.chunks[#f.chunks + 1] = { "{ " .. ret .. " }", "CreaseEllipsis" }
     return f.chunks
   end,
 }

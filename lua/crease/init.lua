@@ -13,6 +13,7 @@ function M.setup(opts)
   config.set(opts)
   options.setup()
   ranges.setup()
+  line.setup()
 end
 
 --- What 'foldexpr' calls: the fold level of line `lnum` (v:lnum if not

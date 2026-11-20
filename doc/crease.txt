@@ -66,6 +66,7 @@ accepted and do nothing: >lua
 VIM OPTIONS                                               *crease-vim-options*
 
 The plugin sets four options, in the windows it takes over, and no others.
+('fillchars' is not one of them: see |crease-line|.)
 `options = false` leaves every window alone.
 
 Vim's fold options are local to a window, so nothing is set in advance. A
@@ -147,7 +148,25 @@ and what closes it. >
     /** ... */
 <
 The line scrolls sideways with the rest of the window ('nowrap'); Vim's own
-fold line stays where it is.
+fold line stays where it is. A tab in it is as wide as it is in the open
+line.
+
+Vim fills the rest of a fold's row with a character, a dot unless
+'fillchars' names another. A line of code ends where it ends: the plugin
+fills the row with blanks. If you have chosen a fill, yours is drawn: >vim
+    set fillchars+=fold:-
+<
+Highlight groups ~
+                                                *hl-CreaseEllipsis*
+CreaseEllipsis  What is drawn and does not stand there in the buffer: the
+                dots, the closer after them, the bracket the fold hides
+                behind. Linked to |hl-Comment|.
+                                                *hl-CreaseCaret*
+CreaseCaret     The caret on a fold line (not here yet). Reversed.
+
+Both are defaults: a colourscheme's definition or your own stands. What
+no group colours is drawn as |hl-Folded|, and the whole line is on its
+background.
 
 If the fold line fails, the fold is drawn as Vim draws it, and the error
 is kept for |:checkhealth|.
