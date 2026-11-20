@@ -1,0 +1,7 @@
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*/[^/]*$") .. "/lib.lua")
+lib.run(function(t)
+  t.check("the first body fails", 1, 2)
+end)
+lib.run(function(t)
+  t.check("the second passes", 1, 1)
+end)

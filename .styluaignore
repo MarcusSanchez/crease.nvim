@@ -1,0 +1,2 @@
+# written not to parse: tests/selftest.sh checks what the runner makes of it
+tests/selftest/syntax.lua

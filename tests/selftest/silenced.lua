@@ -1,0 +1,5 @@
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*/[^/]*$") .. "/lib.lua")
+lib.run(function(t)
+  vim.cmd("silent! normal! zo")
+  t.check("a silenced error is the suite's own business", vim.v.errmsg ~= "", true)
+end)
