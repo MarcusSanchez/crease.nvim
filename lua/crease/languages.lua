@@ -1,6 +1,6 @@
 -- What the plugin knows about each language: by filetype, the keywords
--- that delimit its blocks; by treesitter parser, the regions to add to
--- what its language server folds.
+-- that delimit its blocks and any fold line of its own; by treesitter
+-- parser, the regions to add to what its language server folds.
 local M = {}
 
 --- Blocks delimited by keywords, as sets of words: `open` and `close` count
@@ -14,6 +14,7 @@ local M = {}
 
 ---@class crease.Language
 ---@field keywords? crease.Keywords
+---@field line? fun(f: crease.line.Fold, highlighted: function): crease.line.Chunk[]? a fold line of its own for some folds: see `M.line`
 
 local function set(words)
   local out = {}
@@ -41,6 +42,24 @@ local languages = {
   },
 }
 languages.bash, languages.zsh = languages.sh, languages.sh
+
+-- Go's error check, folded, reads as the one-liner it is:
+-- `if err != nil { return err }`, the `{ return err }` dim as one piece.
+languages.go = {
+  line = function(f, highlighted)
+    if f.last ~= f.first + 2 then
+      return
+    end
+    local brace = f.head:find("{%s*$")
+    local ret = f.line(f.first + 1):match("^%s*(return%s+.-)%s*$")
+    if not (brace and ret and ret:find("%f[%w]err%f[%W]") and f.foot:match("^%s*}%s*$")) then
+      return
+    end
+    vim.list_extend(f.chunks, (highlighted(f.buf, f.first, f.head:sub(1, brace - 1))))
+    f.chunks[#f.chunks + 1] = { "{ " .. ret .. " }", "FoldEllipsis" }
+    return f.chunks
+  end,
+}
 
 --- Regions treesitter knows that a server leaves out, as queries that
 --- capture them as `@e`. `nodes`: each capture is a region, from its first
@@ -85,6 +104,16 @@ supplements.c, supplements.cpp = preproc, preproc
 ---@return crease.Supplement?
 function M.supplement(parser)
   return parser and supplements[parser] or nil
+end
+
+--- The filetype's own way of drawing some folds, if it has one: a function
+--- of the fold the builder is working on and of the function that colours
+--- a line, which returns the fold line's chunks, or nil for a fold that is
+--- drawn the usual way.
+---@param filetype? string
+function M.line(filetype)
+  local language = filetype and languages[filetype]
+  return language and language.line or nil
 end
 
 --- The filetype's keyword blocks, if its blocks are delimited by keywords.
