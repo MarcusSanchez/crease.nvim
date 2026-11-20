@@ -17,6 +17,7 @@ local M = {}
 
 ---@class crease.Line
 ---@field enabled boolean draw closed folds as a line of code; off leaves 'foldtext' alone
+---@field go_error_check boolean Go: a folded error check reads as the one line it is, `if err != nil { return err }`
 
 ---@class crease.Caret
 ---@field enabled boolean a caret that walks the fold line
@@ -42,7 +43,7 @@ M.defaults = {
   options = { foldexpr = true, foldlevel = true, foldtext = true },
   close_imports = true,
   persist = { enabled = true, dir = vim.fn.stdpath("state") .. "/crease" },
-  line = { enabled = true },
+  line = { enabled = true, go_error_check = true },
   caret = { enabled = true, hide_cursor = true },
   search = { visit = true },
   integrations = { flash = "auto" },

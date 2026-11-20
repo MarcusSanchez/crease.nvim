@@ -178,6 +178,18 @@ lib.run(function(t)
   check("go: a block that returns no error reads as any block", reads(4, 6), "    if x { ... }")
   check("go: and so does a longer one", reads(7, 10), "    if err != nil { ... }")
   check("go: or one of four lines, though its second is the return", reads(11, 14), "    if err != nil { ... }")
+  require("crease").setup({ line = { go_error_check = false } })
+  check(
+    "go: with `line.go_error_check` off, an error check reads as any block",
+    reads(1, 3),
+    "    if err != nil { ... }"
+  )
+  require("crease").setup()
+  check(
+    "go: and as the one line again with it on, as it is unless said",
+    reads(1, 3),
+    "    if err != nil { return err }"
+  )
   file("txt", { "\tif err != nil {", "\t\treturn err", "\t}" })
   check("the same lines in another language read as any block", reads(1, 3), "    if err != nil { ... }")
 

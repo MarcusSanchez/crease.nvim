@@ -46,8 +46,9 @@ Every option is optional. The defaults: >lua
       options = { foldexpr = true, foldlevel = true, foldtext = true },
       -- close import blocks when a file opens
       close_imports = true,
-      -- draw a closed fold as a line of code (|crease-line|)
-      line = { enabled = true },
+      -- draw a closed fold as a line of code (|crease-line|); in Go, a
+      -- folded error check as the one line it is
+      line = { enabled = true, go_error_check = true },
     })
 <
 A name that is no option, or a value of the wrong kind, is an error, and
@@ -154,6 +155,11 @@ included), Vim's own syntax where it does not (on a Neovim with no parsers
 added, that is most languages), and what a language server's semantic
 tokens or another plugin lays on it, each by its priority. A file nothing
 colours has a plain fold line.
+
+In Go, an error check of three lines reads as the one line it is: >
+    if err != nil { return err }
+<With `line = { go_error_check = false }` it reads as any block,
+`if err != nil { ... }`.
 
 What closes the fold is shown if the last line starts with it: a bracket,
 a closing tag, a closing keyword, or a quote where the first line left one

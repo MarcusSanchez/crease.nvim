@@ -3,6 +3,8 @@
 -- parser, the regions to add to what its language server folds.
 local M = {}
 
+local config = require("crease.config")
+
 --- Blocks delimited by keywords, as sets of words: `open` and `close` count
 --- toward a range's balance the way brackets do, and a line starting with
 --- one of `lead` closes the region above it the way a `}` line does (`end`,
@@ -45,9 +47,11 @@ languages.bash, languages.zsh = languages.sh, languages.sh
 
 -- Go's error check, folded, reads as the one-liner it is:
 -- `if err != nil { return err }`, the `{ return err }` dim as one piece.
+-- (`line.go_error_check` switches it off: the check then reads as any
+-- block, `if err != nil { ... }`.)
 languages.go = {
   line = function(f, highlighted)
-    if f.last ~= f.first + 2 then
+    if not config.options.line.go_error_check or f.last ~= f.first + 2 then
       return
     end
     local brace = f.head:find("{%s*$")
