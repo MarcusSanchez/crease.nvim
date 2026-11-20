@@ -21,14 +21,21 @@ root=$(dirname "$here")
 suites=${CREASE_TEST_SUITES:-$here}
 plain=${CREASE_TEST_PLAIN-"setup languages ranges rules"}
 bench=${CREASE_TEST_BENCH-"probe_go probe_rust probe_parsers"}
+if [[ -n ${CREASE_TEST_SUITES+x}${CREASE_TEST_PLAIN+x}${CREASE_TEST_BENCH+x}${CREASE_TEST_LIMIT+x} ]]; then
+  # said out loud: left in someone's environment they would change what
+  # `make test` runs without a word
+  echo "tests/run.sh: suites or limits taken from the environment (CREASE_TEST_*)"
+fi
+# only this script says where a bench suite's fixtures are
+unset CREASE_FIXTURES
 
 usage() {
   echo "usage: tests/run.sh [--bench | --all | suite ...]   suites: $plain $bench" >&2
   exit 2
 }
 chosen=
-case ${1:-} in
-  "") chosen=$plain ;;
+case ${1---} in
+  --) [[ $# -eq 0 ]] || usage; chosen=$plain ;;
   --bench) [[ $# -eq 1 ]] || usage; chosen=$bench ;;
   --all) [[ $# -eq 1 ]] || usage; chosen="$plain $bench" ;;
   *)
@@ -135,7 +142,7 @@ run() { # suite name
     passed=$((passed + 1)); return
   fi
   failed=$((failed + 1))
-  [[ -s $out ]] && sed 's/^/    | /' "$out" | head -40
+  [[ -s $out ]] && awk '{ print "    | " $0 }' "$out" | head -40
 }
 
 for suite in $chosen; do run "$suite"; done
