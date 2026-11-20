@@ -2,7 +2,10 @@
 
 Folds for Neovim that read like the code they hide.
 
-**Status: early.** The repository is being set up; nothing here folds yet.
+**Status: early.** `setup()` gives every buffer folds from its language
+server, from treesitter or from its indentation, with the closing bracket
+inside the fold. The fold line, the caret and remembered folds are not here
+yet, and nothing is mapped: folds are opened and closed with Vim's own keys.
 
 ## What it will do
 
@@ -30,8 +33,11 @@ See `:help crease` for the options.
 ## Tests
 
 ```
-make test
+make test          # needs nothing but Neovim
+make test-bench    # needs gopls, rust-analyzer and treesitter parsers
 ```
+
+`tests/bench.lua` says where the second kind looks for them.
 
 ## License
 

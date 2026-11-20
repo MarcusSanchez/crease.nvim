@@ -6,6 +6,8 @@ CONTENTS                                                              *crease*
     Requirements ........................ |crease-requirements|
     Setup ............................... |crease-setup|
     Options ............................. |crease-options|
+    Vim options ......................... |crease-vim-options|
+    Functions ........................... |crease-functions|
 
 ==============================================================================
 REQUIREMENTS                                             *crease-requirements*
@@ -19,7 +21,10 @@ Nothing happens until `setup()` is called: >lua
 
     require("crease").setup()
 <
-Run |:checkhealth| `crease` to check the installation.
+Run |:checkhealth| `crease` to check the installation. It also shows an
+error raised inside the fold expression: Neovim itself discards those, and a
+file is left without folds and without a message. The plugin says so once,
+when it happens, and keeps the error for the health check.
 
 ==============================================================================
 OPTIONS                                                       *crease-options*
@@ -27,8 +32,12 @@ OPTIONS                                                       *crease-options*
 Every option is optional. The defaults: >lua
 
     require("crease").setup({
-      -- where folds come from, in order of preference
+      -- where folds come from, in order of preference: the language
+      -- server's folding ranges, treesitter's fold queries, indentation
       sources = { lsp = true, treesitter = true, indent = true },
+      -- the Vim options setup() takes over, or false for none of them
+      -- (|crease-vim-options|)
+      options = { foldexpr = true, foldlevel = true },
       -- close import runs when a file opens
       close_imports = true,
       -- closed folds survive closing the file
@@ -43,4 +52,42 @@ Every option is optional. The defaults: >lua
       integrations = { flash = "auto" },
     })
 <
+==============================================================================
+VIM OPTIONS                                               *crease-vim-options*
+
+setup() sets these options and no others. Each has a switch in the `options`
+table, and `options = false` leaves them all alone.
+
+'foldmethod' and 'foldexpr'                                `options.foldexpr`
+    Set to "expr" and to the plugin's fold expression. These options are
+    local to a window, so this is done in every window: one that folded the
+    way your configuration said now folds the plugin's way, and so does
+    every window and buffer opened afterwards. A window set apart keeps its
+    own way: diff mode, a modeline, a `:setlocal`.
+
+    A filetype plugin may set 'foldexpr' when a file opens (Neovim's own does
+    for Lua). The plugin's is put back, as long as it is still the one your
+    windows start with. 'foldmethod' is never put back: a filetype or a
+    modeline that asks for another method gets it.
+
+    With the switch off, set them yourself where you want the plugin's
+    folds: >vim
+        setlocal foldmethod=expr foldexpr=v:lua.require'crease'.foldexpr()
+<
+'foldlevel'                                               `options.foldlevel`
+    Set to 99 where it is still 0. Vim's default closes every fold of a file
+    as it opens; the plugin closes nothing by itself but import blocks. Any
+    other value is taken for yours and left alone.
+
+==============================================================================
+FUNCTIONS                                                   *crease-functions*
+
+require("crease").setup({opts})                               *crease.setup()*
+    Configure the plugin and switch it on. Calling it again replaces the
+    configuration; an option it set earlier is not set back.
+
+require("crease").foldexpr({lnum})                         *crease.foldexpr()*
+    The fold level of line {lnum} of the current buffer (|v:lnum| if not
+    given), for 'foldexpr'.
+
  vim:tw=78:ts=8:noet:ft=help:norl:
