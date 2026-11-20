@@ -20,7 +20,7 @@ root=$(dirname "$here")
 # go wrong.
 suites=${CREASE_TEST_SUITES:-$here}
 plain=${CREASE_TEST_PLAIN-"setup languages ranges rules folds"}
-bench=${CREASE_TEST_BENCH-"probe_go probe_rust probe_parsers"}
+bench=${CREASE_TEST_BENCH-"probe_go probe_rust probe_parsers live_go"}
 if [[ -n ${CREASE_TEST_SUITES+x}${CREASE_TEST_PLAIN+x}${CREASE_TEST_BENCH+x}${CREASE_TEST_LIMIT+x} ]]; then
   # said out loud: left in someone's environment they would change what
   # `make test` runs without a word

@@ -1,0 +1,136 @@
+-- Server folds in a real buffer: what gopls answers for the Go fixture
+-- becomes the folds Vim holds, the imports close, a toggle folds and
+-- unfolds, and an edit is followed.
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local ranges = require("crease.ranges")
+local folds = require("crease.folds")
+
+-- what a config sets: one fold expression everywhere, every fold open
+vim.o.foldmethod = "expr"
+vim.o.foldexpr = "v:lua.require'crease.ranges'.foldexpr()"
+vim.o.foldlevel = 99
+ranges.setup()
+local rebuilt, answers = {}, 0
+vim.api.nvim_create_autocmd("LspRequest", {
+  callback = function(ev)
+    local request = ev.data.request
+    if request.method == "textDocument/foldingRange" and request.type == "complete" then
+      answers = answers + 1
+    end
+  end,
+})
+vim.api.nvim_create_autocmd("User", {
+  pattern = "CreaseRebuilt",
+  callback = function(ev)
+    rebuilt[#rebuilt + 1] = ev.data.buf
+  end,
+})
+
+lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
+  local check = t.check
+  local buf = vim.api.nvim_get_current_buf()
+  local function spans(list)
+    local out = {}
+    for _, r in ipairs(list or {}) do
+      out[#out + 1] = (r[1] or r.start) .. ".." .. (r[2] or r.stop)
+    end
+    return table.concat(out, " ")
+  end
+  local function closed()
+    return spans(folds.closed(0))
+  end
+  local function settled(want) -- the server has answered for the buffer as it is now
+    vim.wait(10000, function()
+      return ranges.has(0) and spans(ranges.ranges(0)) == want
+    end, 20)
+  end
+
+  -- every range through its closer; the if / else if / else as three
+  -- branches, the chain of all three (16..22) and of the last two (18..22)
+  local normalised = "3..6 8..9 10..13 15..23 16..22 16..18 18..22 18..20 20..22 25..33 26..29 30..32"
+  settled(normalised)
+  check("the buffer's folds come from the server", ranges.has(0), true)
+  check("the server's ranges, normalised", spans(ranges.ranges(0)), normalised)
+  check("the import block is known as one", ranges.kind(0, 3, 6), "imports")
+  check("a range without a kind has none", ranges.kind(0, 10, 13), nil)
+  check("the rebuild was announced once, for this buffer", rebuilt, { buf })
+  check("the imports close when the file opens, and nothing else", closed(), "3..6")
+
+  -- The folds Vim actually holds, against the ranges with their shared
+  -- lines dealt out (`} else if` and `} else {` stay with the branch they
+  -- end): every pair of lines closes a fold exactly when it is one of them.
+  -- The two chains are left out here and taken up below: every line of a
+  -- chain lies in one of its links.
+  local held = "3..6 8..9 10..13 15..23 16..18 19..20 21..22 25..33 26..29 30..32"
+  local chains = { ["16..22"] = true, ["19..22"] = true }
+  local is_fold = {}
+  for span in held:gmatch("%S+") do
+    is_fold[span] = true
+  end
+  local wrong, last = {}, vim.api.nvim_buf_line_count(buf)
+  for s = 1, last - 1 do
+    for e = s + 1, last do
+      vim.cmd("normal! zR")
+      local did = folds.close_exact(s, e)
+      local now = closed()
+      local span = s .. ".." .. e
+      if not chains[span] and (did ~= (is_fold[span] == true) or now ~= (did and span or "")) then
+        wrong[#wrong + 1] = ("%d..%d: %s, closed %s"):format(s, e, tostring(did), now)
+      end
+    end
+  end
+  check("Vim holds exactly the folds the ranges describe", wrong, {})
+
+  -- The chains are folds too: a toggle on a branch beside a closed one
+  -- closes the chain they belong to.
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 16, 0 })
+  ranges.toggle()
+  check("a toggle on the if folds its branch, through `} else if`", closed(), "16..18")
+  vim.api.nvim_win_set_cursor(0, { 19, 0 })
+  ranges.toggle()
+  check("a toggle on the branch beside it folds the whole chain", closed(), "16..22")
+  local chain = folds.snapshot(buf)
+  vim.cmd("normal! zR")
+  -- KNOWN LIMIT, not the behaviour wanted. `foldclose` closes the
+  -- innermost open fold at a line, and a chain has no line of its own: with
+  -- its links open, close_exact cannot reach it. So a closed chain is lost
+  -- wherever folds are put back by their lines. These two checks say what
+  -- happens today and are to be turned round when that is fixed.
+  check("known limit: a chain does not close by its lines while its links are open", {
+    folds.close_exact(16, 22),
+    folds.close_exact(19, 22),
+    closed(),
+  }, { false, false, "" })
+  folds.restore(buf, chain)
+  check("known limit: so a closed chain does not come back from a snapshot", closed(), "")
+
+  -- a toggle folds the region at the cursor, and opens it again
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 26, 0 })
+  ranges.toggle()
+  check("a toggle on the struct literal folds it", closed(), "26..29")
+  ranges.toggle()
+  check("and a second one opens it", closed(), "")
+  vim.api.nvim_win_set_cursor(0, { 27, 0 })
+  ranges.toggle()
+  check("from inside, the smallest region around the cursor", closed(), "26..29")
+  vim.cmd("normal! zR")
+
+  -- an edit: the folds move at once, and the server's answer agrees
+  folds.close_exact(26, 29)
+  local answered = answers
+  vim.api.nvim_buf_set_lines(buf, 0, 0, false, { "// a line above everything" })
+  local moved = "4..7 9..10 11..14 16..24 17..23 17..19 19..23 19..21 21..23 26..34 27..30 31..33"
+  check("a line added above moves every range down, before the server answers", spans(ranges.ranges(0)), moved)
+  check("and the closed fold with them", closed(), "27..30")
+  local tick = vim.api.nvim_buf_get_changedtick(buf)
+  vim.wait(10000, function()
+    return answers > answered
+  end, 20)
+  check("the server answered for the change", answers > answered, true)
+  check("and its answer for the edited buffer is the same", spans(ranges.ranges(0)), moved)
+  check("the fold is still closed, and nothing else has closed", closed(), "27..30")
+  check("the buffer was not touched meanwhile", vim.api.nvim_buf_get_changedtick(buf), tick)
+  check("no second rebuild was announced", #rebuilt, 1)
+end)
