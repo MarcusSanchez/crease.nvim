@@ -15,8 +15,12 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
-plain="setup languages ranges rules"
-bench="probe_go probe_rust probe_parsers"
+# Where the suites are, which they are, and how long one may take before it
+# is killed. tests/selftest.sh points these at suites of its own, written to
+# go wrong.
+suites=${CREASE_TEST_SUITES:-$here}
+plain=${CREASE_TEST_PLAIN-"setup languages ranges rules"}
+bench=${CREASE_TEST_BENCH-"probe_go probe_rust probe_parsers"}
 
 usage() {
   echo "usage: tests/run.sh [--bench | --all | suite ...]   suites: $plain $bench" >&2
@@ -86,15 +90,15 @@ run() { # suite name
   export XDG_CONFIG_HOME="$dir/xdg/config" XDG_STATE_HOME="$dir/xdg/state"
   export XDG_DATA_HOME="$dir/xdg/data" XDG_CACHE_HOME="$dir/xdg/cache"
   export XDG_CONFIG_DIRS="$dir/xdg/none" XDG_DATA_DIRS="$dir/xdg/none"
-  export CREASE_ROOT="$root" CREASE_SUITE="$here/$name.lua" CREASE_LOG="$log"
+  export CREASE_ROOT="$root" CREASE_SUITE="$suites/$name.lua" CREASE_LOG="$log"
   if [[ " $bench " == *" $name "* ]]; then
     cp -R "$here/fixtures" "$dir/fixtures"
     (cd "$dir/fixtures" && CREASE_FIXTURES="$dir/fixtures" \
       exec nvim --clean -u "$here/bench.lua" --headless -c "$load" >"$out" 2>&1) &
-    limit=180
+    limit=${CREASE_TEST_LIMIT:-180}
   else
     (cd "$dir" && exec nvim --clean --headless --cmd "$prepend" -c "$load" >"$out" 2>&1) &
-    limit=60
+    limit=${CREASE_TEST_LIMIT:-60}
   fi
   nvim_pid=$!
   for _ in $(seq 1 $((limit * 10))); do kill -0 "$nvim_pid" 2>/dev/null || break; sleep 0.1; done
