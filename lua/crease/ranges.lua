@@ -1,9 +1,9 @@
 -- One fold expression for every buffer, JetBrains-shaped.
 --
 -- Folds come from the language server's folding ranges once it has
--- answered (rust-analyzer, gopls, vtsls... know every bracket region: a
--- struct literal inside a closure, a wrapped argument list, an if/else
--- chain), from treesitter's fold queries until then or where no server
+-- answered (rust-analyzer, gopls, vtsls and the like know every bracket
+-- region: a struct literal inside a closure, a wrapped argument list, an
+-- if/else chain), from treesitter's fold queries until then or where no server
 -- folds (or a server answers with none), and from indentation in files
 -- with no parser. Treesitter also supplements servers that are thin: JSX
 -- elements, Gleam's blocks, C's `#include` runs and `#ifdef` regions.

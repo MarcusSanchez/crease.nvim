@@ -724,12 +724,16 @@ lib.run(function(t)
   end
   rebuilds("")
   check("(Neovim's own function did the rebuilding)", calls > 20, true)
-  vim._foldupdate = nil
-  rebuilds("without Neovim's private function")
-  vim._foldupdate = function()
-    error("not what it used to be")
+  -- (CREASE_TEST_QUICK: once is enough for a run that only wants to know
+  -- whether anything fails at all)
+  if not vim.env.CREASE_TEST_QUICK then
+    vim._foldupdate = nil
+    rebuilds("without Neovim's private function")
+    vim._foldupdate = function()
+      error("not what it used to be")
+    end
+    rebuilds("with Neovim's private function failing")
   end
-  rebuilds("with Neovim's private function failing")
   vim._foldupdate = private
 
   -- server folds switched off: Vim is told at once ----------------------------------------------------
