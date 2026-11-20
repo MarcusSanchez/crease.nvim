@@ -110,6 +110,9 @@ run() { # suite name
   wait "$nvim_pid" 2>/dev/null
   code=$?
   nvim_pid=
+  # what is left of the processes the suite's Neovim started (the suite
+  # lists them as it finishes): a server that never answered is still there
+  [[ -s $log.children ]] && kill -9 $(cat "$log.children") 2>/dev/null
   echo "== $name"
   [[ -f $log ]] && cat "$log"
   if [[ ! -f $log ]]; then

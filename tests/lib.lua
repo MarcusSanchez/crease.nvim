@@ -77,17 +77,19 @@ function M.run(body, deadline)
   local t = M.open(assert(vim.env.CREASE_LOG, "CREASE_LOG is not set: run the suites through tests/run.sh"))
   local function finish(line)
     t.log(line)
+    -- Quitting shuts down the servers that are up. One that never answered
+    -- its first request is not among them and would outlive the run, so
+    -- the runner is told which processes this Neovim started, and ends
+    -- what is left of them once Neovim has gone. (Ended from in here, a
+    -- server dies under a Neovim still talking to it, and Neovim says so.)
+    local children = assert(io.open(vim.env.CREASE_LOG .. ".children", "w"))
+    children:write(table.concat(vim.api.nvim_get_proc_children(vim.fn.getpid()), " "), "\n")
+    children:close()
     -- An error in an exit autocommand is printed nowhere, and it stops the
     -- exit autocommands after it. This one is the last, so the line it logs
     -- says that all of them ran; the runner looks for it.
-    -- It also ends every process this Neovim started: quitting shuts down
-    -- the servers that are up, but one that never answered its first
-    -- request is not among them and would outlive the run.
     vim.api.nvim_create_autocmd("VimLeave", {
       callback = function()
-        for _, pid in ipairs(vim.api.nvim_get_proc_children(vim.fn.getpid())) do
-          pcall(vim.uv.kill, pid, "sigkill")
-        end
         t.log("QUIT")
       end,
     })
