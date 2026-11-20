@@ -21,6 +21,9 @@ Nothing happens until `setup()` is called: >lua
 
     require("crease").setup()
 <
+It can be called at any time: files that are open and language servers that
+are running are taken up as they are.
+
 Run |:checkhealth| `crease` to check the installation. It also shows an
 error raised inside the fold expression: Neovim itself discards those, and a
 file is left without folds and without a message. The plugin says so the

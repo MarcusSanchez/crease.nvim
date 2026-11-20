@@ -657,6 +657,29 @@ local function treesitter_ranges(buf)
   return out
 end
 
+--- What a server sent, as far as it can be used: rows that are whole
+--- numbers, starting inside the buffer. A range that runs past the last
+--- line ends on it. (The normaliser drops a range that ends before it
+--- starts, and trusts the rest of what it is given.)
+---@param sent any
+---@param count integer the buffer's lines
+---@return lsp.FoldingRange[]
+local function usable(sent, count)
+  local out = {}
+  for _, r in ipairs(type(sent) == "table" and sent or {}) do
+    local s, e = type(r) == "table" and r.startLine, type(r) == "table" and r.endLine
+    local rows = type(s) == "number" and type(e) == "number" and s % 1 == 0 and e % 1 == 0
+    if rows and s >= 0 and s < count then
+      out[#out + 1] = {
+        startLine = s,
+        endLine = math.min(e, count - 1),
+        kind = type(r.kind) == "string" and r.kind or nil,
+      }
+    end
+  end
+  return out
+end
+
 local function request(buf)
   local st = states[buf]
   if not st or not api.nvim_buf_is_loaded(buf) then
@@ -671,17 +694,21 @@ local function request(buf)
     if api.nvim_buf_get_changedtick(buf) ~= tick then
       return -- edited since: the change's own request answers for it
     end
-    local ranges = {}
+    local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+    local ranges, answered = {}, false
     for _, res in pairs(results) do
-      if res.result then
-        vim.list_extend(ranges, res.result)
+      if not res.err then -- no ranges at all is an answer too
+        answered = true
+        vim.list_extend(ranges, usable(res.result, #lines))
       end
+    end
+    if not answered then
+      return -- nothing but errors (a server busy, a request cancelled): what there is stays
     end
     vim.list_extend(ranges, treesitter_ranges(buf))
     if #ranges == 0 and st.levels == nil then
       return -- nothing from the server (taplo answers so): treesitter's folds stay
     end
-    local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
     local first = st.levels == nil
     -- the first answer replaces treesitter's folds with the server's: keep
     -- what's closed across the rebuild, then say so, for whoever has saved
@@ -840,38 +867,54 @@ function M.setup()
     end
     return
   end
+  --- A server that folds has the buffer: keep its ranges for it from here
+  --- on, and ask for them.
+  local function attach(buf, client)
+    if not supports(client, buf) or vim.bo[buf].buftype ~= "" then
+      return
+    end
+    if not states[buf] then
+      local st = { owners = {} }
+      states[buf] = st
+      api.nvim_buf_attach(buf, false, {
+        on_bytes = function(_, _, _, start_row, _, _, old_row, _, _, new_row)
+          if states[buf] ~= st then
+            return true
+          end
+          shift(st, start_row, old_row, new_row)
+        end,
+        on_reload = function()
+          if states[buf] == st then
+            st.levels = nil
+          end
+        end,
+        on_detach = function()
+          if states[buf] == st then
+            states[buf] = nil
+          end
+        end,
+      })
+    end
+    request(buf)
+  end
   api.nvim_create_autocmd("LspAttach", {
     group = group,
     callback = function(ev)
       local client = vim.lsp.get_client_by_id(ev.data.client_id)
-      if not client or not supports(client, ev.buf) or vim.bo[ev.buf].buftype ~= "" then
-        return
+      if client then
+        attach(ev.buf, client)
       end
-      if not states[ev.buf] then
-        local st = { owners = {} }
-        states[ev.buf] = st
-        api.nvim_buf_attach(ev.buf, false, {
-          on_bytes = function(_, _, _, start_row, _, _, old_row, _, _, new_row)
-            if states[ev.buf] ~= st then
-              return true
-            end
-            shift(st, start_row, old_row, new_row)
-          end,
-          on_reload = function()
-            if states[ev.buf] == st then
-              st.levels = nil
-            end
-          end,
-          on_detach = function()
-            if states[ev.buf] == st then
-              states[ev.buf] = nil
-            end
-          end,
-        })
-      end
-      request(ev.buf)
     end,
   })
+  -- set up late, with servers already there: no LspAttach is coming for
+  -- the buffers they have
+  for _, client in ipairs(vim.lsp.get_clients()) do
+    for buf in pairs(client.attached_buffers) do
+      if api.nvim_buf_is_loaded(buf) and not states[buf] then
+        attach(buf, client)
+      end
+    end
+  end
   api.nvim_create_autocmd("LspNotify", {
     group = group,
     callback = function(ev)
@@ -887,11 +930,16 @@ function M.setup()
   api.nvim_create_autocmd("LspDetach", {
     group = group,
     callback = function(ev)
-      if not states[ev.buf] then
-        return
+      local leaving = vim.lsp.get_client_by_id(ev.data.client_id)
+      if not states[ev.buf] or (leaving and not supports(leaving, ev.buf)) then
+        return -- no server folds here, or none of them this server's
       end
       for _, c in ipairs(vim.lsp.get_clients({ bufnr = ev.buf })) do
         if c.id ~= ev.data.client_id and supports(c, ev.buf) then
+          -- another server still folds the buffer: its ranges alone, now
+          vim.schedule(function()
+            request(ev.buf)
+          end)
           return
         end
       end

@@ -1,0 +1,444 @@
+-- A buffer's life with a server that folds, staged on the stand-in server:
+-- attach, the first answer, edits and the answers that follow or come too
+-- late, answers that are empty, null, errors or nonsense, a second server,
+-- reload, detach, and Neovims started with the server there before the
+-- plugin or the plugin before the server.
+local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
+local lib = dofile(here .. "/lib.lua")
+local standin = dofile(here .. "/server.lua")
+lib.run(function(t)
+  local check = t.check
+  local ranges = require("crease.ranges")
+  local folds = require("crease.folds")
+  require("crease").setup()
+  local rebuilt = {}
+  vim.api.nvim_create_autocmd("User", {
+    pattern = "CreaseRebuilt",
+    callback = function(ev)
+      rebuilt[#rebuilt + 1] = ev.data.buf
+    end,
+  })
+  local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")
+  local text = { "fn a() {", "  x", "}", "", "fn b() {", "  if y {", "    z", "  }", "}" }
+
+  --- What a server would send for `text` with `above` lines added on top:
+  --- 0-based rows, each range a line short of its closer. `which` names the
+  --- ranges: "a" (the first function), "b" (the second), "i" (its `if`).
+  local function sends(which, above)
+    local rows = { a = { 0, 1 }, b = { 4, 7 }, i = { 5, 6 } }
+    local out = {}
+    for name in which:gmatch(".") do
+      out[#out + 1] = { rows[name][1] + (above or 0), rows[name][2] + (above or 0) }
+    end
+    return standin.ranges(out)
+  end
+  --- And what the plugin should make of that: 1-based, through the closers.
+  local function makes(which, above)
+    local lines = { a = { 1, 3 }, b = { 5, 9 }, i = { 6, 8 } }
+    local out = {}
+    for name in which:gmatch(".") do
+      out[#out + 1] = (lines[name][1] + (above or 0)) .. ".." .. (lines[name][2] + (above or 0))
+    end
+    return table.concat(out, " ")
+  end
+  local function open(name, lines)
+    vim.cmd("silent! only")
+    vim.cmd.edit(vim.fn.fnameescape(dir .. "/" .. name))
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, lines or text)
+    vim.cmd("silent write")
+    vim.bo.shiftwidth = 2
+    vim.cmd("normal! zx")
+    vim.cmd("normal! zR")
+    return vim.api.nvim_get_current_buf()
+  end
+  local function spans(list)
+    local out = {}
+    for _, r in ipairs(list or {}) do
+      out[#out + 1] = (r[1] or r.start) .. ".." .. (r[2] or r.stop)
+    end
+    return table.concat(out, " ")
+  end
+  local function known(buf) -- what the plugin holds for a buffer
+    return ranges.has(buf or 0) and spans(ranges.ranges(buf or 0)) or "none"
+  end
+  local function settle()
+    t.wait(30)
+  end
+  --- Add a line on top of the buffer and wait until the server has been
+  --- asked about it.
+  local function edit(server, buf)
+    local asked = #server.asked()
+    vim.api.nvim_buf_set_lines(buf, 0, 0, false, { "// above" })
+    vim.wait(2000, function()
+      return #server.asked() > asked
+    end, 5)
+    settle()
+  end
+  local function stop(server)
+    local client = vim.lsp.get_client_by_id(server.client_id)
+    if client then
+      client:stop()
+      vim.wait(2000, function()
+        return vim.lsp.get_client_by_id(server.client_id) == nil
+      end, 5)
+    end
+    settle()
+  end
+
+  -- attach, and the first answer ---------------------------------------------------
+
+  local buf = open("first.txt")
+  check("before any server, the buffer has no server folds", known(), "none")
+  -- its indentation gives it a fold over the same lines as the server's
+  -- `if` block; closed now, it should still be closed afterwards
+  check("a fold from the indentation, closed before the server is there", folds.close_exact(6, 8), true)
+  local server = standin.new()
+  server.ranges = sends("abi")
+  server.held = true
+  server.attach(buf)
+  server.release(1) -- the answer to `initialize`
+  vim.wait(2000, function()
+    return server.waiting > 0
+  end, 5)
+  settle()
+  check("the server is asked for its ranges as it attaches", #server.asked() >= 1, true)
+  check("until it answers the buffer has no server folds", { known(), rebuilt }, { "none", {} })
+  server.release()
+  settle()
+  server.release() -- and whatever was asked meanwhile
+  settle()
+  check("its answer becomes the buffer's folds, each through its closer", known(), makes("abi"))
+  check("the rebuild is announced, once", rebuilt, { buf })
+  check("a fold closed before the first answer is closed after it", spans(folds.closed(0)), "6..8")
+  vim.cmd("normal! zR")
+  server.held = false
+
+  -- an edit, and the answer to it -----------------------------------------------------
+
+  server.ranges = sends("ab", 1) -- what the server makes of the new text: no `if` any more
+  edit(server, buf)
+  check("after an edit the server's new answer replaces the old", known(), makes("ab", 1))
+  check("a later answer is no rebuild to announce", #rebuilt, 1)
+
+  -- answers that come too late ---------------------------------------------------------
+
+  server.held = true
+  server.ranges = sends("a", 2) -- the answer to the first of two edits
+  edit(server, buf)
+  check("with the answer held, the folds have only moved with the text", known(), makes("ab", 2))
+  server.ranges = sends("b", 3) -- and to the second
+  edit(server, buf)
+  check("answers are waiting for both edits", server.waiting >= 2, true)
+  server.release(server.waiting - 1)
+  settle()
+  check("an answer for a text that has changed since is not used", known(), makes("ab", 3))
+  server.release()
+  settle()
+  check("the answer for the text as it stands is", known(), makes("b", 3))
+  -- the other way round: the newer answer first, then the older
+  server.ranges = sends("ab", 4)
+  edit(server, buf)
+  server.ranges = sends("a", 5)
+  edit(server, buf)
+  server.release_newest()
+  settle()
+  check("a newer answer that arrives first is used", known(), makes("a", 5))
+  server.release()
+  settle()
+  check("and the older one arriving after it changes nothing", known(), makes("a", 5))
+  server.held = false
+
+  -- answers that are no ranges -----------------------------------------------------------
+
+  server.error = { code = -32801, message = "content modified" }
+  edit(server, buf)
+  check("an error for an answer leaves the folds there are, moved with the text", known(), makes("a", 6))
+  server.error = nil
+  server.ranges = vim.NIL
+  edit(server, buf)
+  check("a null answer is an answer: no ranges", known(), "")
+  server.ranges = sends("a", 8)
+  edit(server, buf)
+  check("ranges again", known(), makes("a", 8))
+  server.ranges = {}
+  edit(server, buf)
+  check("an empty answer is an answer too", known(), "")
+  stop(server)
+
+  -- an empty first answer: whatever folded the buffer before goes on doing it
+  buf = open("empty.txt")
+  local quiet = standin.new()
+  quiet.attach(buf)
+  settle()
+  check("a server with nothing to say at first leaves the buffer to the other sources", known(), "none")
+  check("which still fold it", vim.fn.foldlevel(7) > 0, true)
+  quiet.ranges = sends("a", 1)
+  edit(quiet, buf)
+  check("until it has something to say", known(), makes("a", 1))
+  stop(quiet)
+  buf = open("failing.txt")
+  local failing = standin.new()
+  failing.error = { code = -32603, message = "internal error" }
+  failing.attach(buf)
+  settle()
+  check("a server that fails at first leaves the buffer to the other sources too", known(), "none")
+  stop(failing)
+
+  -- nonsense for an answer ----------------------------------------------------------------
+
+  buf = open("nonsense.txt")
+  local careless = standin.new()
+  careless.ranges = {
+    { startLine = 0, endLine = 1 },
+    { startLine = 4, endLine = 400 }, -- past the last line
+    { startLine = 300, endLine = 310 }, -- nowhere in the buffer
+    { startLine = 2 }, -- no end
+    { endLine = 3 }, -- no start
+    { startLine = "5", endLine = "6" }, -- not numbers
+    { startLine = 7, endLine = 5 }, -- backwards
+    { startLine = 4.5, endLine = 7 }, -- between two lines
+    { startLine = 0, endLine = 1.5 },
+    { startLine = -1, endLine = 2 }, -- before the first line
+    "a string",
+    7,
+    { startLine = 5, endLine = 6, kind = 7 }, -- a kind that is no name
+  }
+  careless.attach(buf)
+  settle()
+  check("what can be used of a careless answer is used: a range past the end stops at the end", known(), makes("abi"))
+  check("a kind that is not a name is no kind", ranges.kind(0, 6, 8), nil)
+  careless.ranges = "no list at all"
+  edit(careless, buf)
+  check("an answer that is no list is an answer with no ranges", known(), "")
+  stop(careless)
+
+  -- a second server ---------------------------------------------------------------------------
+
+  buf = open("two.txt")
+  local one, two = standin.new(), standin.new()
+  one.ranges = sends("a")
+  two.ranges = sends("bi")
+  one.attach(buf)
+  two.attach(buf)
+  settle()
+  check("two servers' ranges are one set of folds", known(), makes("abi"))
+  local asked = #one.asked()
+  stop(two)
+  check("with one of them gone the folds are the other's alone, asked for again", {
+    known(),
+    #one.asked() - asked,
+  }, { makes("a"), 1 })
+  -- a server that does not fold comes and goes: nothing to ask anyone
+  asked = #one.asked()
+  local mute = standin.new()
+  mute.capabilities.foldingRangeProvider = nil
+  mute.attach(buf)
+  settle()
+  stop(mute)
+  check("a server that does not fold changes nothing by coming or going, and nobody is asked", {
+    known(),
+    #mute.asked(),
+    #one.asked() - asked,
+  }, { makes("a"), 0, 0 })
+  -- the last server that folds goes, one that does not stays
+  local bystander = standin.new()
+  bystander.capabilities.foldingRangeProvider = nil
+  bystander.attach(buf)
+  settle()
+  stop(one)
+  check("with the last one that folds gone it has none, whoever else stays", known(), "none")
+  check("and the other sources fold it again", vim.fn.foldlevel(8) > 0, true)
+  stop(bystander)
+
+  -- a buffer wiped with an answer on its way --------------------------------------------------
+
+  buf = open("wiped.txt")
+  local loyal = standin.new()
+  loyal.ranges = sends("abi")
+  loyal.attach(buf)
+  settle()
+  loyal.held = true
+  edit(loyal, buf)
+  vim.cmd("bwipeout!")
+  loyal.release()
+  settle()
+  check("a buffer wiped while an answer was on its way is simply gone", ranges.has(buf), false)
+  stop(loyal)
+
+  -- a file read again: Neovim takes its servers away and gives them back ---------------------
+
+  vim.filetype.add({ extension = { sfx = "standinft" } })
+  local again = standin.new()
+  again.ranges = sends("abi")
+  again.enable({ "standinft" })
+  buf = open("reload.sfx")
+  vim.wait(2000, function()
+    return ranges.has(0)
+  end, 5)
+  check("a server named for a filetype folds a file of it", known(), makes("abi"))
+  rebuilt = {}
+  again.held = true
+  vim.fn.writefile({ "fn c() {", "  w", "}" }, dir .. "/reload.sfx")
+  vim.cmd("silent edit!")
+  vim.wait(2000, function()
+    return again.waiting > 0
+  end, 5)
+  settle()
+  check("a file read again has no server folds until its server is back and has answered", known(), "none")
+  again.ranges = sends("a")
+  again.release()
+  vim.wait(2000, function()
+    again.release()
+    return ranges.has(0)
+  end, 10)
+  check("and then the folds of what was read", known(), makes("a"))
+  check("which is a rebuild, and announced", rebuilt, { buf })
+  again.held = false
+  settle()
+
+  -- changed on disk and read again by Neovim itself: the buffer stays, its
+  -- server stays, and Vim keeps its closed folds
+  check("a fold closed by hand", folds.close_exact(1, 3), true)
+  rebuilt = {}
+  local before_disk = { asked = #again.asked() }
+  again.held = true
+  again.ranges = sends("a", 1)
+  vim.fn.writefile({ "// new on disk", "fn c() {", "  w", "}" }, dir .. "/reload.sfx")
+  vim.cmd("silent checktime")
+  vim.wait(2000, function()
+    return #again.asked() > before_disk.asked
+  end, 5)
+  settle()
+  check("a file changed on disk is read again, and the server asked about it", {
+    vim.api.nvim_buf_line_count(0),
+    #again.asked() - before_disk.asked,
+    known(),
+  }, { 4, 1, "none" })
+  again.release()
+  settle()
+  check("its answer is the buffer's folds, announced as a rebuild", { known(), rebuilt }, { makes("a", 1), { buf } })
+  -- Stock Vim keeps a closed fold through this. Here the fold is gone
+  -- while the server is being asked (the lines fold by indentation for that
+  -- moment, and the fold is not one of those), and nothing puts it back.
+  check("known limit: a fold closed by hand is open after the file changed on disk", spans(folds.closed(0)), "")
+  again.held = false
+  vim.lsp.enable(again.name, false)
+  stop(again)
+
+  -- server folds switched off with an answer on its way -----------------------------------------
+
+  buf = open("late.txt")
+  local late = standin.new()
+  late.ranges = sends("abi")
+  late.held = true
+  late.attach(buf)
+  late.release(1) -- the answer to `initialize`
+  vim.wait(2000, function()
+    return late.waiting > 0
+  end, 5)
+  settle()
+  rebuilt = {}
+  require("crease").setup({ sources = { lsp = false } })
+  late.release()
+  settle()
+  check("an answer that arrives after server folds were switched off is not used", {
+    known(),
+    rebuilt,
+  }, { "none", {} })
+  late.held = false
+  require("crease").setup()
+  settle()
+  check("(switched on again, the same server folds the buffer)", { known(), rebuilt }, { makes("abi"), { buf } })
+  stop(late)
+
+  -- server folds switched off, and on again -----------------------------------------------------
+
+  buf = open("switch.txt")
+  local steady = standin.new()
+  steady.ranges = sends("abi")
+  steady.attach(buf)
+  settle()
+  check("a buffer with server folds", known(), makes("abi"))
+  require("crease").setup({ sources = { lsp = false } })
+  check("setup() with server folds switched off: none, at once", known(), "none")
+  local asked_off, told = #steady.asked(), #steady.told("textDocument/didChange")
+  vim.api.nvim_buf_set_lines(buf, 0, 0, false, { "// above" })
+  vim.wait(2000, function()
+    return #steady.told("textDocument/didChange") > told
+  end, 5)
+  settle()
+  check("and none asked for when the text changes", {
+    known(),
+    #steady.told("textDocument/didChange") - told,
+    #steady.asked() - asked_off,
+  }, { "none", 1, 0 })
+  steady.ranges = sends("abi", 1)
+  require("crease").setup()
+  settle()
+  check("setup() with them on again asks the server that is still there", known(), makes("abi", 1))
+  asked_off = #steady.asked()
+  require("crease").setup()
+  settle()
+  check("setup() once more asks nothing: the buffer's folds are known", {
+    known(),
+    #steady.asked() - asked_off,
+  }, { makes("abi", 1), 0 })
+  stop(steady)
+
+  -- buffers that are no files --------------------------------------------------------------------
+
+  vim.cmd("enew")
+  vim.bo.buftype = "nofile"
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, text)
+  local scratch = standin.new()
+  scratch.ranges = sends("ab")
+  scratch.attach(0)
+  settle()
+  check("a buffer that is no file gets no server folds", { known(), #scratch.asked() }, { "none", 0 })
+  stop(scratch)
+  vim.cmd("bwipeout!")
+
+  -- started the way people start: the server, the plugin and the file ---------------------------
+
+  vim.fn.writefile(text, dir .. "/start.sfx")
+  local server_at_startup = ([[
+    vim.filetype.add({ extension = { sfx = "standinft" } })
+    _G.server = dofile(%q).new()
+    _G.server.ranges = dofile(%q).ranges({ { 0, 1 }, { 4, 7 }, { 5, 6 } })
+    _G.server.enable({ "standinft" })
+  ]]):format(here .. "/server.lua", here .. "/server.lua")
+  local held = [[
+    vim.wait(2000, function()
+      return require("crease.ranges").has(0)
+    end, 5)
+    local out = {}
+    for _, r in ipairs(require("crease.ranges").ranges(0) or {}) do
+      out[#out + 1] = r[1] .. ".." .. r[2]
+    end
+    return table.concat(out, " ")
+  ]]
+  -- the plugin set up in the init, the file on the command line
+  local child =
+    lib.child({ cwd = dir, init = server_at_startup .. "require('crease').setup()\n", args = { "start.sfx" } })
+  check("setup() in the init, a file on the command line: the server's folds", child.lua(held), makes("abi"))
+  check(
+    "in a window that folds the plugin's way",
+    child.lua("return vim.wo.foldexpr"),
+    require("crease.options").foldexpr
+  )
+  check("which Vim holds", child.lua("return { vim.fn.foldlevel(1), vim.fn.foldlevel(7) }"), { 1, 2 })
+  child.stop()
+  -- the plugin set up late: the server has the buffer already, and no
+  -- LspAttach is coming
+  child = lib.child({ cwd = dir, init = server_at_startup, args = { "start.sfx" } })
+  child.lua("vim.wait(2000, function() return #vim.lsp.get_clients({ bufnr = 0 }) == 1 end, 5)")
+  check(
+    "before a late setup() the buffer has no server folds",
+    child.lua("return require('crease.ranges').has(0)"),
+    false
+  )
+  child.lua("require('crease').setup()")
+  check("a late setup() asks the servers that are already there", child.lua(held), makes("abi"))
+  check("and Vim holds their folds", child.lua("return { vim.fn.foldlevel(1), vim.fn.foldlevel(7) }"), { 1, 2 })
+  child.stop()
+end)
