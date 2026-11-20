@@ -2,10 +2,10 @@
 
 Folds for Neovim that read like the code they hide.
 
-**Status: early.** `setup()` gives every buffer folds from its language
-server, from treesitter or from its indentation, with the closing bracket
-inside the fold. The fold line, the caret and remembered folds are not here
-yet, and nothing is mapped: folds are opened and closed with Vim's own keys.
+**Status: early.** `setup()` gives a file folds from its language server
+(with the closing bracket inside the fold), from treesitter, or from its
+indentation. The fold line, the caret and remembered folds are not here yet,
+and nothing is mapped: folds are opened and closed with Vim's own keys.
 
 ## What it will do
 
