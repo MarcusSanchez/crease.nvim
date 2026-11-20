@@ -50,6 +50,7 @@ local api = vim.api
 ---@field ranges crease.Range[]? the server's ranges, normalised; neighbours may share a line
 ---@field owners table<integer, "start"|"end"> who gets a shared row: the range starting or the one ending there
 ---@field levels table<integer, { [1]: integer, [2]: string? }>? row -> level and ">" where a fold starts, from the resolved ranges
+---@field moved true? lines have come or gone since the levels were worked out
 
 local states = {} ---@type table<integer, crease.State>
 
@@ -353,7 +354,7 @@ function M.levels(ranges)
 end
 
 local function relevel(st)
-  st.levels = M.levels(M.resolve(st.ranges, st.owners))
+  st.levels, st.moved = M.levels(M.resolve(st.ranges, st.owners)), nil
 end
 
 -- the fold expression -----------------------------------------------------------
@@ -385,6 +386,9 @@ local function level(lnum)
   local buf = api.nvim_get_current_buf()
   local st = states[buf]
   if st and st.levels then
+    if st.moved then
+      relevel(st) -- lines came or went since the levels were worked out
+    end
     local l = st.levels[lnum - 1]
     return l and ((l[2] or "") .. l[1]) or "0"
   end
@@ -452,9 +456,16 @@ end
 --- closed by the update is opened again.
 local function foldupdate(buf)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-    if vim.wo[win].foldmethod == "expr" and api.nvim_win_get_tabpage(win) == api.nvim_get_current_tabpage() then
+    if vim.wo[win].foldmethod == "expr" then
       local before = folds.closed_set(win)
-      pcall(vim._foldupdate, win, 0, api.nvim_buf_line_count(buf))
+      -- Neovim's own function for this is not public. Should it go, or
+      -- change, setting the fold method again has Vim do the same work
+      -- (7 ms on 5,000 lines, either way).
+      if not pcall(vim._foldupdate, win, 0, api.nvim_buf_line_count(buf)) then
+        api.nvim_win_call(win, function()
+          vim.cmd("noautocmd setlocal foldmethod=expr")
+        end)
+      end
       api.nvim_win_call(win, function()
         for _ = 1, 10 do -- opening one may reveal another closed inside it
           local opened = false
@@ -483,36 +494,65 @@ local function foldupdate(buf)
   end
 end
 
-local update_pending = {} ---@type table<integer, true?>
+local waiting = {} ---@type table<integer, (fun())[]> buffers whose folds wait for typing to end, and what is to follow
 
---- Re-evaluate the folds now, or after insert mode ends (folds can't be
---- rebuilt while typing).
-local function update(buf)
-  if api.nvim_get_mode().mode:match("^i") then
-    if not update_pending[buf] then
-      update_pending[buf] = true
-      api.nvim_create_autocmd("InsertLeave", {
-        buffer = buf,
-        once = true,
-        callback = function()
-          update_pending[buf] = nil
-          if states[buf] then
-            foldupdate(buf)
-          end
-        end,
-      })
+--- Vim rebuilds no folds in Insert or Replace mode, in any window.
+local function typing()
+  return api.nvim_get_mode().mode:match("^[iR]") ~= nil
+end
+
+--- Re-evaluate the buffer's folds, then call `after`: now, or once the
+--- typing has ended (by <Esc>, CTRL-C or CTRL-O, in whichever buffer).
+---@param buf integer
+---@param after? fun()
+local function update(buf, after)
+  if not typing() then
+    foldupdate(buf)
+    if after then
+      after()
     end
     return
   end
-  foldupdate(buf)
+  waiting[buf] = waiting[buf] or {}
+  if after then
+    table.insert(waiting[buf], after)
+  end
+  -- (one autocommand, however many are waiting: the group is cleared)
+  api.nvim_create_autocmd("ModeChanged", {
+    group = api.nvim_create_augroup("crease_rebuild", { clear = true }),
+    callback = function()
+      if typing() then
+        return
+      end
+      local due = waiting
+      waiting = {}
+      for due_buf, followers in pairs(due) do
+        if api.nvim_buf_is_valid(due_buf) then
+          foldupdate(due_buf)
+          for _, follow in ipairs(followers) do
+            follow()
+          end
+        end
+      end
+      return true -- done: the autocommand goes
+    end,
+  })
 end
 
---- Shift the state for lines inserted or deleted since the last answer,
---- so folds don't jump while the next one is on its way.
-local function shift(st, start_row, old_rows, new_rows)
+--- Move the ranges with their lines when lines come or go, so that folds
+--- do not jump while the server's next answer is on its way. The levels
+--- are worked out again from the moved ranges when Vim next asks for one.
+--- A change that starts inside a line (Enter at the end of one, a join)
+--- leaves that line where it is: the lines after it are the ones that come
+--- or go.
+local function shift(st, start_row, start_col, old_rows, new_rows)
   local delta = new_rows - old_rows
   if delta == 0 or not st.levels then
     return
+  end
+  local changed = start_row -- the first row the change touched
+  if start_col > 0 then
+    start_row = start_row + 1
   end
   local function moved(row)
     if row < start_row then
@@ -521,28 +561,24 @@ local function shift(st, start_row, old_rows, new_rows)
       return row + delta
     end
   end
-  local levels, owners = {}, {}
-  for row, l in pairs(st.levels) do
-    local to = moved(row)
-    if to then
-      levels[to] = l
-    end
-  end
+  local owners = {}
   for row, who in pairs(st.owners) do
     local to = moved(row)
     if to then
       owners[to] = who
     end
   end
+  -- a range that lost its first line starts where the text after the gap
+  -- now is, one that lost its last line ends before the gap, and one left
+  -- with a single line is gone
+  local ranges = {}
   for _, r in ipairs(st.ranges) do
-    r.s, r.e = moved(r.s) or start_row, moved(r.e) or start_row
-  end
-  if delta > 0 then
-    for row = start_row, start_row + delta - 1 do
-      levels[row] = { -1 } -- undefined: the lower of the neighbours' levels
+    r.s, r.e = moved(r.s) or changed, moved(r.e) or start_row - 1
+    if r.e > r.s then
+      ranges[#ranges + 1] = r
     end
   end
-  st.levels, st.owners = levels, owners
+  st.ranges, st.owners, st.moved = ranges, owners, true
 end
 
 -- fold kinds closed when a file opens, as JetBrains collapses imports
@@ -716,12 +752,13 @@ local function request(buf)
     local closed = first and folds.snapshot(buf) or nil
     st.ranges = M.normalize(ranges, lines, vim.bo[buf].filetype)
     relevel(st)
-    update(buf)
-    if first then
-      folds.restore(buf, closed)
-      api.nvim_exec_autocmds("User", { pattern = "CreaseRebuilt", modeline = false, data = { buf = buf } })
-      autofold(buf)
-    end
+    update(buf, first and function()
+      if states[buf] == st then -- (the server may have gone while this waited)
+        folds.restore(buf, closed)
+        api.nvim_exec_autocmds("User", { pattern = "CreaseRebuilt", modeline = false, data = { buf = buf } })
+        autofold(buf)
+      end
+    end or nil)
   end)
 end
 
@@ -864,6 +901,7 @@ function M.setup()
     -- below listens for more
     for buf in pairs(states) do
       states[buf] = nil
+      update(buf)
     end
     return
   end
@@ -877,11 +915,11 @@ function M.setup()
       local st = { owners = {} }
       states[buf] = st
       api.nvim_buf_attach(buf, false, {
-        on_bytes = function(_, _, _, start_row, _, _, old_row, _, _, new_row)
+        on_bytes = function(_, _, _, start_row, start_col, _, old_row, _, _, new_row)
           if states[buf] ~= st then
             return true
           end
-          shift(st, start_row, old_row, new_row)
+          shift(st, start_row, start_col, old_row, new_row)
         end,
         on_reload = function()
           if states[buf] == st then
@@ -946,7 +984,7 @@ function M.setup()
       states[ev.buf] = nil -- back to treesitter's folds
       vim.schedule(function()
         if api.nvim_buf_is_valid(ev.buf) then
-          foldupdate(ev.buf)
+          update(ev.buf)
         end
       end)
     end,
