@@ -8,9 +8,15 @@
 --
 -- Stock Neovim bundles few parsers (c, lua, markdown, vim, vimdoc, query).
 -- CREASE_TEST_RUNTIME names more: a list of directories, separated by ":",
--- each holding `parser/<lang>.so` or `queries/<lang>/*.scm` the way a
--- runtimepath entry does. They go after Neovim's own, so a bundled parser
--- keeps its bundled queries.
+-- that join the runtimepath ahead of Neovim's own, where an nvim-treesitter
+-- install sits for its users. Two are worth naming:
+--  - the directory parsers were installed into (`parser/<lang>.so` with
+--    `queries/<lang>/`), which then replaces a bundled parser and its
+--    queries together;
+--  - nvim-treesitter itself: its plugin files tell Neovim which parser a
+--    filetype uses (typescriptreact is tsx, sh is bash) and define the
+--    predicates its queries need.
+-- Without the variable the bench has the bundled parsers only.
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h")
 
 --- A path as a 'runtimepath' entry: the option is a comma-separated list.
@@ -22,10 +28,11 @@ end
 -- split on every comma, escaped or not, and drop what they take for a
 -- repeated entry: two directories under one path with a comma in it would
 -- lose the second.
-local rtp = { entry(root), vim.o.runtimepath }
+local rtp = { entry(root) }
 for dir in (vim.env.CREASE_TEST_RUNTIME or ""):gmatch("[^:]+") do
   rtp[#rtp + 1] = entry(dir)
 end
+rtp[#rtp + 1] = vim.o.runtimepath
 vim.o.runtimepath = table.concat(rtp, ",")
 
 vim.o.swapfile = false
