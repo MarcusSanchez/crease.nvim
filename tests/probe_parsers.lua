@@ -18,7 +18,7 @@ local languages = {
 lib.suite({}, function(t)
   for _, case in ipairs(languages) do
     local filetype, lang, lines, at, group = unpack(case)
-    if not vim.treesitter.language.add(lang) then
+    if not vim.treesitter.language.add(lang) and filetype ~= "lua" and filetype ~= "markdown" then
       t.skip("no " .. lang .. " parser")
     else
       local buf = vim.api.nvim_create_buf(true, false)
