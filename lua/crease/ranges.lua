@@ -32,7 +32,9 @@
 -- Beyond that nothing closes a fold by itself: imports close when a file
 -- opens (JetBrains does the same), and a fold Vim creates closed after an
 -- edit (it does, whenever another fold is closed) is opened again.
+local config = require("crease.config")
 local folds = require("crease.folds")
+local guard = require("crease.guard")
 local languages = require("crease.languages")
 
 local M = {}
@@ -363,28 +365,42 @@ local function indent_level(lnum)
   return tostring(math.floor(vim.fn.indent(lnum) / vim.fn.shiftwidth()))
 end
 
---- Whether treesitter can fold the current buffer: a parser for its
---- filetype, and a folds query for that parser.
-local function treesitter_folds()
-  local lang = vim.treesitter.language.get_lang(vim.bo.filetype)
-  if not lang or not vim.treesitter.language.add(lang) then
-    return false
+--- Whether treesitter can fold each buffer asked about so far: a parser
+--- for its filetype, and a folds query for that parser. The fold expression
+--- asks once per line, so the answer is kept until the filetype changes.
+local treesitter = {} ---@type table<integer, boolean>
+
+local function treesitter_folds(buf)
+  local known = treesitter[buf]
+  if known == nil then
+    local filetype = vim.bo[buf].filetype
+    local lang = filetype ~= "" and vim.treesitter.language.get_lang(filetype) or nil
+    known = lang ~= nil and vim.treesitter.language.add(lang) == true and vim.treesitter.query.get(lang, "folds") ~= nil
+    treesitter[buf] = known
   end
-  return vim.treesitter.query.get(lang, "folds") ~= nil
+  return known
 end
 
---- 'foldexpr': server levels, else treesitter's, else indentation.
-function M.foldexpr(lnum)
-  lnum = lnum or vim.v.lnum
-  local st = states[api.nvim_get_current_buf()]
+local function level(lnum)
+  local buf = api.nvim_get_current_buf()
+  local st = states[buf]
   if st and st.levels then
     local l = st.levels[lnum - 1]
     return l and ((l[2] or "") .. l[1]) or "0"
   end
-  if treesitter_folds() then
+  local sources = config.options.sources
+  if sources.treesitter and treesitter_folds(buf) then
     return vim.treesitter.foldexpr(lnum)
   end
-  return indent_level(lnum)
+  return sources.indent and indent_level(lnum) or "0"
+end
+
+--- 'foldexpr': server levels, else treesitter's, else indentation, as far
+--- as the `sources` option allows. An error in here would be swallowed by
+--- Neovim and leave a file without folds and without a word: it is kept
+--- for :checkhealth, said once, and the line gets level 0.
+function M.foldexpr(lnum)
+  return guard.call("the fold expression", "0", level, lnum or vim.v.lnum)
 end
 
 --- The buffer's state, 0 meaning the current buffer.
@@ -809,16 +825,32 @@ end
 function M.setup()
   -- a runtime ftplugin (lua's sets treesitter's) swaps the window's fold
   -- expression; ours, the global one, is the buffer's
+  local expression = api.nvim_create_augroup("crease_expression", { clear = true })
   api.nvim_create_autocmd("FileType", {
-    group = api.nvim_create_augroup("crease_expression", { clear = true }),
-    callback = function()
+    group = expression,
+    callback = function(ev)
+      treesitter[ev.buf] = nil -- another filetype, another parser
       local ours = vim.go.foldexpr
       if ours:find("crease", 1, true) and vim.wo.foldexpr ~= ours then
         vim.wo[0][0].foldexpr = ours
       end
     end,
   })
+  api.nvim_create_autocmd("BufWipeout", {
+    group = expression,
+    callback = function(ev)
+      treesitter[ev.buf] = nil
+    end,
+  })
   local group = api.nvim_create_augroup("crease_ranges", { clear = true })
+  if not config.options.sources.lsp then
+    -- no server folds: what was learned from one is dropped, and nothing
+    -- below listens for more
+    for buf in pairs(states) do
+      states[buf] = nil
+    end
+    return
+  end
   api.nvim_create_autocmd("LspAttach", {
     group = group,
     callback = function(ev)

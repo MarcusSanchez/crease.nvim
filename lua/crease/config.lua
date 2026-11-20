@@ -6,6 +6,10 @@ local M = {}
 ---@field treesitter boolean treesitter's fold queries
 ---@field indent boolean indentation, in files with no parser
 
+---@class crease.Options which Vim options setup() takes over; false for none of them
+---@field foldexpr boolean 'foldmethod' and 'foldexpr': the plugin's folds, in every window
+---@field foldlevel boolean 'foldlevel' to 99 if it is still 0: no fold closed as a file opens
+
 ---@class crease.Persist
 ---@field enabled boolean closed folds survive closing the file
 ---@field dir string where they are kept, one file per path
@@ -25,6 +29,7 @@ local M = {}
 
 ---@class crease.Config
 ---@field sources crease.Sources
+---@field options crease.Options
 ---@field close_imports boolean close import runs when a file opens
 ---@field persist crease.Persist
 ---@field line crease.Line
@@ -33,6 +38,7 @@ local M = {}
 ---@field integrations crease.Integrations
 M.defaults = {
   sources = { lsp = true, treesitter = true, indent = true },
+  options = { foldexpr = true, foldlevel = true },
   close_imports = true,
   persist = { enabled = true, dir = vim.fn.stdpath("state") .. "/crease" },
   line = { enabled = true },
@@ -48,7 +54,11 @@ M.options = vim.deepcopy(M.defaults)
 ---@param opts? table
 ---@return crease.Config
 function M.set(opts)
-  M.options = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts or {})
+  opts = vim.deepcopy(opts or {})
+  if opts.options == false then
+    opts.options = { foldexpr = false, foldlevel = false }
+  end
+  M.options = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts)
   return M.options
 end
 

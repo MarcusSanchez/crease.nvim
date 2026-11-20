@@ -5,11 +5,8 @@ local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. 
 local ranges = require("crease.ranges")
 local folds = require("crease.folds")
 
--- what a config sets: one fold expression everywhere, every fold open
-vim.o.foldmethod = "expr"
-vim.o.foldexpr = "v:lua.require'crease.ranges'.foldexpr()"
-vim.o.foldlevel = 99
-ranges.setup()
+-- as someone's config would, before any file is open
+require("crease").setup()
 local rebuilt = {}
 -- the folding requests made so far: the latest one's id, and which are done
 local asked, done = 0, {}

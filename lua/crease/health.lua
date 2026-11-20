@@ -8,6 +8,14 @@ function M.check()
   else
     vim.health.error("Neovim 0.11 or newer is required")
   end
+  -- what Neovim would have swallowed
+  local errors = require("crease.guard").errors
+  if next(errors) == nil then
+    vim.health.ok("No errors in the fold expression")
+  end
+  for what, err in pairs(errors) do
+    vim.health.error(what .. " failed", vim.split(err, "\n"))
+  end
 end
 
 return M
