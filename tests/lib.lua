@@ -17,8 +17,10 @@ local M = {}
 function M.open(path)
   local logf = assert(io.open(path, "w"))
   local t = { checks = 0, skips = 0 } ---@type tests.Helpers
+  -- one line each: the runner reads the log by what a line starts with, so
+  -- a line break in a name or a value must not start a line of its own
   function t.log(s)
-    logf:write(s, "\n")
+    logf:write((s:gsub("\n", "\\n")), "\n")
     logf:flush()
   end
   function t.check(name, got, want)
@@ -54,8 +56,14 @@ function M.skip(reason)
 end
 
 --- Run a suite: its checks go to the log tests/run.sh named, then DONE,
---- or the error that stopped it (a suite that checked nothing has not
---- passed). Neovim quits either way.
+--- or the error that stopped it, then QUIT once Neovim has left cleanly. A
+--- suite that checked nothing has not passed.
+---
+--- A suite waits for what it starts: Neovim quits when the body returns,
+--- and a timer due later never fires. An error outside the body (in a
+--- callback, an autocommand, a mapping) does not stop it either; Neovim
+--- prints such errors, and the runner fails a suite whose Neovim printed
+--- anything.
 ---
 --- The body runs once Neovim has started. A suite is loaded by a startup
 --- command, which Neovim executes before VimEnter, with "vim_starting"
@@ -63,15 +71,26 @@ end
 ---@param body fun(t: tests.Helpers)
 ---@param deadline? integer ms before the suite is given up on (50000)
 function M.run(body, deadline)
+  -- a second body would start a second log over the first one's results
+  assert(not M.running, "a suite file calls lib.run() or lib.suite() once")
+  M.running = true
   local t = M.open(assert(vim.env.CREASE_LOG, "CREASE_LOG is not set: run the suites through tests/run.sh"))
   local function finish(line)
     t.log(line)
-    -- every process this Neovim started ends with it: quitting shuts down
+    -- An error in an exit autocommand is printed nowhere, and it stops the
+    -- exit autocommands after it. This one is the last, so the line it logs
+    -- says that all of them ran; the runner looks for it.
+    -- It also ends every process this Neovim started: quitting shuts down
     -- the servers that are up, but one that never answered its first
-    -- request is not among them and would outlive the run
-    for _, pid in ipairs(vim.api.nvim_get_proc_children(vim.fn.getpid())) do
-      pcall(vim.uv.kill, pid, "sigterm")
-    end
+    -- request is not among them and would outlive the run.
+    vim.api.nvim_create_autocmd("VimLeave", {
+      callback = function()
+        for _, pid in ipairs(vim.api.nvim_get_proc_children(vim.fn.getpid())) do
+          pcall(vim.uv.kill, pid, "sigkill")
+        end
+        t.log("QUIT")
+      end,
+    })
     vim.cmd("qall!")
   end
   local function start()
@@ -79,6 +98,10 @@ function M.run(body, deadline)
       finish(("ERROR: not finished after %d seconds"):format((deadline or 50000) / 1000))
     end, deadline or 50000)
     local ok, err = pcall(body, t)
+    -- what the body's last step scheduled runs before the verdict
+    vim.wait(20, function()
+      return false
+    end)
     if not ok and type(err) == "table" and err.skip then
       t.skip(err.skip)
       ok = true
@@ -115,6 +138,7 @@ function M.answer(ranges)
 end
 
 ---@class tests.Suite : tests.Helpers
+---@field fixtures string the run's copy of tests/fixtures, as a real path
 ---@field client? vim.lsp.Client the server, attached to the current buffer
 ---@field request fun(method: string, params: table): any the server's answer
 
@@ -134,6 +158,11 @@ function M.suite(opts, body)
   M.run(function(t)
     ---@cast t tests.Suite
     local fixtures = assert(vim.env.CREASE_FIXTURES, "CREASE_FIXTURES is not set: this suite needs tests/run.sh")
+    t.fixtures = assert(vim.uv.fs_realpath(fixtures), "no fixtures at " .. fixtures)
+    assert(
+      t.fixtures ~= vim.uv.fs_realpath(vim.env.CREASE_ROOT .. "/tests/fixtures"),
+      "the suite would run in the repository's own fixtures, not in a copy"
+    )
     vim.cmd.cd(vim.fn.fnameescape(fixtures .. (opts.dir and ("/" .. opts.dir) or "")))
     if not opts.server then
       if opts.file then
