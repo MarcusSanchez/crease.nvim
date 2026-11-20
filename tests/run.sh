@@ -29,10 +29,22 @@ case ${1:-} in
     fi ;;
 esac
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/crease-tests.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+# The work directory holds everything a run writes and is removed at the
+# end. Nothing is removed that was not made here, by this name: with no
+# usable TMPDIR, mktemp fails, and an empty path must never reach `rm -rf`
+# by way of `cd ""`, which is the directory the run was started from.
+work=$(mktemp -d "${TMPDIR:-/tmp}/crease-tests.XXXXXX") || work=
+if [[ -z $work || ! -d $work ]]; then
+  echo "tests/run.sh: cannot make a temporary directory under ${TMPDIR:-/tmp}" >&2
+  exit 2
+fi
 # the real path: a server names files by it, whatever link led here
-work=$(cd "$work" && pwd -P)
+work=$(cd "$work" && pwd -P) || work=
+case $work in
+  */crease-tests.*) ;;
+  *) echo "tests/run.sh: unexpected temporary directory '$work'" >&2; exit 2 ;;
+esac
+trap 'case $work in */crease-tests.*) rm -rf "$work" ;; esac' EXIT
 passed=0 failed=0 skipped=0
 
 # The plugin joins the runtimepath and the suite is loaded from Lua, with the
