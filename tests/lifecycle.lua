@@ -393,6 +393,30 @@ lib.run(function(t)
   -- while the server is being asked (the lines fold by indentation for that
   -- moment, and the fold is not one of those), and nothing puts it back.
   check("known limit: a fold closed by hand is open after the file changed on disk", spans(folds.closed(0)), "")
+
+  -- an answer asked for before the file was read again is for the old text
+  again.ranges = sends("abi") -- nonsense for this file, and held
+  edit(again, buf)
+  vim.cmd("silent write")
+  local old_answers = again.waiting
+  again.ranges = sends("a", 2)
+  local asked_again = #again.asked()
+  vim.fn.writefile({ "// newer", "// new on disk", "fn c() {", "  w", "}" }, dir .. "/reload.sfx")
+  vim.cmd("silent checktime")
+  vim.wait(2000, function()
+    return #again.asked() > asked_again
+  end, 5)
+  settle()
+  again.release(old_answers)
+  settle()
+  check("an answer asked for before the file was read again is not used for what was read", {
+    old_answers > 0,
+    vim.api.nvim_buf_line_count(0),
+    known(),
+  }, { true, 5, "none" })
+  again.release()
+  settle()
+  check("the one asked for after it is", known(), makes("a", 2))
   again.held = false
   vim.lsp.enable(again.name, false)
   stop(again)
