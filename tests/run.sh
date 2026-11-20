@@ -24,7 +24,7 @@ status=0
 # paths passed in the environment: they may hold spaces, or commas (escaped
 # for 'runtimepath', which is a comma-separated list). A suite that fails
 # to load (a syntax error) is logged and ends the run at once.
-prepend='lua vim.opt.runtimepath:prepend((vim.env.CREASE_ROOT:gsub(",", "\\,")))'
+prepend='lua vim.o.runtimepath = vim.env.CREASE_ROOT:gsub(",", "\\,") .. "," .. vim.o.runtimepath'
 load='lua local ok, err = pcall(dofile, vim.env.CREASE_SUITE)
   if not ok then
     local f = assert(io.open(vim.env.CREASE_LOG, "a"))
