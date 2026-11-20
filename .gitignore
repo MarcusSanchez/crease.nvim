@@ -1,1 +1,4 @@
 /doc/tags
+# a server run in a fixture leaves these behind
+/tests/fixtures/rust/target/
+/tests/fixtures/rust/Cargo.lock
