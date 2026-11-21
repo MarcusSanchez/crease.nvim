@@ -49,6 +49,9 @@ Every option is optional. The defaults: >lua
       -- draw a closed fold as a line of code (|crease-line|); in Go, a
       -- folded error check as the one line it is
       line = { enabled = true, go_error_check = true },
+      -- languages beside those built in, or one of those said anew, by
+      -- filetype (|crease-languages|)
+      languages = {},
     })
 <
 A name that is no option, or a value of the wrong kind, is an error, and
@@ -200,6 +203,92 @@ that group's colour as well: >vim
 
 If the fold line fails, the fold is drawn as Vim draws it, and the error
 is kept for |:checkhealth|.
+
+==============================================================================
+LANGUAGES                                                   *crease-languages*
+
+Most languages need nothing said of them: their servers name the folds, and
+brackets close them. Two things are a language's own, and the plugin knows
+them for a few:
+
+- The words that delimit blocks where brackets do not: Lua's (`end`,
+  `until`) and the shells' (`fi`, `done`, `esac`; the filetypes `sh`,
+  `bash` and `zsh`). A server stops a fold a line short of what closes it,
+  and the plugin puts the closer inside the fold: for that it has to know
+  a closing word when it meets one.
+- The regions treesitter is to add where a server names too few: JSX
+  elements (the parsers `tsx` and `javascript`), the preprocessor's
+  conditionals and runs of `#include` (`c` and `cpp`), and the bracketed
+  regions of Gleam.
+
+`languages` adds a language to these, or says one of them anew, by
+filetype: >lua
+
+    require("crease").setup({
+      languages = {
+        -- Lua, as it is built in
+        lua = {
+          keywords = {
+            open = { "function", "then", "do", "repeat", "else" },
+            close = { "end", "until" },
+            lead = { "end", "until", "else", "elseif" },
+            head = { "then", "do" },
+          },
+        },
+        -- C, as it is built in
+        c = {
+          treesitter = {
+            nodes = "[(preproc_ifdef) (preproc_if)] @e",
+            runs = { query = "(preproc_include) @e", kind = "imports" },
+          },
+        },
+      },
+    })
+<
+`keywords` holds lists of words, each of letters only:
+
+`open`          Words that open a block, and
+`close`         words that close one. They are counted over a fold's lines
+                as brackets are: a fold that leaves a block open takes the
+                line below it, if that line starts with a word of `lead`.
+`lead`          Words a line starts with where it closes a block or one of
+                its branches (`end`, `fi`, `else`). The fold line shows
+                such a word as what closes the fold: `if x then ... end`.
+                Where not given: the words of `close`.
+`head`          Words that end a statement's head where the head wrapped
+                before them: `if a and`, `b`, `then` reads
+                `if a and ... then`. Where not given: none.
+
+`treesitter` holds queries for the parser of the filetype. They add to the
+folds a server gives; a file that no server folds has treesitter's own
+folds, and these are not asked.
+
+`nodes`         Every node the query captures is a fold, from its first
+                line to its last. One that crosses a fold of the server's
+                is left out.
+`runs`          `query` and `kind`: the nodes the query captures, where
+                they stand on lines that follow one another, are one fold
+                of that kind. Folds of the kind "imports" are closed when
+                a file opens (`close_imports`) and read as their first
+                word and dots: `#include ...`.
+
+Either part may be false, for none: `languages = { c = { treesitter =
+false } }` leaves C to its server. A part that is not named stays as it is
+built in.
+
+A language is named by the filetype of its files, as 'filetype' has it:
+`typescriptreact`, not `tsx`. Each filetype is said by itself: `bash` is
+not `sh`, and what is given for one is not given for the other. A filetype
+of several parts (`lua.luau`) is known by the first of them that is known.
+
+A query that the parser does not know adds nothing. What setup() is told
+of a language reaches the fold line at once, and the folds of a file that
+is already open when its server next answers: at the next change to its
+text.
+
+Not a language's own, and so not in these tables: the preprocessor's
+conditionals (`#if` to `#endif`) and tags (`<div>` to `</div>`) are told
+by the text of a line, in any filetype.
 
 ==============================================================================
 FUNCTIONS                                                   *crease-functions*

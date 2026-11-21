@@ -19,6 +19,16 @@ local M = {}
 ---@field enabled boolean draw closed folds as a line of code; off leaves 'foldtext' alone
 ---@field go_error_check boolean Go: a folded error check reads as the one line it is, `if err != nil { return err }`
 
+---@class crease.KeywordsOption a language's keywords as setup() takes them: lists of words
+---@field open? string[] the words that open a block
+---@field close? string[] the words that close one
+---@field lead? string[] the words a closing line starts with; those of `close` where not given
+---@field head? string[] the words that end a statement's head where it wrapped before them
+
+---@class crease.LanguageOption a language as setup() takes it
+---@field keywords? crease.KeywordsOption|false the words that delimit its blocks; false for none
+---@field treesitter? crease.Supplement|false the regions treesitter adds to its server's folds; false for none
+
 ---@class crease.Caret
 ---@field enabled boolean a caret that walks the fold line
 ---@field hide_cursor boolean hide Vim's own cursor while the caret shows
@@ -35,6 +45,7 @@ local M = {}
 ---@field close_imports boolean close import runs when a file opens
 ---@field persist crease.Persist
 ---@field line crease.Line
+---@field languages table<string, crease.LanguageOption> languages added to the built-in ones or given anew, by filetype
 ---@field caret crease.Caret
 ---@field search crease.Search
 ---@field integrations crease.Integrations
@@ -44,6 +55,7 @@ M.defaults = {
   close_imports = true,
   persist = { enabled = true, dir = vim.fn.stdpath("state") .. "/crease" },
   line = { enabled = true, go_error_check = true },
+  languages = {},
   caret = { enabled = true, hide_cursor = true },
   search = { visit = true },
   integrations = { flash = "auto" },
@@ -58,7 +70,80 @@ M.configured = false
 --- What a value is called in a message.
 local function a(value)
   local kind = type(value)
+  if value == nil or kind == "boolean" then
+    return value == nil and "nothing" or tostring(value)
+  end
   return (kind == "string" and ("%q"):format(value)) or (kind == "table" and "a table") or ("a " .. kind)
+end
+
+--- Raise an error for the first thing in `languages` that is no language
+--- as setup() takes one: named by its filetype, its keywords as lists of
+--- words, what treesitter adds as queries, and either of the two false
+--- for none.
+local function validate_languages(languages)
+  local function wrong(full, wanted, value)
+    error(("crease: `%s` is to be %s, not %s"):format(full, wanted, a(value)), 0)
+  end
+  --- Every name in the table is one of those known.
+  local function parts(given, full, known)
+    for name in pairs(given) do
+      if not vim.list_contains(known, name) then
+        error(("crease: `%s.%s` is not an option"):format(full, tostring(name)), 0)
+      end
+    end
+  end
+  for filetype, language in pairs(languages) do
+    if type(filetype) ~= "string" then
+      error(("crease: `languages` is to name each language by its filetype, not by a %s"):format(type(filetype)), 0)
+    end
+    local full = "languages." .. filetype
+    if type(language) ~= "table" then
+      wrong(full, "a table", language)
+    end
+    parts(language, full, { "keywords", "treesitter" })
+    local keywords, treesitter = language.keywords, language.treesitter
+    if keywords ~= nil and keywords ~= false then
+      local sets = { "open", "close", "lead", "head" }
+      if type(keywords) ~= "table" then
+        wrong(full .. ".keywords", "a table or false", keywords)
+      end
+      parts(keywords, full .. ".keywords", sets)
+      for _, set in ipairs(sets) do
+        local words, at = keywords[set], ("%s.keywords.%s"):format(full, set)
+        if words ~= nil and not (type(words) == "table" and vim.islist(words)) then
+          wrong(at, "a list of words", words)
+        end
+        -- (letters only: a word is found in a line as a run of letters)
+        for index, word in ipairs(words or {}) do
+          if type(word) ~= "string" or not word:match("^%a+$") then
+            wrong(("%s[%d]"):format(at, index), "a word of letters", word)
+          end
+        end
+      end
+    end
+    if treesitter ~= nil and treesitter ~= false then
+      local at = full .. ".treesitter"
+      if type(treesitter) ~= "table" then
+        wrong(at, "a table or false", treesitter)
+      end
+      parts(treesitter, at, { "nodes", "runs" })
+      if treesitter.nodes ~= nil and type(treesitter.nodes) ~= "string" then
+        wrong(at .. ".nodes", "a string", treesitter.nodes)
+      end
+      local runs = treesitter.runs
+      if runs ~= nil then
+        if type(runs) ~= "table" then
+          wrong(at .. ".runs", "a table", runs)
+        end
+        parts(runs, at .. ".runs", { "query", "kind" })
+        for _, name in ipairs({ "query", "kind" }) do
+          if type(runs[name]) ~= "string" then
+            wrong(("%s.runs.%s"):format(at, name), "a string", runs[name])
+          end
+        end
+      end
+    end
+  end
 end
 
 --- Raise an error for the first thing in `opts` that is no option: a name
@@ -79,6 +164,8 @@ local function validate(opts, defaults, path)
       if full == "options" and type(value) == "boolean" then -- all of them, or none
       elseif type(value) ~= "table" then
         wrong("a table")
+      elseif full == "languages" then
+        validate_languages(value)
       else
         validate(value, default, full .. ".")
       end

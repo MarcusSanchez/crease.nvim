@@ -1,5 +1,6 @@
 -- crease.languages: what each filetype is known by.
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
+local lib = dofile(here .. "/lib.lua")
 lib.run(function(t)
   local keywords = require("crease.languages").keywords
   local function words(set)
@@ -66,4 +67,174 @@ lib.run(function(t)
     own("lua"),
     own(nil),
   }, { "function" })
+
+  -- a language of the user's: the same tables, given to setup() by filetype
+  local crease = require("crease")
+  local normalise = require("crease.normalise")
+  local helpers = dofile(here .. "/line_helpers.lua")(t)
+  local fish = {
+    keywords = {
+      open = { "function", "if", "for", "while", "switch", "begin" },
+      close = { "end" },
+      lead = { "end", "else", "case" },
+    },
+  }
+  crease.setup({ languages = { fish = fish } })
+  local given = keywords("fish")
+  t.check("a language setup() was given: its words, as sets", {
+    words(given.open),
+    words(given.close),
+    words(given.lead),
+    words(given.head),
+  }, { "begin for function if switch while", "end", "case else end", "" })
+  t.check("it has no words that end a wrapped head: no line does, and asking is no error", {
+    pcall(ends_head, "then", "fish"),
+  }, { true, false })
+  local function spans(rows, lines, filetype)
+    local list, out = {}, {}
+    for _, r in ipairs(rows) do
+      list[#list + 1] = { startLine = r[1], endLine = r[2] }
+    end
+    for _, r in ipairs(normalise.normalize(list, lines, filetype)) do
+      out[#out + 1] = (r.s + 1) .. ".." .. (r.e + 1)
+    end
+    return table.concat(out, " ")
+  end
+  local block = { "function f", "  echo a", "end", "echo b" }
+  t.check("a range that stops short of its closing word grows onto it, in that filetype", {
+    spans({ { 0, 1 } }, block, "fish"),
+    spans({ { 0, 1 } }, block, "text"),
+  }, { "1..3", "1..2" })
+  helpers.file("fish", { "function f", "  echo a", "end", "if a", "  x", "else", "  y", "end" })
+  t.check("the fold line closes a block on its closing word, and goes on through a branch", {
+    vim.bo.filetype,
+    helpers.reads(1, 3),
+    helpers.reads(4, 8),
+  }, { "fish", "function f ... end", "if a ... else ... end" })
+  crease.setup({ languages = { fish = { keywords = { open = { "if" }, close = { "end" } } } } })
+  t.check(
+    "the words a closing line starts with are those that close a block, where none are given",
+    words(keywords("fish").lead),
+    "end"
+  )
+  t.check("the built-in languages are there beside it", { keywords("lua") == lua, keywords("bash") == sh }, {
+    true,
+    true,
+  })
+  -- (how the help file gives Lua, as an example of a language)
+  crease.setup({
+    languages = {
+      lua = {
+        keywords = {
+          open = { "function", "then", "do", "repeat", "else" },
+          close = { "end", "until" },
+          lead = { "end", "until", "else", "elseif" },
+          head = { "then", "do" },
+        },
+      },
+      c = {
+        treesitter = {
+          nodes = "[(preproc_ifdef) (preproc_if)] @e",
+          runs = { query = "(preproc_include) @e", kind = "imports" },
+        },
+      },
+    },
+  })
+  t.check("Lua and C given as the help file gives them are Lua and C as they are built in", {
+    keywords("lua") ~= lua,
+    keywords("lua"),
+    supplement("c", "c") ~= c,
+    supplement("c", "c"),
+  }, { true, lua, true, c })
+  crease.setup({
+    languages = { lua = { keywords = { open = { "function" }, close = { "end" } } }, sh = { keywords = false } },
+  })
+  t.check("a built-in language's words given anew, and another's switched off: that filetype's alone", {
+    words(keywords("lua").open),
+    keywords("sh") == nil,
+    normalise.keyword_blocks("sh"),
+    keywords("bash") == sh,
+  }, { "function", true, false, true })
+  crease.setup()
+  t.check("setup() again without them: the built-in languages as they were", {
+    keywords("lua") == lua,
+    keywords("sh") == sh,
+    keywords("fish") == nil,
+  }, { true, true, true })
+  t.check("a filetype of several parts is known by the first of them that is known", {
+    keywords("lua.luau") == lua,
+    keywords("x.zsh") == sh,
+    keywords("x.y") == nil,
+    type(own("x.go")),
+  }, { true, true, true, "function" })
+  crease.setup({ languages = { luau = { keywords = { close = { "end" } } } } })
+  t.check("and by what the user gave before what is built in", words(keywords("lua.luau").close), "end")
+  -- what treesitter adds, by filetype where it is the user's
+  crease.setup({
+    languages = {
+      c = { treesitter = { nodes = "(compound_statement) @e" } },
+      cpp = { treesitter = false },
+      vim = { treesitter = { runs = { query = "(comment) @e", kind = "comment" } } },
+    },
+  })
+  t.check("what treesitter adds, given anew, switched off, and given where nothing is built in", {
+    supplement("c", "c").nodes,
+    supplement("c", "c").runs == nil,
+    supplement("cpp", "cpp") == nil,
+    supplement("vim", "vim").runs,
+    supplement("tsx", "typescriptreact") == tsx,
+    supplement("c") == c,
+  }, { "(compound_statement) @e", true, true, { query = "(comment) @e", kind = "comment" }, true, true })
+  crease.setup()
+  t.check(
+    "setup() again without them: what is built in",
+    { supplement("c", "c") == c, supplement("vim", "vim") == nil },
+    {
+      true,
+      true,
+    }
+  )
+
+  -- a real language given by the user, on a Neovim as it comes: Vim script
+  -- is folded by treesitter (its parser comes with Neovim), and nothing is
+  -- built in of its words
+  local s = dofile(here .. "/shapes.lua")(t)
+  local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")
+  local script = {
+    "function! Greet(name) abort", -- 1
+    "  if a:name ==# ''", -- 2
+    "    echo 'hello'", -- 3
+    "  else", -- 4
+    "    echo 'hello ' . a:name", -- 5
+    "  endif", -- 6
+    "endfunction", -- 7
+  }
+  local function shown(name, opts)
+    crease.setup(opts)
+    vim.fn.writefile(script, dir .. "/" .. name)
+    vim.cmd.edit(dir .. "/" .. name)
+    return vim.wait(5000, function()
+      return vim.fn.foldlevel(3) == 2
+    end, 10)
+  end
+  t.check("a Vim script file is folded by treesitter on a Neovim as it comes", {
+    shown("plain.vim"),
+    vim.bo.filetype,
+    require("crease.ranges").has(0),
+  }, { true, "vim", false })
+  s.shape("Vim script, nothing known of its words: a function", 1, "1..7", "function! Greet(name) abort ...")
+  s.shape("Vim script, nothing known of its words: an if", 3, "2..6", "  if a:name ==# '' ...")
+  local closing = { "endfunction", "endif", "endfor", "endwhile", "endtry" }
+  local vimscript = {
+    keywords = {
+      open = { "function", "if", "for", "while", "try" },
+      close = closing,
+      lead = vim.list_extend({ "else", "elseif", "catch", "finally" }, closing),
+    },
+  }
+  t.check("and with its words given", shown("words.vim", { languages = { vim = vimscript } }), true)
+  s.shape("Vim script, its words given: a function", 1, "1..7", "function! Greet(name) abort ... endfunction")
+  s.shape("Vim script, its words given: an if", 3, "2..6", "  if a:name ==# '' ... else ... endif")
+  vim.cmd("normal! zR")
+  crease.setup()
 end)

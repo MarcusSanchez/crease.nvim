@@ -45,7 +45,7 @@ local function treesitter_ranges(buf)
     return {}
   end
   local lang = parser:lang()
-  local spec = languages.supplement(lang)
+  local spec = languages.supplement(lang, vim.bo[buf].filetype)
   if not spec then
     return {}
   end

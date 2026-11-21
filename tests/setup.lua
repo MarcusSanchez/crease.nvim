@@ -64,6 +64,61 @@ lib.run(function(t)
     pcall(require("crease").setup, { integrations = { flash = false } }),
     refused({ integrations = { flash = "yes" } })[2],
   }, { true, true, 'crease: `integrations.flash` is to be "auto", true or false, not "yes"' })
+  -- the languages: each by its filetype, with the parts a language has
+  local function why(languages)
+    return refused({ languages = languages })[2]
+  end
+  t.check("languages that are no table of languages", {
+    why("lua"),
+    why({ "lua" }),
+    why({ fish = true }),
+  }, {
+    "crease: `languages` is to be a table, not a string",
+    "crease: `languages` is to name each language by its filetype, not by a number",
+    "crease: `languages.fish` is to be a table, not true",
+  })
+  t.check("a part a language has none of", {
+    why({ fish = { keyword = {} } }),
+    why({ go = { line = function() end } }),
+    why({ fish = { keywords = { ends = {} } } }),
+    why({ c = { treesitter = { node = "(x) @e" } } }),
+  }, {
+    "crease: `languages.fish.keyword` is not an option",
+    "crease: `languages.go.line` is not an option",
+    "crease: `languages.fish.keywords.ends` is not an option",
+    "crease: `languages.c.treesitter.node` is not an option",
+  })
+  t.check("keywords that are no lists of words", {
+    why({ fish = { keywords = "end" } }),
+    why({ fish = { keywords = { open = "if" } } }),
+    why({ fish = { keywords = { open = { "if", "end-if" } } } }),
+    why({ fish = { keywords = { close = { 1 } } } }),
+  }, {
+    'crease: `languages.fish.keywords` is to be a table or false, not "end"',
+    'crease: `languages.fish.keywords.open` is to be a list of words, not "if"',
+    'crease: `languages.fish.keywords.open[2]` is to be a word of letters, not "end-if"',
+    "crease: `languages.fish.keywords.close[1]` is to be a word of letters, not a number",
+  })
+  t.check("what treesitter is to add that is no query", {
+    why({ c = { treesitter = true } }),
+    why({ c = { treesitter = { nodes = 1 } } }),
+    why({ c = { treesitter = { runs = "(x) @e" } } }),
+    why({ c = { treesitter = { runs = { query = "(x) @e" } } } }),
+    why({ c = { treesitter = { runs = { query = "(x) @e", kind = "imports", more = 1 } } } }),
+  }, {
+    "crease: `languages.c.treesitter` is to be a table or false, not true",
+    "crease: `languages.c.treesitter.nodes` is to be a string, not a number",
+    'crease: `languages.c.treesitter.runs` is to be a table, not "(x) @e"',
+    "crease: `languages.c.treesitter.runs.kind` is to be a string, not nothing",
+    "crease: `languages.c.treesitter.runs.more` is not an option",
+  })
+  local whole = { nodes = "(x) @e", runs = { query = "(y) @e", kind = "imports" } }
+  t.check("a language as setup() takes it, one with its parts switched off, one with every part", {
+    (pcall(require("crease").setup, { languages = { fish = { keywords = { open = { "if" }, close = { "end" } } } } })),
+    (pcall(require("crease").setup, { languages = { c = { treesitter = false }, lua = { keywords = false } } })),
+    (pcall(require("crease").setup, { languages = { c = { treesitter = whole, keywords = {} } } })),
+  }, { true, true, true })
+  t.check("with no languages given there are none of the user's", config.defaults.languages, {})
   require("crease").setup({ options = true })
   t.check("`options = true` is every one of them", config.options.options, {
     foldexpr = true,
