@@ -519,6 +519,30 @@ lib.run(function(t)
   })
   over()
 
+  -- a last line that begins with a bracket is the line that opens the body
+  -- only if it leaves that bracket open (`{` under a wrapped condition).
+  -- One that closes what it opens is the end of the last statement inside
+  file("txt", {
+    "if name in self.old:", --                 1
+    '    self.warn("%(name)s is old" %', --    2
+    "               {'name': name})", --       3
+    "int a[2][2] = {", --                      4
+    "    {1, 2},", --                          5
+    "    {3, 4}};", --                         6
+    "if self", --                              7
+    "    .ready()", --                         8
+    "{", --                                    9
+  })
+  check(
+    "a last line that begins with a bracket and leaves none open is not gone on with",
+    { reads(1, 3), reads(4, 6) },
+    {
+      "if name in self.old: ...",
+      "int a[2][2] = { ...",
+    }
+  )
+  check("one that leaves its bracket open is the line that opens the body", reads(7, 9), "if self ... {")
+
   -- what looks like a closer and closes nothing ---------------------------------------------------
 
   -- a quote, a backtick or a `>` closes what one of its kind opened; a `#` alone closes nothing

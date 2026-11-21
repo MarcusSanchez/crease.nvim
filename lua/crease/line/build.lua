@@ -315,8 +315,10 @@ local function tail(f, lnum, line)
   local chunks = f.chunks
 
   -- a head fold ends on the line that opens the body (`{` alone under a
-  -- wrapped condition): show it, so `if self`, `{` reads `if self ... {`
-  if not closers and f.foot:match("^%s*[%({%[]") and f.last > lnum then
+  -- wrapped condition): show it, so `if self`, `{` reads `if self ... {`.
+  -- (The line leaves that bracket open. One that begins with a bracket
+  -- and closes it is the end of the last statement inside: `{3, 4}};`.)
+  if not closers and f.foot:match("^%s*[%({%[]") and #unmatched_openers(f.foot) > 0 and f.last > lnum then
     continue_with(f, f.last, {})
     return chunks
   end
