@@ -162,8 +162,8 @@ In Go, an error check of three lines reads as the one line it is: >
 `if err != nil { ... }`.
 
 What closes the fold is shown if the last line starts with it: a bracket,
-a closing tag, a closing keyword, or a quote where the first line left one
-open.
+a closing tag, a closing keyword, a quote where the first line left one
+open, or the `#endif` of a conditional the preprocessor opened.
 
 The line scrolls sideways with the rest of the window ('nowrap'); Vim's own
 fold line stays where it is. A tab in it is as wide as it is in the open

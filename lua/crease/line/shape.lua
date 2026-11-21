@@ -97,14 +97,18 @@ local continues = normalise.continues
 
 --- Whether what the last line starts with closes anything the line before
 --- the dots left open. A quote closes a quote of its kind and `>` a `<`;
---- a `#` by itself closes nothing. Without this a section of prose that
---- ends in a quotation, a code fence or a `>` reads as if it were closed
---- by it. (A bracket is taken at its word: what it closes may have been
---- opened on a line in between.)
-local function closes(line, closers)
+--- a `#` closes nothing, unless it is the `#endif` of a conditional the
+--- preprocessor opened (`#if`, `#ifdef`, `#ifndef`). Without this a
+--- section of prose that ends in a quotation, a code fence or a `>` reads
+--- as if it were closed by it. (A bracket is taken at its word: what it
+--- closes may have been opened on a line in between.)
+---@param line string the line before the dots
+---@param closers string what the last line starts with
+---@param last string the last line
+local function closes(line, closers, last)
   local first = closers:sub(1, 1)
   if first == "#" then
-    return false
+    return last:match("^%s*#%s*endif%f[%W]") ~= nil and line:match("^%s*#%s*if") ~= nil
   elseif first == ">" or closers:sub(1, 2) == "/>" then
     return line:find("<", 1, true) ~= nil
   elseif first == '"' or first == "'" or first == "`" then

@@ -411,6 +411,36 @@ lib.run(function(t)
   file("c", { "if (a)", "{", "    f();", "}" }, true)
   check("c: a brace on a line of its own is the rest of the statement above it", reads(1, 4), "if (a) ... { ... }")
 
+  -- `#endif` closes what `#if`, `#ifdef` or `#ifndef` opened, and nothing else
+  file("txt", {
+    "#ifdef DEBUG", --        1
+    '    puts("debug");', --  2
+    "#endif", --              3
+    "#  ifndef A", --         4
+    "int x;", --              5
+    "#  else", --             6
+    "int y;", --              7
+    "#  endif /* A */", --    8
+    "int f(void) {", --       9
+    "    g();", --           10
+    "#endif", --             11
+    "#if A", --              12
+    "int z;", --             13
+    "# define B", --         14
+  })
+  check("a preprocessor conditional reads through its #endif", { reads(1, 3), reads(4, 8) }, {
+    "#ifdef DEBUG ... #endif",
+    "#  ifndef A ... #  endif /* A */",
+  })
+  check(
+    "an #endif closes nothing but a conditional, and no other `#` line closes one",
+    { reads(9, 11), reads(12, 14) },
+    {
+      "int f(void) { ...",
+      "#if A ...",
+    }
+  )
+
   -- what looks like a closer and closes nothing ---------------------------------------------------
 
   -- a quote, a backtick or a `>` closes what one of its kind opened; a `#` alone closes nothing
