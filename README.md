@@ -39,7 +39,7 @@ make test-bench    # needs language servers and treesitter parsers
 ```
 
 `tests/bench.lua` says which servers (gopls, rust-analyzer, vtsls, zls,
-clangd and nine more) and where the second kind looks for them. A suite
+clangd and ten more) and where the second kind looks for them. A suite
 whose server or parser is missing is skipped.
 
 ## License

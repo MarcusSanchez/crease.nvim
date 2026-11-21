@@ -7,7 +7,7 @@
 -- The servers are found on PATH: gopls, rust-analyzer, vtsls, zls, clangd,
 -- lua-language-server, bash-language-server, ruff,
 -- vscode-json-language-server, yaml-language-server, taplo, marksman, nil,
--- buf. A suite whose server is not there is skipped.
+-- nixd, buf. A suite whose server is not there is skipped.
 --
 -- Stock Neovim bundles few parsers (c, lua, markdown, vim, vimdoc, query).
 -- CREASE_TEST_RUNTIME names more: a list of directories, separated by ":",
@@ -116,5 +116,11 @@ vim.lsp.config("marksman", {
 })
 vim.lsp.config("nil_ls", {
   cmd = { "nil" },
+  filetypes = { "nix" },
+})
+-- (a second server for Nix, and one that folds: a suite is about one of
+-- the two)
+vim.lsp.config("nixd", {
+  cmd = { "nixd" },
   filetypes = { "nix" },
 })
