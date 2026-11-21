@@ -1,0 +1,295 @@
+-- The builder: a fold's first line, the lines it goes on with, the dots
+-- for what is hidden and what closes it, as chunks.
+local M = {}
+
+local languages = require("crease.languages")
+local ranges = require("crease.ranges")
+local chunks_of = require("crease.line.chunks")
+local colours = require("crease.line.colours")
+local shape = require("crease.line.shape")
+local tree = require("crease.line.tree")
+local slice, between, trimmed, dots = chunks_of.slice, chunks_of.between, chunks_of.trimmed, chunks_of.dots
+local highlighted = colours.highlighted
+local pairs_of, unmatched_openers, closer = shape.pairs_of, shape.unmatched_openers, shape.closer
+local trailing_openers, hidden_brackets = shape.trailing_openers, shape.hidden_brackets
+local continues, closes = shape.continues, shape.closes
+local opening_line, tag_end_line, closing_line = tree.opening_line, tree.tag_end_line, tree.closing_line
+
+---@class crease.line.Fold what the builder works on
+---@field buf integer
+---@field first integer 1-based first line
+---@field last integer 1-based last line
+---@field head string the first line's text
+---@field foot string the last line's text
+---@field filetype string
+---@field line fun(lnum: integer): string
+---@field chunks crease.line.Chunk[] the line being built
+
+--- ` ... ` and the line, indent dropped, as the fold line's next segment.
+local function continue_with(f, lnum, dim)
+  dots(f.chunks, " ... ")
+  vim.list_extend(f.chunks, trimmed(highlighted(f.buf, lnum, f.line(lnum), dim)))
+end
+
+--- A run of imports reads `import ...` / `use ...` / `#include ...`, as
+--- JetBrains collapses it: no one line stands for the whole run. The
+--- server says which folds are imports; a run treesitter folded (Python)
+--- is import lines, a wrapped one's closer included. One wrapped import
+--- keeps its `( ... )` shape, as do bracketed forms (`import (` to `)`).
+---@param f crease.line.Fold
+---@return crease.line.Chunk[]?
+local function imports(f)
+  local function is_import(line)
+    return line:match("^%s*import%f[%W]") ~= nil or line:match("^%s*from%f[%W]") ~= nil
+  end
+  local function import_run()
+    if not is_import(f.head) then
+      return false
+    end
+    local statements = 1
+    for lnum = f.first + 1, f.last do
+      local line = f.line(lnum)
+      if is_import(line) then
+        statements = statements + 1
+      elseif not (line:match("^%s*[%)}]") or line:match("^%s+%S")) then
+        return false
+      end
+    end
+    return statements > 1
+  end
+  if ranges.kind(f.buf, f.first, f.last) ~= "imports" and not import_run() then
+    return
+  end
+  local keyword = f.head:match("^%s*(#?%a+)")
+  if not keyword or select(2, trailing_openers(f.head)) then
+    return
+  end
+  local want = #f.head:match("^%s*") + #keyword
+  vim.list_extend(f.chunks, between((highlighted(f.buf, f.first, f.head)), 1, want))
+  f.chunks[#f.chunks + 1] = { " ...", "CreaseEllipsis" }
+  return f.chunks
+end
+
+--- A block comment closes with `*/` the way a block closes with `}`:
+--- `/**` to `*/` reads `/** ... */`, `/* note` to `*/` reads `/* note ... */`.
+---@param f crease.line.Fold
+---@return crease.line.Chunk[]?
+local function block_comment(f)
+  local open = f.head:find("/*", 1, true)
+  local close = f.foot:find("%*/%s*$")
+  if not (open and close) or f.head:find("*/", open + 2, true) then
+    return
+  end
+  vim.list_extend(f.chunks, (highlighted(f.buf, f.first, f.head)))
+  dots(f.chunks, " ... ")
+  -- (from the `*/` to the last thing on the line that is not a blank)
+  vim.list_extend(f.chunks, between((highlighted(f.buf, f.last, f.foot)), close, #f.foot:gsub("%s+$", "")))
+  return f.chunks
+end
+
+--- The line, at the same indent, that closes the keyword block line `l`
+--- opens (for an `if ... then`, its `elseif` / `else` / `end`), if it comes
+--- before the fold's last line.
+local function keyword_closing_line(f, l, text)
+  if not ranges.opens_block(text, f.filetype) then
+    return
+  end
+  local indent = text:match("^%s*")
+  for n = l + 1, f.last - 1 do
+    local candidate = f.line(n)
+    if candidate:match("^%s*") == indent and ranges.closing_keyword(candidate, f.filetype) then
+      return n
+    end
+  end
+end
+
+--- Walk the fold: the first line, then each line whose opener closes
+--- *before* the fold's last line (a wrapped parameter list, a call
+--- spanning lines, an if branch up to its `elseif`) followed by ` ... `
+--- and the line that closes it, so that `fn send(`, `) -> R {`, `}` reads
+--- `fn send( ... ) -> R { ... }`. Each segment's hidden brackets are dim:
+--- the trailing openers, and the leading closers of a continuation.
+--- Returns the last segment's line and text.
+---@param f crease.line.Fold
+local function walk(f)
+  local lnum, line = f.first, f.head
+  vim.list_extend(f.chunks, (highlighted(f.buf, lnum, line, (trailing_openers(line)))))
+  for _ = 1, 6 do
+    local hides = select(2, trailing_openers(line)) ~= nil
+    local goes_on, dim
+    -- The folds inside the fold say where this stretch of it ends: the
+    -- parameters on the line the body starts on, a branch on the line
+    -- the next begins. They are there whenever a server folds the
+    -- buffer, parser or no parser. (Only a line that begins by closing
+    -- or opening something is one to go on with: a fold may end where a
+    -- statement inside it begins, and that is no part of this line.)
+    local inside = ranges.inside(f.buf, lnum, f.last)
+    if inside and continues(f.line(inside), f.filetype) then
+      goes_on, dim = inside, hidden_brackets(f.line(inside), hides)
+    elseif not hides then
+      -- an opening tag whose attributes wrap: elide them up to its `>`, so
+      -- `<a`, `>`, `</a>` reads `<a ... > ... </a>`
+      local tag_end = tag_end_line(f.buf, lnum, line)
+      if tag_end and tag_end > lnum and tag_end < f.last then
+        continue_with(f, tag_end, {})
+        lnum, line = tag_end, f.line(tag_end)
+        break
+      end
+      -- a keyword block closed before the fold's end: the fold line goes
+      -- on with the line that closes it, so a Lua if reads
+      -- `if x then ... elseif y then ... else ... end`
+      goes_on, dim = keyword_closing_line(f, lnum, line), {}
+    else
+      -- no fold says: the syntax tree, for where the bracket closes
+      local closes_on = closing_line(f.buf, lnum, #line:gsub("%s+$", ""))
+      if closes_on and closes_on < f.last and closes_on > lnum then
+        goes_on, dim = closes_on, hidden_brackets(f.line(closes_on), true)
+      end
+    end
+    if not goes_on then
+      break
+    end
+    continue_with(f, goes_on, dim)
+    lnum, line = goes_on, f.line(goes_on)
+  end
+  return lnum, line
+end
+
+--- The tail after the walk: ` ... ` and the last line's leading closers,
+--- each coloured like the opener it pairs with on the head line (dim when
+--- that opener is hidden), then whatever follows them on that line, so
+--- a parameters-only fold reads `fn send( ... ) -> Result<(), Error> {`.
+---@param f crease.line.Fold
+---@param lnum integer the walk's last line
+---@param line string and its text
+local function tail(f, lnum, line)
+  local closers, rest = closer(f.foot, f.filetype)
+  if closers and not closes(line, closers) then
+    closers, rest = nil, nil
+  end
+  local chunks = f.chunks
+
+  -- The last line may close something this line did not open, opened on
+  -- a line in between (the syntax tree says which, or the folds do: the
+  -- smallest fold that ends there).
+  --  - A condition wrapped over lines before its `{`, a brace on a line
+  --    of its own, the last call of a chain: that line is the rest of the
+  --    statement this line begins, and the fold line goes on with it.
+  --    `if self`, `{`, `}` reads `if self ... { ... }`.
+  --  - This line leaves a bracket of its own open (`use(`, `if (a &&`):
+  --    what the last line closes is inside it, and the fold line goes on
+  --    with the line that opens it. `use( ... () => { ... }, [])`.
+  --  - Else it is a statement inside a fold that nothing closes (a case
+  --    clause that ends in an if): the bracket is that statement's, and
+  --    the fold reads `case x: ...`, as its neighbours do.
+  local open = unmatched_openers(line)
+  local innermost = open[#open] and line:sub(open[#open], open[#open])
+  local ccol = f.foot:find("[%)%]}]")
+  if closers and ccol and innermost ~= pairs_of[f.foot:sub(ccol, ccol)] then
+    local opener, is_rest = opening_line(f.buf, f.last, ccol, lnum)
+    if not opener then
+      opener = select(2, ranges.inside(f.buf, lnum, f.last))
+      -- (no tree to ask: a line that begins with a word begins a statement
+      -- of its own, unless this line ends in what carries a statement on)
+      is_rest = opener ~= nil
+        and (
+          not f.line(opener):match("^%s*[%w_]")
+          or line:match("[&|,+%-*/=.\\]%s*$") ~= nil
+          or line:match("=>%s*$") ~= nil
+        )
+    end
+    if opener and opener > lnum and opener < f.last then
+      if innermost or is_rest then
+        continue_with(f, opener, hidden_brackets(f.line(opener), false))
+        lnum, line = opener, f.line(opener)
+      else
+        closers, rest = nil, nil
+      end
+    end
+  end
+
+  -- a head fold ends on the line that opens the body (`{` alone under a
+  -- wrapped condition): show it, so `if self`, `{` reads `if self ... {`
+  if not closers and f.foot:match("^%s*[%({%[]") and f.last > lnum then
+    continue_with(f, f.last, {})
+    return chunks
+  end
+
+  dots(chunks, closers and " ... " or " ...")
+  if not closers then
+    return chunks
+  end
+  if closers:match("^[</>]") then
+    -- a closing tag keeps its own colours (the one closer that isn't dim:
+    -- `</main>` reads as the tag it is, not as punctuation)
+    local indent = #f.foot:match("^%s*")
+    vim.list_extend(chunks, between((highlighted(f.buf, f.last, f.foot)), indent + 1, indent + #closers))
+    return chunks
+  end
+  local _, hl = highlighted(f.buf, lnum, line)
+  local dim_from = select(2, trailing_openers(line))
+  local openers = unmatched_openers(line)
+  local indent = #f.foot:match("^%s*")
+  for i = 1, #closers do
+    local ch = closers:sub(i, i)
+    local groups = "CreaseEllipsis"
+    if pairs_of[ch] then
+      local col = table.remove(openers)
+      if col and not (dim_from and col >= dim_from) then
+        groups = hl[col] or "CreaseText"
+      end
+    end
+    local group = groups:match("%S+$")
+    chunks[#chunks + 1] = { ch, group, f.last, indent + i - 1, ch, group ~= groups and groups or nil }
+  end
+  if rest and rest ~= "" then
+    -- the remainder of the last line, highlighted in place; an opener it
+    -- ends with (the `{` of `) -> R {`) starts something visible below the
+    -- fold, so it keeps its colour. Chunks come with tabs expanded, so the
+    -- indent is dropped by stripping blanks, not by counting its bytes.
+    local skip, pos, started = #closers, 0, false -- the closers are already rendered
+    for _, c in ipairs((highlighted(f.buf, f.last, f.foot, {}))) do
+      if not started then
+        c = slice(c, #c[1]:match("^%s*") + 1)
+        started = c[1] ~= ""
+      end
+      if started then
+        local text = c[1]
+        if pos + #text > skip then
+          chunks[#chunks + 1] = pos < skip and slice(c, skip - pos + 1) or c
+        end
+        pos = pos + #text
+      end
+    end
+  end
+  return chunks
+end
+
+--- The fold line for lines first_lnum..last_lnum of the buffer, as
+--- chunks `{ text, group, lnum?, col?, raw? }`: text drawn from a buffer
+--- line carries that line and the 0-based byte column it starts at (its
+--- raw text too, tabs unexpanded); drawn text (` ... `, Go's
+--- `{ return err }`) carries none. An import run and a block comment have
+--- shapes of their own, and a language may have one (Go's error check);
+--- everything else is the walk through the fold's segments and the tail.
+---@return crease.line.Chunk[]
+function M.build(buf, first_lnum, last_lnum)
+  buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
+  local function line_at(lnum)
+    return vim.api.nvim_buf_get_lines(buf, lnum - 1, lnum, false)[1] or ""
+  end
+  local f = {
+    buf = buf,
+    first = first_lnum,
+    last = last_lnum,
+    head = line_at(first_lnum),
+    foot = line_at(last_lnum),
+    filetype = vim.bo[buf].filetype,
+    line = line_at,
+    chunks = {},
+  }
+  local own = languages.line(f.filetype)
+  return imports(f) or block_comment(f) or (own and own(f, highlighted)) or tail(f, walk(f))
+end
+
+return M

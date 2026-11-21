@@ -1,0 +1,129 @@
+-- What the text of a line says about its shape: the brackets it leaves
+-- open, the closers it starts with, whether it begins by closing or
+-- opening something. Text alone: no buffer, no tree.
+local M = {}
+
+local ranges = require("crease.ranges")
+
+-- closer -> opener; quotes close themselves (multi-line strings fold too)
+local pairs_of = { [")"] = "(", ["]"] = "[", ["}"] = "{", ['"'] = '"', ["'"] = "'", ["`"] = "`" }
+
+local OPENERS = "[%({%[\"'`]"
+
+--- Columns of the first line's openers still unmatched at its end, bottom
+--- to top. The fold's closers on the last line pop these in order.
+local function unmatched_openers(line)
+  local stack = {}
+  for col = 1, #line do
+    local ch = line:sub(col, col)
+    local top = stack[#stack] and line:sub(stack[#stack], stack[#stack])
+    if pairs_of[ch] and top == pairs_of[ch] then
+      stack[#stack] = nil -- closes the innermost opener (a quote closes itself)
+    elseif ch:match(OPENERS) then
+      stack[#stack + 1] = col
+    end
+  end
+  return stack
+end
+
+--- The fold's last line split into its leading closers (`}`, `)`, `]`, a
+--- string's closing quote, rust's `"#`, with a trailing `,`/`;`) and the
+--- rest: `) -> Result<(), Error> {` is closers `)` plus the rest. Nil
+--- closers when the line doesn't start with one.
+local function closer(last, filetype)
+  -- a closing tag closes an element the way `}` closes a block (a `>>`
+  -- closes a bit array, not a tag)
+  local tag = last:match("^%s*(</[%w%.%-_]*>)") or (not last:match("^%s*>>") and last:match("^%s*(/?>)"))
+  if tag then
+    return tag, last:sub(#last:match("^%s*") + #tag + 1)
+  end
+  -- so does a closing keyword (`end`, `fi`, an `elseif`) in the languages
+  -- that have them
+  local word = ranges.closing_keyword(last, filetype)
+  if word then
+    return word, last:sub(#last:match("^%s*") + #word + 1)
+  end
+  local closers, rest = last:match("^%s*([%)%]}>\"'`#]+[,;]?)(.*)$")
+  if not closers then
+    return nil, nil
+  end
+  if rest:match("^[,;]?%s*$") then
+    return closers .. rest:gsub("%s+$", ""), ""
+  end
+  return closers, rest
+end
+
+--- Columns of the trailing opening brackets on a line (`func h(`, `x := {`).
+local function trailing_openers(line)
+  local cols, from = {}, line:find(OPENERS .. "+%s*$")
+  if from then
+    for col = from, #line do
+      if line:sub(col, col):match(OPENERS) then
+        cols[col] = true
+      end
+    end
+    -- a quote that ends a string on this line opens nothing (`from 'a'`)
+    local open = false
+    for _, col in ipairs(unmatched_openers(line)) do
+      open = open or cols[col] == true
+    end
+    if not open then
+      return {}, nil
+    end
+  end
+  return cols, from
+end
+
+--- Columns of a continuation line drawn dim: its trailing openers (the
+--- bracket the fold hides behind) and, when asked, its leading closers
+--- (`) -> R {` after a hidden parameter list).
+local function hidden_brackets(raw, with_leading)
+  local dim = trailing_openers(raw)
+  if with_leading then
+    local indent = #raw:match("^%s*")
+    local lead = #(raw:sub(indent + 1):match("^[%)%]}\"'`#]*") or "")
+    for col = indent + 1, indent + lead do
+      dim[col] = true
+    end
+  end
+  return dim
+end
+
+--- Whether a line begins by closing or opening something: a bracket, a
+--- tag's end, a closing keyword. A fold line goes on with such a line
+--- (`) -> R {`, `} else {`, `{`, `elseif x then`), not with one that
+--- begins a statement of its own.
+local function continues(line, filetype)
+  return line:match("^%s*[%)%]}%({%[]") ~= nil
+    or line:match("^%s*/?>") ~= nil
+    or ranges.closing_keyword(line, filetype) ~= nil
+end
+
+--- Whether what the last line starts with closes anything the line before
+--- the dots left open. A quote closes a quote of its kind and `>` a `<`;
+--- a `#` by itself closes nothing. Without this a section of prose that
+--- ends in a quotation, a code fence or a `>` reads as if it were closed
+--- by it. (A bracket is taken at its word: what it closes may have been
+--- opened on a line in between.)
+local function closes(line, closers)
+  local first = closers:sub(1, 1)
+  if first == "#" then
+    return false
+  elseif first == ">" or closers:sub(1, 2) == "/>" then
+    return line:find("<", 1, true) ~= nil
+  elseif first == '"' or first == "'" or first == "`" then
+    for _, col in ipairs(unmatched_openers(line)) do
+      if line:sub(col, col) == first then
+        return true
+      end
+    end
+    return false
+  end
+  return true
+end
+
+M.pairs_of, M.unmatched_openers, M.closer = pairs_of, unmatched_openers, closer
+M.trailing_openers, M.hidden_brackets = trailing_openers, hidden_brackets
+M.continues, M.closes = continues, closes
+
+return M
