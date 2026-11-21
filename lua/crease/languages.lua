@@ -68,7 +68,8 @@ languages.go = {
 --- Regions treesitter knows that a server leaves out, as queries that
 --- capture them as `@e`. `nodes`: each capture is a region, from its first
 --- line to its last (treesitter's nodes already end on the closer; one
---- that shares both lines with a range of the server's is the same fold).
+--- that shares both lines with a range of the server's is the same fold,
+--- and one that crosses a range of the server's is dropped).
 --- `runs`: consecutive captures fold as one region of the given kind (a
 --- run of `#include`s, like Go's import block).
 ---@class crease.Supplement

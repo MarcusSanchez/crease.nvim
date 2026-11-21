@@ -7,7 +7,9 @@
 --     `</div>`); the closer joins the fold. Keyword blocks close the same
 --     way (Lua's `end`, a shell's `fi`). An opening tag's attribute list
 --     grows into the tag itself (`<Hero` ... `/>`). A range that runs
---     through its closer already (a syntax tree's node) is left as it is.
+--     through its closer already (a syntax tree's node) is left as it is,
+--     and dropped if it then crosses a range of the server's (a
+--     preprocessor conditional around nothing but a block's last brace).
 --  2. heads and bodies: a statement whose body starts lines later gets a
 --     range for its wrapped head (`if self` ... `{`); a range whose head is
 --     its own range gets one for the body (`>` ... `</a>`, `) -> R {` ... `}`).
@@ -243,6 +245,39 @@ local function grow(list, lines, kw)
   end
 end
 
+--- Of what a syntax tree added, the regions that cross a range of the
+--- server's go: one of the server's that begins above the region ends
+--- inside it, or one that begins inside it ends below. Vim holds no two
+--- folds that cross, and the server's are the language's own blocks. (A
+--- preprocessor conditional is a region to the tree and nothing to the
+--- server, and does not nest with braces: `#if` / `} // extern "C"` /
+--- `#endif`.) Two that share one line are neighbours, and both stay.
+local function uncrossed(list)
+  local from, to = {}, {} -- by row: the first row of the server's ranges that end there, the last of those that begin there
+  for _, r in ipairs(list) do
+    if not r.whole then
+      from[r.e] = math.min(from[r.e] or r.s, r.s)
+      to[r.s] = math.max(to[r.s] or r.e, r.e)
+    end
+  end
+  local out = {}
+  for _, r in ipairs(list) do
+    local crosses = false
+    if r.whole then
+      for row = r.s + 1, r.e - 1 do
+        if (from[row] or r.s) < r.s or (to[row] or r.e) > r.e then
+          crosses = true
+          break
+        end
+      end
+    end
+    if not crosses then
+      out[#out + 1] = r
+    end
+  end
+  return out
+end
+
 --- Stage 3: one range per chain of neighbours sharing a line.
 local function chains(list)
   local starts, ends = index_by(list, "s"), index_by(list, "e")
@@ -366,6 +401,7 @@ function M.normalize(ranges, lines, filetype)
     end
   end
   grow(list, lines, kw)
+  list = uncrossed(list) -- (after growth: a block takes its closer's line first)
   -- heads and bodies before chains: derived from a chain, a "head" would
   -- be its first links (`if ... } else if ... {`), which overlaps the chain
   -- of its last links, and Vim can't hold overlapping folds

@@ -275,18 +275,60 @@ lib.run(function(t)
     shapes({ { 0, 4 }, { 1, 1 }, { 0, 2 } }, { "<a", '  href="/"', ">", "  home", "</a>" }),
     "1..5 1..3 3..5"
   )
-  -- KNOWN LIMIT, not the behaviour wanted, and to be turned round. What a
-  -- syntax tree adds may cross what the server gave: a preprocessor
-  -- conditional around nothing but a block's closing brace, as headers
-  -- write `extern "C"` (clangd's rows and the C parser's, from a real
-  -- header). Vim holds no two folds that cross.
+  -- what a syntax tree adds is held to what the server gave: a region of
+  -- its own that crosses one of the server's ranges is dropped, for Vim
+  -- holds no two folds that cross. A preprocessor conditional is a region
+  -- to the tree and nothing to the server, and does not nest with braces:
+  -- headers write `extern "C"` so (clangd's rows and the C parser's, from
+  -- a real header)
   check(
-    "known limit: a conditional from the syntax tree that crosses a block of the server's is kept",
+    "a conditional from the syntax tree across the end of a block of the server's is dropped",
     shapes(
       { { 0, 2 }, { 2, 4, whole = true } },
       { 'extern "C" {', "void f(void);", "#if defined(__cplusplus)", '} // extern "C"', "#endif" }
     ),
-    "1..4 3..5" -- (wanted: 1..4)
+    "1..4"
+  )
+  check(
+    "and one across its beginning",
+    shapes(
+      { { 1, 4 }, { 0, 2, whole = true } },
+      { "#if defined(__cplusplus)", 'extern "C" {', "#endif", "void f(void);", "void g(void);", "}" }
+    ),
+    "2..6"
+  )
+  check(
+    "a region inside a range of the server's stays",
+    shapes(
+      { { 0, 4 }, { 1, 3, whole = true } },
+      { "int f(void) {", "#ifdef DEBUG", '  puts("x");', "#endif", "  return 0;", "}" }
+    ),
+    "1..6 2..4"
+  )
+  check(
+    "and one around a range of the server's",
+    shapes({ { 1, 2 }, { 0, 4, whole = true } }, { "#ifndef H", "struct s {", "  int a;", "};", "#endif" }),
+    "1..5 2..4"
+  )
+  check(
+    "one that begins on the line a range of the server's ends on is its neighbour, and stays",
+    shapes({ { 0, 1 }, { 2, 4, whole = true } }, { "call(", "  1,", ") || <div>", "  text", "</div>" }),
+    "1..5 1..3 3..5"
+  )
+  check(
+    "of two ranges of the server's that end on one line, it is enough that one is crossed",
+    shapes({ { 0, 3 }, { 2, 3 }, { 1, 4, whole = true } }, { "a", "b", "c", "d", "e", "f" }),
+    "1..4 3..4"
+  )
+  check(
+    "and of two that begin on one line",
+    shapes({ { 1, 5 }, { 1, 2 }, { 0, 3, whole = true } }, { "a", "b", "c", "d", "e", "f" }),
+    "2..6 2..3"
+  )
+  check(
+    "two ranges of the server's that cross are taken as they are given",
+    shapes({ { 0, 3 }, { 2, 5 } }, { "a", "b", "c", "d", "e", "f" }),
+    "1..4 3..6"
   )
   -- block comments: only a comment range that starts on the `/*` grows
   local comment = { "/*", " * one", " * two", " */" }

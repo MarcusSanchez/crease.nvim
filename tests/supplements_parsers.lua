@@ -189,4 +189,28 @@ lib.suite({}, function(t)
       ranges.kind(0, 1, 2),
     }, { "cpp", "1..2 4..6 8..10", "imports" })
   end
+  -- a region of treesitter's that crosses a range of the server's is no
+  -- fold: Vim holds no two that cross. (Staged: a range of the server's
+  -- from inside a conditional to below it. Real headers come to it by
+  -- themselves, with a conditional around nothing but a closing brace.)
+  local crossing = {
+    "#ifdef A", --   1  1..4, which the server's range crosses
+    "int a;", --     2
+    "int b;", --     3  the server's: 3..5
+    "#endif", --     4
+    "int c;", --     5
+    "int d;", --     6
+    "", --           7
+    "#ifdef B", --   8  8..10
+    "int e;", --     9
+    "#endif", --    10
+  }
+  if open("cross.c", "c", { { 2, 4 } }, crossing) then
+    check(
+      "c: a conditional that a range of the server's crosses is no fold, and the one beside it is",
+      spans(ranges.ranges(0)),
+      "3..5 8..10"
+    )
+    check("c: and Vim holds each", all_close(), {})
+  end
 end)
