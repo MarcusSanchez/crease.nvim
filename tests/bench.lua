@@ -4,8 +4,9 @@
 --
 --   nvim --clean -u tests/bench.lua
 --
--- The servers are found on PATH: gopls, rust-analyzer, vtsls, zls, clangd.
--- A suite whose server is not there is skipped.
+-- The servers are found on PATH: gopls, rust-analyzer, vtsls, zls, clangd,
+-- lua-language-server, bash-language-server, ruff. A suite whose server is
+-- not there is skipped.
 --
 -- Stock Neovim bundles few parsers (c, lua, markdown, vim, vimdoc, query).
 -- CREASE_TEST_RUNTIME names more: a list of directories, separated by ":",
@@ -74,4 +75,19 @@ vim.lsp.config("clangd", {
   cmd = { "clangd" },
   filetypes = { "c", "cpp" },
   root_markers = { "compile_flags.txt", "compile_commands.json" },
+})
+vim.lsp.config("lua_ls", {
+  cmd = { "lua-language-server" },
+  filetypes = { "lua" },
+  root_markers = { ".luarc.json" },
+})
+-- (these two fold nothing: their files are folded by treesitter, with a
+-- server attached that has no ranges to give)
+vim.lsp.config("bashls", {
+  cmd = { "bash-language-server", "start" },
+  filetypes = { "sh", "bash" },
+})
+vim.lsp.config("ruff", {
+  cmd = { "ruff", "server" },
+  filetypes = { "python" },
 })

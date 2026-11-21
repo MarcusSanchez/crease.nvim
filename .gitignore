@@ -7,3 +7,5 @@
 /tests/fixtures/tsx/node_modules/
 /tests/fixtures/c/.cache/
 /tests/fixtures/cpp/.cache/
+/tests/fixtures/python/.ruff_cache/
+/tests/fixtures/python/__pycache__/

@@ -1,0 +1,23 @@
+-- lua-language-server in the bench: it attaches to the fixture project
+-- and folds the fixture the way it did when the suites that lean on it
+-- were written. One that folds differently fails here, by name, rather
+-- than in every suite built on its answers.
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+vim.lsp.enable("lua_ls")
+lib.suite({ server = "lua_ls", dir = "lua", file = "main.lua", timeout = 90000 }, function(t)
+  t.check("the plugin is loaded", vim.g.loaded_crease, true)
+  local file = vim.uv.fs_realpath(vim.api.nvim_buf_get_name(0))
+  t.check("the file is in the run's copy of the fixtures", vim.startswith(file, t.fixtures .. "/"), true)
+  t.check("the project is the server's root", t.client.root_dir, vim.fn.getcwd())
+  t.check("the server says it folds", t.client.server_capabilities.foldingRangeProvider ~= nil, true)
+  local ranges = t.request("textDocument/foldingRange", { textDocument = vim.lsp.util.make_text_document_params(0) })
+  -- a function stops a line short of its `end`, a branch a line short of
+  -- the `elseif`, `else` or `end` that ends it, a table of its brace;
+  -- the wrapped parameters at rows 41..44 have no range of their own
+  t.check(
+    "lua-language-server folds main.lua as 3.18 did",
+    lib.answer(ranges),
+    "7..9 comment, 11..16 region, 13..15 region, 19..26 region, 20..21 region, 22..23 region, 24..25 region, "
+      .. "29..38 region, 30..31 region, 33..34 region, 36..37 region, 41..52 region, 49..51 region"
+  )
+end)

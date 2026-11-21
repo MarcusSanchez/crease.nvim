@@ -1,2 +1,4 @@
 # written not to parse: tests/selftest.sh checks what the runner makes of it
 tests/selftest/syntax.lua
+# fixtures are files as their languages are written, not as this repository is
+tests/fixtures/
