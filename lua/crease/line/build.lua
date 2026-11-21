@@ -178,7 +178,7 @@ end
 ---@return string? closers, string? rest, integer lnum, string line
 local function closing(f, lnum, line)
   local closers, rest = closer(f.foot, f.filetype)
-  if closers and not closes(line, closers, f.foot) then
+  if closers and not closes(line, closers) then
     closers, rest = nil, nil
   end
 

@@ -43,6 +43,11 @@ local function closer(last, filetype)
   if word then
     return word, last:sub(#last:match("^%s*") + #word + 1)
   end
+  -- and the preprocessor's `#endif`, the word whole (`#  endif` too)
+  local directive = last:match("^%s*(#%s*endif)%f[%W]")
+  if directive then
+    return directive, last:sub(#last:match("^%s*") + #directive + 1)
+  end
   local closers, rest = last:match("^%s*([%)%]}>\"'`#]+[,;]?)(.*)$")
   if not closers then
     return nil, nil
@@ -102,13 +107,10 @@ local continues = normalise.continues
 --- section of prose that ends in a quotation, a code fence or a `>` reads
 --- as if it were closed by it. (A bracket is taken at its word: what it
 --- closes may have been opened on a line in between.)
----@param line string the line before the dots
----@param closers string what the last line starts with
----@param last string the last line
-local function closes(line, closers, last)
+local function closes(line, closers)
   local first = closers:sub(1, 1)
   if first == "#" then
-    return last:match("^%s*#%s*endif%f[%W]") ~= nil and line:match("^%s*#%s*if") ~= nil
+    return closers:match("^#%s*endif$") ~= nil and line:match("^%s*#%s*if") ~= nil
   elseif first == ">" or closers:sub(1, 2) == "/>" then
     return line:find("<", 1, true) ~= nil
   elseif first == '"' or first == "'" or first == "`" then

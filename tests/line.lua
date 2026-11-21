@@ -432,6 +432,20 @@ lib.run(function(t)
     "#ifdef DEBUG ... #endif",
     "#  ifndef A ... #  endif /* A */",
   })
+  -- (the word whole, as a closing keyword is: not a dim `#` and an `endif`
+  -- in another colour after it)
+  local word, groups = "", {}
+  for _, c in ipairs(chunks(4, 8)) do
+    if c[3] == 8 and not c[1]:match("/") and c[1] ~= " " then
+      word = word .. c[1]
+      groups[c[2]] = true
+    end
+  end
+  check("the #endif is one closer: every piece of it dim", { reads(4, 8), word, vim.tbl_keys(groups) }, {
+    "#  ifndef A ... #  endif /* A */",
+    "#endif",
+    { "CreaseEllipsis" },
+  })
   check(
     "an #endif closes nothing but a conditional, and no other `#` line closes one",
     { reads(9, 11), reads(12, 14) },
