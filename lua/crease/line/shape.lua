@@ -43,8 +43,9 @@ local function closer(last, filetype)
   if word then
     return word, last:sub(#last:match("^%s*") + #word + 1)
   end
-  -- and the preprocessor's `#endif`, the word whole (`#  endif` too)
-  local directive = last:match("^%s*(#%s*endif)%f[%W]")
+  -- and a directive that ends a conditional of the preprocessor's or one
+  -- of its branches, the word whole (`#endif`, `#  else`, `#elif`)
+  local directive = normalise.closing_directive(last)
   if directive then
     return directive, last:sub(#last:match("^%s*") + #directive + 1)
   end
@@ -97,20 +98,25 @@ end
 --- Whether a line begins by closing or opening something. A fold line
 --- goes on with such a line (`) -> R {`, `} else {`, `{`, `elseif x then`),
 --- not with one that begins a statement of its own. (The same question
---- decides where a statement's head ends.)
-local continues = normalise.continues
+--- decides where a statement's head ends.) And it goes on with the
+--- directive that ends one branch of a conditional and begins the next
+--- (`#elif B`, `#else`).
+local function continues(text, filetype)
+  return normalise.continues(text, filetype) or normalise.closing_directive(text) ~= nil
+end
 
 --- Whether what the last line starts with closes anything the line before
 --- the dots left open. A quote closes a quote of its kind and `>` a `<`;
---- a `#` closes nothing, unless it is the `#endif` of a conditional the
---- preprocessor opened (`#if`, `#ifdef`, `#ifndef`). Without this a
+--- a `#` closes nothing, unless it is the directive that ends a
+--- conditional the preprocessor opened or one of its branches (`#endif`
+--- after `#if`, `#elif` after `#ifdef`, `#endif` after `#else`). Without this a
 --- section of prose that ends in a quotation, a code fence or a `>` reads
 --- as if it were closed by it. (A bracket is taken at its word: what it
 --- closes may have been opened on a line in between.)
 local function closes(line, closers)
   local first = closers:sub(1, 1)
   if first == "#" then
-    return closers:match("^#%s*endif$") ~= nil and line:match("^%s*#%s*if") ~= nil
+    return normalise.closing_directive(closers) ~= nil and normalise.opens_conditional(line)
   elseif first == ">" or closers:sub(1, 2) == "/>" then
     return line:find("<", 1, true) ~= nil
   elseif first == '"' or first == "'" or first == "`" then

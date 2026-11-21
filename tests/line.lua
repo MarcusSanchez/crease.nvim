@@ -455,6 +455,29 @@ lib.run(function(t)
     }
   )
 
+  -- a conditional's branches, where a server folds them: each reads
+  -- through the directive that ends it, and the chain through them all
+  known, over = served(
+    { "#if A", "int a;", "#elif B", "int b;", "#else", "int c;", "#endif" },
+    { { 0, 1 }, { 2, 3 }, { 4, 5 } }
+  )
+  check("the branches of a conditional, each through the directive that ends it, and their chains", {
+    known,
+    reads(1, 3),
+    reads(3, 5),
+    reads(5, 7),
+    reads(3, 7),
+    reads(1, 7),
+  }, {
+    "1..7 1..3 3..7 3..5 5..7",
+    "#if A ... #elif B",
+    "#elif B ... #else",
+    "#else ... #endif",
+    "#elif B ... #else ... #endif",
+    "#if A ... #elif B ... #else ... #endif",
+  })
+  over()
+
   -- what looks like a closer and closes nothing ---------------------------------------------------
 
   -- a quote, a backtick or a `>` closes what one of its kind opened; a `#` alone closes nothing
