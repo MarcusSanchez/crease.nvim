@@ -108,7 +108,11 @@ function M.toggle()
   local lnum = api.nvim_win_get_cursor(win)[1]
   local st = states[buf]
   if not (st and st.levels) then
-    vim.cmd("normal! za") -- treesitter's or indent folds: Vim's toggle
+    -- treesitter's or indent folds: Vim's toggle. Where there is no fold
+    -- Vim has an error for it, and the plugin says what it says elsewhere
+    if not pcall(vim.cmd, "normal! za") then
+      vim.notify("Nothing to fold here", vim.log.levels.INFO, { title = "Fold" })
+    end
     return
   end
   -- as Vim's own `za` and `zc` do, folding a region switches folding on

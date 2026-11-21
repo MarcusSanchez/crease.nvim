@@ -375,4 +375,31 @@ lib.run(function(t)
   ranges.toggle()
   check("in a buffer no server folds, the toggle is Vim's own", { once, closed() }, { "2..3", "" })
   vim.cmd("bwipeout!")
+  -- a buffer no server folds (treesitter's folds, indent's, or none): the
+  -- toggle is Vim's own there, and where it finds no fold the plugin says
+  -- so as it does everywhere, and no error of Vim's comes out of it
+  vim.cmd("enew!")
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { "one", "two", "three" })
+  vim.wo[0][0].foldmethod = "manual"
+  said = {}
+  vim.notify = function(message, level)
+    said[#said + 1] = { message, level }
+  end
+  local quiet, err = pcall(ranges.toggle)
+  vim.notify = notify
+  check("no server's folds and no fold at the line: nothing closes, no error, and it is said", {
+    quiet,
+    err,
+    vim.fn.foldclosed(1),
+    said,
+  }, { true, nil, -1, { { "Nothing to fold here", vim.log.levels.INFO } } })
+  vim.cmd("1,2fold")
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  ranges.toggle()
+  check(
+    "and a fold that is there is toggled as Vim toggles it",
+    vim.fn.foldclosed(1) .. ".." .. vim.fn.foldclosedend(1),
+    "1..2"
+  )
 end)
