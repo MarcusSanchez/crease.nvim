@@ -67,6 +67,14 @@ lib.run(function(t)
     'import { ... } from "x";',
     "import ( ... )",
   })
+  file("txt", { "from a import (", "  b,", ")", "import c" })
+  check("a run that begins with a wrapped `from` and goes on with an `import`", reads(1, 4), "from ...")
+  file("txt", { "import {", "  from,", "  type,", '} from "x";' })
+  check(
+    "a name inside one import that reads like the start of another is not one",
+    reads(1, 4),
+    'import { ... } from "x";'
+  )
   -- by the server's word: Go's `import (` block is one, and keeps its brackets
   local block = file("txt", { "import (", '  "a"', '  "b"', ")", "", "x" })
   local go_server = standin.new()

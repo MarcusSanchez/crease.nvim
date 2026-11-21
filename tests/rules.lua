@@ -149,6 +149,31 @@ lib.run(function(t)
     shapes({ { 1, 2 } }, { "foo(", "  a,", "  b", "> c" }),
     "2..3"
   )
+  -- KNOWN LIMITS in tags, none of them the behaviour wanted. Each is what
+  -- real JSX does to the rules above, and each is to be turned round.
+  check(
+    "known limit: an element already on its closing tag takes the next one too, where the names are one",
+    shapes({ { 0, 4 }, { 1, 3 } }, { "<div a>", "  <div b>", "    text", "  </div>", "</div>" }),
+    "1..5 2..5" -- (wanted: 1..5 2..4)
+  )
+  check(
+    "known limit: a callback that ends on the line its tag ends on is chained with the element's content",
+    shapes(
+      { { 0, 4 }, { 0, 2 }, { 1, 2 } },
+      { "<button", "  onClick={() => {", "    go();", "  }}>", "  text", "</button>" }
+    ),
+    "1..6 1..4 2..6 2..4 4..6" -- (wanted: 1..6 1..4 2..4 4..6)
+  )
+  check(
+    "known limit: a fragment opened in mid-line stops short of its `</>`",
+    shapes({ { 0, 1 } }, { "{open && <>", "  x", "</>}" }),
+    "1..2" -- (wanted: 1..3)
+  )
+  check(
+    "known limit: and a tag before that `</>` takes it for its own",
+    shapes({ { 0, 3 }, { 2, 3 } }, { "{open && <>", "  <i>x</i>", "  <b", "    a>y</b>", "</>}" }),
+    "1..4 3..5" -- (wanted: 1..5 3..4)
+  )
   -- block comments: only a comment range that starts on the `/*` grows
   local comment = { "/*", " * one", " * two", " */" }
   check("a comment range inside a block comment is left alone", shapes({ { 1, 2, kind = "comment" } }, comment), "2..3")

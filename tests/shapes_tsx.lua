@@ -120,4 +120,290 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
   ranges.toggle()
   check("nor of the <a> fold line", { s.span(37), uncoloured(37) }, { "37..42", { "", 8 } })
   vim.cmd("normal! zR")
+
+  -- what treesitter adds to the server's own folds: the one tag vtsls
+  -- skips. (A wrapped opening tag is the server's: it gives the attribute
+  -- list, which grows into the tag.)
+  local function spans(list)
+    local out = {}
+    for _, r in ipairs(list) do
+      out[#out + 1] = (r.s and r.s + 1 or r[1]) .. ".." .. (r.e and r.e + 1 or r[2])
+    end
+    return out
+  end
+  local answer = t.request("textDocument/foldingRange", { textDocument = vim.lsp.util.make_text_document_params(0) })
+  local alone = {}
+  for _, span in ipairs(spans(ranges.normalize(answer, vim.api.nvim_buf_get_lines(0, 0, -1, false), vim.bo.filetype))) do
+    alone[span] = true
+  end
+  local added = vim.tbl_filter(function(span)
+    return not alone[span]
+  end, spans(ranges.ranges(0)))
+  check("of the fixture's folds, these are treesitter's and not the server's", added, { "32..35" })
+
+  --- A file of the lines beside the fixture, shown, its folds from vtsls.
+  local function file(name, lines)
+    vim.fn.writefile(lines, name)
+    vim.cmd.edit(name)
+    vim.bo.tabstop = 4
+    assert(s.ranges(30000), name .. ": no folds from vtsls")
+    return vim.api.nvim_get_current_buf()
+  end
+  --- Back to the fixture, the file gone.
+  local function done(buf, name)
+    vim.cmd("normal! zR")
+    vim.cmd("buffer page.tsx")
+    vim.api.nvim_buf_delete(buf, { force = true })
+    vim.fn.delete(name)
+  end
+  --- The pieces of the fold line for lines first..last that do not hold
+  --- what stands at their place in the buffer.
+  local function unsound(buf, first, last)
+    local wrong = {}
+    for index, c in ipairs(require("crease.line").build(buf, first, last)) do
+      local there = c[3] and vim.api.nvim_buf_get_lines(buf, c[3] - 1, c[3], false)[1]:sub(c[4] + 1, c[4] + #c[5])
+      if c[3] and there ~= c[5] then
+        wrong[#wrong + 1] = ("piece %d is not what stands there: %s"):format(index, c[1])
+      elseif not c[3] and not (c[1] == " ... " or c[1] == " ...") then
+        wrong[#wrong + 1] = ("piece %d has no place: %s"):format(index, c[1])
+      end
+    end
+    return wrong
+  end
+
+  -- lines indented with tabs: a place in the line is not a place in what
+  -- is drawn, and the parser's pieces have to be cut by the first
+  local buf = file("tabs.tsx", {
+    "export const T = () => (", -- 1
+    "\t<div>", --                  2
+    "\t\t<p>", --                 3
+    "\t\t\ttext", --             4
+    "\t\t</p>", --                5
+    "\t</div>", --                 6
+    ");", --                        7
+  })
+  s.shape("an element indented with two tabs", 4, "3..5", "        <p> ... </p>")
+  check("each piece of it stands for what is in the buffer", unsound(buf, 3, 5), {})
+  s.shape("the element around it, from its own line", 2, "2..6", "    <div> ... </div>")
+  check("and each piece of that", unsound(buf, 2, 6), {})
+  done(buf, "tabs.tsx")
+
+  -- shapes the checks above do not have
+  buf = file("more.tsx", {
+    "import {", --                                                    1
+    "  useState,", --                                                 2
+    "  useEffect,", --                                                3
+    '} from "react";', --                                             4
+    'import type { ReactNode } from "react";', --                     5
+    "", --                                                            6
+    "interface Props {", --                                           7
+    "  title: string;", --                                            8
+    "  children?: ReactNode;", --                                     9
+    "}", --                                                          10
+    "", --                                                           11
+    "enum Mode {", --                                                12
+    "  Light,", --                                                   13
+    "  Dark,", --                                                    14
+    "}", --                                                          15
+    "", --                                                           16
+    "/**", --                                                        17
+    " * Says which.", --                                             18
+    " */", --                                                        19
+    "export function pick(", --                                      20
+    "  mode: Mode,", --                                              21
+    "  fallback: string,", --                                        22
+    "): string {", --                                                23
+    "  switch (mode) {", --                                          24
+    "    case Mode.Light:", --                                       25
+    '      return "light";', --                                      26
+    "    case Mode.Dark: {", --                                      27
+    '      const name = "dark";', --                                 28
+    "      return name;", --                                         29
+    "    }", --                                                      30
+    "    default:", --                                               31
+    "      return fallback;", --                                     32
+    "  }", --                                                        33
+    "}", --                                                          34
+    "", --                                                           35
+    "export async function load(url: string): Promise<string> {", -- 36
+    "  try {", --                                                    37
+    "    const res = await fetch(url);", --                          38
+    "    return await res.text();", --                               39
+    "  } catch (e) {", --                                            40
+    "    console.error(e);", --                                      41
+    '    return "";', --                                             42
+    "  } finally {", --                                              43
+    '    console.log("done");', --                                   44
+    "  }", --                                                        45
+    "}", --                                                          46
+    "", --                                                           47
+    "export function rank(n: number): string {", --                  48
+    "  if (n > 10) {", --                                            49
+    '    return "high";', --                                         50
+    "  } else if (n > 5) {", --                                      51
+    '    return "mid";', --                                          52
+    "  } else {", --                                                 53
+    '    return "low";', --                                          54
+    "  }", --                                                        55
+    "}", --                                                          56
+    "", --                                                           57
+    "export const Panel = ({ title, children }: Props) => {", --     58
+    "  const [open, setOpen] = useState(false);", --                 59
+    "  useEffect(() => {", --                                        60
+    "    setOpen(true);", --                                         61
+    "  }, []);", --                                                  62
+    "  return open ? (", --                                          63
+    "    <section>", --                                              64
+    "      <h2>{title}</h2>", --                                     65
+    "      {children}", --                                           66
+    "    </section>", --                                             67
+    "  ) : (", --                                                    68
+    "    <button", --                                                69
+    "      onClick={() => setOpen(true)}", --                        70
+    "    >", --                                                      71
+    "      {title}", --                                              72
+    "    </button>", --                                              73
+    "  );", --                                                       74
+    "};", --                                                         75
+  })
+  check("a run of imports is folded as the file opens", s.span(2), "1..5")
+  check("and reads as a run of imports, though the first of them wraps", s.text(1), "import ...")
+  s.shape("an interface", 8, "7..10", "interface Props { ... }")
+  s.shape("an enum", 13, "12..15", "enum Mode { ... }")
+  s.shape("a doc comment", 18, "17..19", "/** ... */")
+  s.shape(
+    "a function with wrapped parameters, which this server folds as one",
+    21,
+    "20..34",
+    "export function pick( ... ): string { ... }"
+  )
+  s.shape("a switch, from its own line", 24, "24..33", "  switch (mode) { ... }")
+  s.shape("a clause, which nothing closes", 26, "25..26", "    case Mode.Light: ...")
+  s.shape("a clause that is a block", 28, "27..30", "    case Mode.Dark: { ... }")
+  s.shape("the default clause", 32, "31..32", "    default: ...")
+  s.shape("a try block folds through the line its catch begins on", 38, "37..40", "  try { ... } catch (e) {")
+  vim.cmd("normal! zR")
+  s.fold(38)
+  s.fold(41)
+  check(
+    "try, then catch: the whole of try, catch and finally",
+    s.span(38) .. " " .. s.text(37),
+    "37..45   try { ... } catch (e) { ... } finally { ... }"
+  )
+  vim.cmd("normal! zR")
+  s.fold(41)
+  s.fold(44)
+  check(
+    "catch, then finally: the last two",
+    s.span(41) .. " " .. s.text(40),
+    "40..45   } catch (e) { ... } finally { ... }"
+  )
+  s.shape("one branch of three", 50, "49..51", "  if (n > 10) { ... } else if (n > 5) {")
+  vim.cmd("normal! zR")
+  s.fold(50)
+  s.fold(52)
+  check(
+    "if, then else if: the whole chain",
+    s.span(50) .. " " .. s.text(49),
+    "49..55   if (n > 10) { ... } else if (n > 5) { ... } else { ... }"
+  )
+  s.shape("a callback and the arguments after it", 61, "60..62", "  useEffect(() => { ... }, []);")
+  s.shape("one arm of a conditional", 63, "63..68", "  return open ? ( ... ) : (")
+  vim.cmd("normal! zR")
+  s.fold(63)
+  s.fold(74) -- (the second arm's last line: in it and in nothing smaller)
+  check(
+    "both arms: the whole conditional",
+    s.span(63) .. " " .. s.text(63),
+    "63..74   return open ? ( ... ) : ( ... );"
+  )
+  s.shape("an element in an arm", 65, "64..67", "    <section> ... </section>")
+  s.shape("a wrapped opening tag in an arm", 70, "69..71", "    <button ... >")
+  s.shape("the content after it", 72, "71..73", "    > ... </button>")
+  s.shape(
+    "an arrow function with a body",
+    59,
+    "58..75",
+    "export const Panel = ({ title, children }: Props) => { ... };"
+  )
+  local wrong = {}
+  for _, r in ipairs(ranges.ranges(0)) do
+    for _, w in ipairs(unsound(buf, r[1], r[2])) do
+      wrong[#wrong + 1] = r[1] .. ".." .. r[2] .. ": " .. w
+    end
+  end
+  check("every fold line of the file stands for what is in the buffer", wrong, {})
+  done(buf, "more.tsx")
+
+  --- The folds of the current buffer that do not close on their own lines,
+  --- by the toggle's own path.
+  local function unclosed(b)
+    local out = {}
+    for _, r in ipairs(ranges.ranges(0)) do
+      vim.cmd("normal! zR")
+      local from, to = ranges.fold(b, vim.api.nvim_get_current_win(), r[1] - 1, r[2] - 1)
+      if not (from == r[1] and to == r[2] and require("crease.folds").close_exact(from, to)) then
+        out[#out + 1] = r[1] .. ".." .. r[2]
+      end
+    end
+    vim.cmd("normal! zR")
+    return out
+  end
+
+  -- KNOWN LIMIT, not the behaviour wanted. Elements of one name inside one
+  -- another: what treesitter adds ends on each element's own closing tag,
+  -- and is taken on to the closing tag below it, which has the same name.
+  -- Those folds cross the server's, and not every fold closes.
+  buf = file("nested.tsx", {
+    "export const N = () => (", -- 1
+    '  <div className="a">', --    2
+    '    <div className="b">', --  3
+    '      <div className="c">', -- 4
+    "        text", --             5
+    "      </div>", --             6
+    "    </div>", --               7
+    "  </div>", --                 8
+    ");", --                       9
+  })
+  check("known limit: elements of one name inside one another have folds that are not theirs", {
+    table.concat(spans(ranges.ranges(0)), " "),
+    unclosed(buf),
+    -- (wanted: 1..9 2..8 3..7 4..6, and every one of them closing)
+  }, { "1..9 2..8 3..8 3..7 4..8 4..7 4..6 6..8 6..7 7..8", { "3..7", "6..8" } })
+  done(buf, "nested.tsx")
+
+  -- vtsls and no parser for TSX, as on a Neovim with nothing added but the
+  -- server: no element is treesitter's to add, and where a tag ends is
+  -- said by the folds inside the fold
+  vim.treesitter.language.register("crease_test_none", "typescriptreact")
+  buf = file("bare.tsx", {
+    "export const B = () => (", -- 1
+    "  <main>", --                 2
+    "    <a", --                   3
+    '      href="/"', --           4
+    '      rel="home"', --         5
+    "    >", --                    6
+    "      home", --               7
+    "    </a>", --                 8
+    "    <img", --                 9
+    '      src="x"', --           10
+    '      alt=""', --            11
+    "    />", --                  12
+    "  </main>", --               13
+    ");", --                      14
+  })
+  check("without a parser: treesitter colours nothing, vtsls folds", {
+    vim.treesitter.highlighter.active[buf] ~= nil,
+    ranges.has(buf),
+  }, { false, true })
+  s.shape("without a parser: an element", 2, "2..13", "  <main> ... </main>")
+  s.shape("without a parser: a wrapped opening tag", 4, "3..6", "    <a ... >")
+  s.shape("without a parser: the content after it", 7, "6..8", "    > ... </a>")
+  vim.cmd("normal! zR")
+  s.fold(7)
+  s.fold(4)
+  check("without a parser: the whole element", s.span(4) .. " " .. s.text(3), "3..8     <a ... > ... </a>")
+  s.shape("without a parser: a tag that closes itself", 10, "9..12", "    <img ... />")
+  vim.treesitter.language.register("tsx", "typescriptreact")
+  done(buf, "bare.tsx")
 end)
