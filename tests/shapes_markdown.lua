@@ -38,7 +38,8 @@ lib.suite({ server = "marksman", dir = "markdown", file = "README.md", timeout =
   end
 
   -- shapes the checks above do not have: text before the first heading,
-  -- a fence of tildes, a section at the top level after another
+  -- a fence of tildes, a section at the top level after another, a fence
+  -- of four backticks
   local buf = file("more.md", {
     "Intro with no title.", -- 1
     "", -- 2
@@ -66,11 +67,18 @@ lib.suite({ server = "marksman", dir = "markdown", file = "README.md", timeout =
     "# Three", -- 24
     "", -- 25
     "Last.", -- 26
+    "", -- 27
+    "````md", -- 28
+    "```", -- 29
+    "a fence inside a fence", -- 30
+    "```", -- 31
+    "````", -- 32
   })
   s.shape("a section, from a line of it that is in nothing smaller", 4, "3..22", "# One ...")
   s.shape("a fence of tildes", 17, "16..18", "~~~ ... ~~~")
   s.shape("a section inside it", 22, "20..22", "## Two ...")
-  s.shape("a section at the top level after another", 26, "24..26", "# Three ...")
+  s.shape("a section at the top level after another", 26, "24..32", "# Three ...")
+  s.shape("a fence of four backticks around a fence of three", 30, "28..32", "````md ... ````")
   local unclosed, unsound, count = s.sweep()
   check("every fold of the file closes on its own lines and reads as what is in the buffer", {
     count > 2,

@@ -112,7 +112,8 @@ end
 
 --- Whether what the last line starts with closes anything the line before
 --- the dots left open. A quote closes a quote of its kind (and two quote
---- marks the two that opened a string of several lines) and `>` a `<`;
+--- marks the two that opened a string of several lines), a fence of
+--- backticks or tildes a fence of the same, and `>` a `<`;
 --- a `#` closes nothing, unless it is the directive that ends a
 --- conditional the preprocessor opened or one of its branches (`#endif`
 --- after `#if`, `#elif` after `#ifdef`, `#endif` after `#else`). Without this a
@@ -132,6 +133,11 @@ local function closes(line, closers)
     -- close it: an odd number of such pairs on the line leaves one open,
     -- though every quote mark on it has a partner)
     if closers:sub(1, 2) == "''" and closers:sub(3, 3) ~= "'" and select(2, line:gsub("''", "")) % 2 == 1 then
+      return true
+    end
+    -- (and a fence of backticks closes a fence of them, however many each
+    -- is of: four on a line leave none open by the count below)
+    if closers:match("^```+$") and line:match("^%s*```") then
       return true
     end
     for _, col in ipairs(unmatched_openers(line)) do

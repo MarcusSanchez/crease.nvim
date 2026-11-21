@@ -603,6 +603,13 @@ lib.run(function(t)
     "x = '' ...",
     "s = '' a '' ...",
   })
+  -- (three quote marks are not two: an empty string on the first line
+  -- opened nothing that Python's three would close)
+  file("txt", { "def f(x=''):", "    return '''", "text", "'''", "y = '''", "text", "'''" })
+  check("three quote marks close what three opened, not what two did", { reads(1, 4), reads(5, 7) }, {
+    "def f(x=''): ...",
+    "y = ''' ... '''",
+  })
   -- a fence of tildes closes as a fence of backticks does, and a line of
   -- tildes closes nothing but a fence
   file("txt", { "~~~sh", "echo a", "~~~", "## Notes", "text", "~~~", "```lua", "x()", "```" })
@@ -610,6 +617,14 @@ lib.run(function(t)
     "~~~sh ... ~~~",
     "## Notes ...",
     "```lua ... ```",
+  })
+  -- however many backticks a fence is of: four around a block that has a
+  -- fence of three inside it, and no four close what is no fence
+  file("txt", { "````md", "```lua", "x()", "```", "````", "## Notes", "text", "````" })
+  check("a fence of four backticks reads through its closing fence", { reads(1, 5), reads(2, 4), reads(6, 8) }, {
+    "````md ... ````",
+    "```lua ... ```",
+    "## Notes ...",
   })
   -- a quote that ends a string on the first line opens nothing
   file("txt", { "import a from 'a'", "import b from 'b'", "x = 'a'", "  .y", "  .z" })
