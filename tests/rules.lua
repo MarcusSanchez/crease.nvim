@@ -410,6 +410,27 @@ lib.run(function(t)
     ),
     "1..7 3..5"
   )
+  -- KNOWN LIMIT, not the behaviour wanted, and to be turned round. A
+  -- server may give ranges that end on their closers and begin where
+  -- their first part does (nixd does; these are its rows for a lambda
+  -- over a `let`): the head made for the lambda crosses the `let`, and a
+  -- fold is made from the first binding's `};` to the last binding
+  check(
+    "known limit: a head across a range that ends where the outer one does, and a body after a first item",
+    shapes({ { 0, 9 }, { 1, 9 }, { 2, 5 }, { 2, 4 }, { 7, 9 } }, {
+      "outputs = { self }:",
+      "  let",
+      "    a = {",
+      "      x = 1;",
+      "    };",
+      "    b = 2;",
+      "  in",
+      "  {",
+      "    inherit a b;",
+      "  };",
+    }),
+    "1..10 1..8 2..10 2..8 3..6 3..5 5..6 8..10" -- (wanted: 1..10 2..10 2..8 3..6 3..5 8..10)
+  )
   -- block comments: only a comment range that starts on the `/*` grows
   local comment = { "/*", " * one", " * two", " */" }
   check("a comment range inside a block comment is left alone", shapes({ { 1, 2, kind = "comment" } }, comment), "2..3")
