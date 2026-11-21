@@ -195,6 +195,75 @@ lib.run(function(t)
     }
   )
 
+  -- what is no code in a language: what begins a comment, and the quote
+  -- marks a string stands between
+  local syntax = require("crease.languages").syntax
+  local function said(filetype)
+    local s = syntax(filetype)
+    return table.concat(s.comment, " ") .. " | " .. table.concat(s.strings, " ")
+  end
+  local lua_syntax = syntax("lua")
+  t.check("comments and strings by filetype, and as C has them where nothing is said", {
+    said("lua"),
+    said("sh"),
+    said("zsh"),
+    said("python"),
+    said("yaml"),
+    said("toml"),
+    said("nix"),
+    said("typescript"),
+    said("javascriptreact"),
+    said("go"),
+    said("markdown"),
+    said(nil),
+  }, {
+    "-- | \" '",
+    "# | \" '",
+    "# | \" '",
+    "# | \" '",
+    "# | \" '",
+    "# | \" '",
+    '# | "',
+    "// | \" ' `",
+    "// | \" ' `",
+    '// | " `',
+    '// | " `',
+    '// | " `',
+  })
+  local commented = { "function f", "  echo a # end", "end", "echo b" }
+  crease.setup({ languages = { fish = { keywords = fish.keywords } } })
+  local before = spans({ { 0, 1 } }, commented, "fish")
+  crease.setup({
+    languages = {
+      fish = { keywords = fish.keywords, comment = { "#" }, strings = { '"', "'" } },
+      lua = { comment = { "--", "#" } },
+      nix = { strings = { '"', "'" } },
+    },
+  })
+  t.check("given to setup(): both for a new language, one of the two for a built-in one", {
+    said("fish"),
+    said("lua"),
+    said("nix"),
+  }, { "# | \" '", "-- # | \" '", "# | \" '" })
+  t.check("a closing word in a comment of the user's language is counted until its comments are said", {
+    before,
+    spans({ { 0, 1 } }, commented, "fish"),
+  }, { "1..2", "1..3" })
+  t.check(
+    "a built-in language given comment leaders keeps what else it has: Lua's long brackets",
+    spans({ { 0, 3 } }, { "function f()", "  --[[ a note", "  that goes on ]]", "  return 1", "end" }, "lua"),
+    "1..5"
+  )
+  crease.setup({ languages = { lua = { comment = { "--" }, strings = { '"', "'" } } } })
+  t.check("Lua's comments and strings given as the help file gives them are as built in", {
+    syntax("lua") ~= lua_syntax,
+    syntax("lua"),
+  }, { true, lua_syntax })
+  crease.setup()
+  t.check("setup() again without them: as built in", { syntax("lua") == lua_syntax, said("fish") }, {
+    true,
+    '// | " `',
+  })
   -- a real language given by the user, on a Neovim as it comes: Vim script
   -- is folded by treesitter (its parser comes with Neovim), and nothing is
   -- built in of its words

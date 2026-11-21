@@ -128,6 +128,42 @@ lib.suite({ server = "lua_ls", dir = "lua", file = "main.lua", timeout = 90000 }
     {},
   })
   done(buf, "more.lua")
+
+  -- what is no code: a closing word or a bracket in a comment, and in a
+  -- string in single quotes (shapes of Neovim's own lsp/util.lua)
+  buf = file("words.lua", {
+    "local function span(rows)", --                       1
+    "  for _, temp in ipairs(rows) do", --                2
+    "    if temp.start.line ~= temp['end'].line then", -- 3
+    "      print('a) b')", --                             4
+    "    end", --                                         5
+    "  end", --                                           6
+    "  -- at the end, see g)", --                         7
+    "  return {", --                                      8
+    "    stop = rows['end'],", --                         9
+    "  }", --                                            10
+    "end", --                                            11
+  })
+  s.shape(
+    "an if whose condition holds `end` in a string",
+    4,
+    "3..5",
+    "    if temp.start.line ~= temp['end'].line then ... end"
+  )
+  s.shape("the loop around it, from its own line", 2, "2..6", "  for _, temp in ipairs(rows) do ... end")
+  s.shape("a table with `end` in a string inside it", 9, "8..10", "  return { ... }")
+  s.shape(
+    "the function, from a comment in it that holds `end` and a bracket",
+    7,
+    "1..11",
+    "local function span(rows) ... end"
+  )
+  unclosed, unsound = s.sweep()
+  check("every fold of that file closes on its own lines and reads as what is in the buffer", { unclosed, unsound }, {
+    {},
+    {},
+  })
+  done(buf, "words.lua")
   -- (no shapes with the server and no parser, as the other suites have:
   -- Neovim comes with Lua's parser, and its own filetype plugin starts it)
 end)

@@ -29,6 +29,63 @@ lib.run(function(t)
   }) do
     check("a bracket in " .. case[1] .. " isn't counted", shapes({ { 0, 1 } }, { case[2], "    1,", ")" }), "1..3")
   end
+  -- what is a string and what a comment is a language's own. One range
+  -- from the first line to the line before the last, as a server stops
+  -- short of the closer: it grows onto the last line unless something that
+  -- is no code was counted
+  local function grown(lines, filetype)
+    return shapes({ { 0, #lines - 2 } }, lines, filetype) == "1.." .. #lines
+  end
+  local counted = {}
+  for _, case in ipairs({
+    { "lua: `end` in a comment", "lua", { "function f()", "  -- at the end", "  return 1", "end" } },
+    { "lua: a bracket in a comment", "lua", { "function f()", "  -- see g)", "  return 1", "end" } },
+    { "lua: a bracket in a string in single quotes", "lua", { "function f()", "  print('a) b')", "end" } },
+    { "lua: `end` in a string in single quotes", "lua", { "function f(range)", "  return range['end']", "end" } },
+    { "lua: a comment in long brackets on one line", "lua", { "function f()", "  --[[ see g) ]]", "end" } },
+    {
+      "lua: a comment in long brackets that ends lines below (its brackets pair there)",
+      "lua",
+      { "function f()", "  --[[ a note", "  that goes on ]]", "  return 1", "end" },
+    },
+    { "sh: `done` in a comment", "sh", { "for f in *; do", "  echo $f # done", "done" } },
+    { "sh: a bracket in a comment", "sh", { "f() {", "  echo hi # :)", "}" } },
+    { "sh: a bracket in a string in single quotes", "sh", { "f() {", "  echo 'a } b'", "}" } },
+    { "sh: `$#` begins no comment", "sh", { "f() {", "  n=$# ; g() {", "    :", "  }", "}" } },
+    { "python: a bracket in a comment", "python", { "x = [", "  1,  # ]", "]" } },
+    { "python: a bracket in a string in single quotes", "python", { "x = [", "  'a ] b',", "]" } },
+    { "python: `//` divides, and begins no comment", "python", { "x = [", "  7 // (2", "  ),", "]" } },
+    { "toml: a bracket in a comment", "toml", { "a = [", "  1, # ]", "]" } },
+    { "nix: a bracket in a comment", "nix", { "x = [", "  1 # ]", "];" } },
+    { "yaml: a bracket in a comment", "yaml", { "a: [", "  1, # ]", "]" } },
+    { "typescript: a bracket in a string in single quotes", "typescript", { "call(", "  'a ) b',", ")" } },
+    { "go: an escaped quote before a bracket", "go", { "func f() {", '  s := "a \\" )"', "}" } },
+    { "go: a raw string that ends in a backslash", "go", { "f(", "  `\\`, `)`,", ")" } },
+    { "rust: a lifetime's quote opens no string", "rust", { "fn f<'a>(x: &'a str) -> Vec<(", "    i32,", ")> {" } },
+    { "c: a character that is a quote, escaped", "c", { "f(", "  '\\'', ')',", ")" } },
+  }) do
+    if not grown(case[3], case[2]) then
+      counted[#counted + 1] = case[1]
+    end
+  end
+  check("what is no code in a language is not counted: its strings and its comments", counted, {})
+  check(
+    "an escaped quote hides no opener: the call is closed, and does not take the outer bracket",
+    shapes({ { 0, 3 }, { 1, 2 } }, { "foo(", '  bar("\\"(",', "  1),", ")" }),
+    "1..4 2..3"
+  )
+  check(
+    "lua: a comment in long brackets that closes on its line opens nothing: a closed range does not grow",
+    shapes({ { 0, 1 } }, { "x = {} --[[ a ]]", "y = 1", "}" }, "lua"),
+    "1..2"
+  )
+  local opens_block = require("crease.normalise").opens_block
+  check("whether a line opens a block is asked of its code: not of a comment, not of a string", {
+    opens_block("x = 1 -- then", "lua"),
+    opens_block("print('do')", "lua"),
+    opens_block("if a then -- end", "lua"),
+    opens_block("echo hi # do", "sh"),
+  }, { false, false, true, false })
   -- a statement whose `{` wrapped onto a later line: the head is a fold of
   -- its own, through the line the body starts on
   check(

@@ -40,11 +40,73 @@ local M = {}
 ---@field whole true? it ran through its closer as it was given (a syntax tree's node): not grown
 ---@field fresh true? Vim has not been shown this range's fold yet
 
---- The line without string literals and line comments, so brackets inside
---- them don't count.
-local function code(text)
-  text = text:gsub('"[^"]*"', '""'):gsub("`[^`]*`", "``"):gsub("'.'", "''")
-  return (text:gsub("//.*$", ""))
+--- The line with what is no code on it blanked, column for column, so that
+--- brackets and words there do not count: the text of each string that
+--- ends on the line (its quote marks stay) and a comment through the
+--- line's end. What a string and a comment are is the language's. A quote
+--- mark that nothing closes on the line is left as it is, with what
+--- follows it; one that is no string's may be a character's (`'x'`,
+--- `'\n'`).
+---@param text string
+---@param syn crease.Syntax
+local function code(text, syn)
+  local at = text:find(syn.marks)
+  if not at then
+    return text
+  end
+  local out, from = {}, 1
+  --- Blank the text between two columns, both left as they are.
+  local function blank(first, last)
+    out[#out + 1] = text:sub(from, first)
+    out[#out + 1] = (" "):rep(last - first - 1)
+    from = last
+  end
+  while at do
+    local ch, after = text:sub(at, at), at + 1
+    local comment = false
+    for _, leader in ipairs(syn.comment) do
+      comment = comment
+        or (text:sub(at, at + #leader - 1) == leader and (leader ~= "#" or at == 1 or text:find("^%s", at - 1) ~= nil))
+    end
+    if comment then
+      -- (Lua: long brackets that a comment opens and does not close on
+      -- the line stay, to pair with those that close them lines below)
+      local long = syn.long and text:match("^%-%-(%[=*%[)", at)
+      if long and not text:find("%]=*%]", at + 2 + #long) then
+        blank(at - 1, at + 2)
+        at = at + 2 + #long
+      end
+      blank(at - 1, #text + 1)
+      break
+    elseif syn.quote[ch] then
+      -- the mark that closes it: the next of its kind, what a backslash
+      -- escapes passed over
+      local close, j = nil, at + 1
+      while not close do
+        local k = syn.raw[ch] and text:find(ch, j, true) or text:find("[\\%" .. ch .. "]", j)
+        if not k then
+          break
+        elseif text:sub(k, k) == ch then
+          close = k
+        else
+          j = k + 2
+        end
+      end
+      if close then
+        blank(at, close)
+        after = close + 1
+      end
+    elseif ch == "'" then
+      local close = text:match("^'\\.()'", at) or text:match("^'[^\\']()'", at)
+      if close then
+        blank(at, close)
+        after = close + 1
+      end
+    end
+    at = text:find(syn.marks, after)
+  end
+  out[#out + 1] = text:sub(from)
+  return table.concat(out)
 end
 
 --- The word a line starts with, when it is one.
@@ -223,10 +285,10 @@ end
 --- Openers minus closers over the range's lines (0-based rows), ignoring
 --- closers before the first opener on the first line (`} else {`,
 --- `}).catch(() => {`): positive means the range hasn't closed yet.
-local function balance(lines, first, last, kw)
+local function balance(lines, first, last, kw, syn)
   local net = 0
   for row = first, last do
-    local text = code(lines[row + 1] or "")
+    local text = code(lines[row + 1] or "", syn)
     if row == first then
       text = text:gsub("^[^%(%[{]*", function(pre)
         return (pre:gsub("[%)%]}]", ""))
@@ -252,7 +314,7 @@ end
 --- `function f()`, `else`), in the filetype's blocks.
 function M.opens_block(text, filetype)
   local kw = languages.keywords(filetype)
-  return kw ~= nil and balance({ text }, 0, 0, kw) > 0
+  return kw ~= nil and balance({ text }, 0, 0, kw, languages.syntax(filetype)) > 0
 end
 
 local function by_start(a, b)
@@ -274,7 +336,7 @@ end
 
 --- Stage 1: a range that stops short of its closer grows onto the closer's
 --- line; the attribute list of a wrapped opening tag grows into the tag.
-local function grow(list, lines, kw)
+local function grow(list, lines, kw, syn)
   for _, r in ipairs(list) do
     local n = r.e + 1
     -- nil past the last line: nothing to grow onto. And nothing for a
@@ -282,7 +344,7 @@ local function grow(list, lines, kw)
     local text = not r.whole and lines[n + 1] or nil
     local head = lines[r.s + 1] or ""
     local grows = false
-    if text and leading_closer(text, kw) and balance(lines, r.s, r.e, kw) > 0 then
+    if text and leading_closer(text, kw) and balance(lines, r.s, r.e, kw, syn) > 0 then
       grows = true -- `}`, `});`, `}, log)`, `).bar()`: the closer joins the fold
     elseif text and r.kind == "comment" and text:match("^%s*%*/") and head:match("^%s*/%*") then
       grows = true -- clangd stops a block comment short of its ` */`
@@ -453,9 +515,9 @@ end
 --- ends by opening, which are `b`'s. `b` is then inside that bracket: an
 --- item in a list of them, and no body, whatever its first line begins
 --- with (`call(`, `1,`, `[]int{`).
-local function holds(lines, r, b, kw)
-  local open = balance(lines, r.s, b.s - 1, kw)
-  local text = code(lines[b.s + 1] or ""):gsub("[%({%[]+%s*$", "")
+local function holds(lines, r, b, kw, syn)
+  local open = balance(lines, r.s, b.s - 1, kw, syn)
+  local text = code(lines[b.s + 1] or "", syn):gsub("[%({%[]+%s*$", "")
   for ch in text:gmatch("[%(%[{%)%]}]") do
     open = open + ((ch == "(" or ch == "[" or ch == "{") and 1 or -1)
   end
@@ -465,7 +527,7 @@ end
 --- Stage 2: the wrapped head of a statement whose body ends with it
 --- (`if self` ... `{`), and the body of a range whose head is its own range
 --- from the same line (`>` ... `</a>`), each through the line they share.
-local function heads_and_bodies(list, lines, kw)
+local function heads_and_bodies(list, lines, kw, syn)
   local out = {}
   local ends, starts = index_by(list, "e"), index_by(list, "s")
   for _, r in ipairs(list) do
@@ -480,7 +542,7 @@ local function heads_and_bodies(list, lines, kw)
         local body = continues(lines[b.s + 1] or "", kw)
           and not linked(ends, r, b)
           and not between(ends, r, b)
-          and not holds(lines, r, b, kw)
+          and not holds(lines, r, b, kw, syn)
         if b ~= r and b.s >= r.s + 2 and body then
           out[#out + 1] = { s = r.s, e = b.s }
         end
@@ -513,19 +575,19 @@ end
 ---@param filetype? string for the keyword-delimited languages
 ---@return crease.Range[]
 function M.normalize(ranges, lines, filetype)
-  local kw = languages.keywords(filetype)
+  local kw, syn = languages.keywords(filetype), languages.syntax(filetype)
   local list = {}
   for _, r in ipairs(ranges) do
     if r.endLine > r.startLine then
       list[#list + 1] = { s = r.startLine, e = r.endLine, kind = r.kind, whole = r.whole }
     end
   end
-  grow(list, lines, kw)
+  grow(list, lines, kw, syn)
   list = uncrossed(list, lines) -- (after growth: a block takes its closer's line first)
   -- heads and bodies before chains: derived from a chain, a "head" would
   -- be its first links (`if ... } else if ... {`), which overlaps the chain
   -- of its last links, and Vim can't hold overlapping folds
-  vim.list_extend(list, heads_and_bodies(list, lines, kw))
+  vim.list_extend(list, heads_and_bodies(list, lines, kw, syn))
   vim.list_extend(list, chains(list))
   local out, seen = {}, {}
   for _, r in ipairs(list) do

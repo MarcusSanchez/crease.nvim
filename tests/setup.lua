@@ -112,6 +112,21 @@ lib.run(function(t)
     "crease: `languages.c.treesitter.runs.kind` is to be a string, not nothing",
     "crease: `languages.c.treesitter.runs.more` is not an option",
   })
+  t.check("comment leaders and quote marks that are none", {
+    why({ fish = { comment = "#" } }),
+    why({ fish = { comment = { "" } } }),
+    why({ fish = { strings = { '"', "ab" } } }),
+    why({ fish = { strings = { 1 } } }),
+  }, {
+    'crease: `languages.fish.comment` is to be a list, not "#"',
+    'crease: `languages.fish.comment[1]` is to be what begins a comment, not ""',
+    'crease: `languages.fish.strings[2]` is to be one quote mark, not "ab"',
+    "crease: `languages.fish.strings[1]` is to be one quote mark, not a number",
+  })
+  t.check("comment leaders and quote marks as setup() takes them, and none of either", {
+    (pcall(require("crease").setup, { languages = { fish = { comment = { "#" }, strings = { '"', "'" } } } })),
+    (pcall(require("crease").setup, { languages = { text = { comment = {}, strings = {} } } })),
+  }, { true, true })
   local whole = { nodes = "(x) @e", runs = { query = "(y) @e", kind = "imports" } }
   t.check("a language as setup() takes it, one with its parts switched off, one with every part", {
     (pcall(require("crease").setup, { languages = { fish = { keywords = { open = { "if" }, close = { "end" } } } } })),

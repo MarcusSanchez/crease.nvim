@@ -28,6 +28,8 @@ local M = {}
 ---@class crease.LanguageOption a language as setup() takes it
 ---@field keywords? crease.KeywordsOption|false the words that delimit its blocks; false for none
 ---@field treesitter? crease.Supplement|false the regions treesitter adds to its server's folds; false for none
+---@field comment? string[] what begins a comment that runs to the end of its line
+---@field strings? string[] the quote marks a string stands between
 
 ---@class crease.Caret
 ---@field enabled boolean a caret that walks the fold line
@@ -78,8 +80,8 @@ end
 
 --- Raise an error for the first thing in `languages` that is no language
 --- as setup() takes one: named by its filetype, its keywords as lists of
---- words, what treesitter adds as queries, and either of the two false
---- for none.
+--- words, what treesitter adds as queries (either of the two false for
+--- none), its comment leaders and its quote marks as lists.
 local function validate_languages(languages)
   local function wrong(full, wanted, value)
     error(("crease: `%s` is to be %s, not %s"):format(full, wanted, a(value)), 0)
@@ -100,7 +102,19 @@ local function validate_languages(languages)
     if type(language) ~= "table" then
       wrong(full, "a table", language)
     end
-    parts(language, full, { "keywords", "treesitter" })
+    parts(language, full, { "keywords", "treesitter", "comment", "strings" })
+    for _, name in ipairs({ "comment", "strings" }) do
+      local list, at = language[name], full .. "." .. name
+      if list ~= nil and not (type(list) == "table" and vim.islist(list)) then
+        wrong(at, "a list", list)
+      end
+      for index, item in ipairs(list or {}) do
+        local wanted = name == "comment" and "what begins a comment" or "one quote mark"
+        if type(item) ~= "string" or not item:match(name == "comment" and "^%S+$" or "^%p$") then
+          wrong(("%s[%d]"):format(at, index), wanted, item)
+        end
+      end
+    end
     local keywords, treesitter = language.keywords, language.treesitter
     if keywords ~= nil and keywords ~= false then
       local sets = { "open", "close", "lead", "head" }

@@ -208,8 +208,8 @@ is kept for |:checkhealth|.
 LANGUAGES                                                   *crease-languages*
 
 Most languages need nothing said of them: their servers name the folds, and
-brackets close them. Two things are a language's own, and the plugin knows
-them for a few:
+brackets close them. Three things are a language's own, and the plugin
+knows them for a few:
 
 - The words that delimit blocks where brackets do not: Lua's (`end`,
   `until`) and the shells' (`fi`, `done`, `esac`; the filetypes `sh`,
@@ -220,6 +220,12 @@ them for a few:
   elements (the parsers `tsx` and `javascript`), the preprocessor's
   conditionals and runs of `#include` (`c` and `cpp`), and the bracketed
   regions of Gleam.
+- What is no code: a bracket or a word in a comment or a string is not
+  counted. Where nothing is said of a filetype these are as in C: a comment
+  from `//`, a string between two `"` or two backticks, and `'` around a
+  single character. Built in besides: Lua (`--`, and strings in `'` too),
+  the shells, Python, YAML, TOML and Nix (`#`), JavaScript and TypeScript
+  (strings in `'` too).
 
 `languages` adds a language to these, or says one of them anew, by
 filetype: >lua
@@ -234,6 +240,8 @@ filetype: >lua
             lead = { "end", "until", "else", "elseif" },
             head = { "then", "do" },
           },
+          comment = { "--" },
+          strings = { '"', "'" },
         },
         -- C, as it is built in
         c = {
@@ -272,9 +280,20 @@ folds, and these are not asked.
                 a file opens (`close_imports`) and read as their first
                 word and dots: `#include ...`.
 
-Either part may be false, for none: `languages = { c = { treesitter =
-false } }` leaves C to its server. A part that is not named stays as it is
-built in.
+`comment` and `strings` are lists:
+
+`comment`       What begins a comment that runs to the end of its line. A
+                `#` begins one only at the start of a line or after a
+                blank (a shell's `$#` does not).
+`strings`       The quote marks a string stands between, on one line. A
+                backslash in a string escapes what follows it.
+
+Each line is read by itself: a comment of several lines (`/*` to `*/`) and
+a string that goes on over lines are not known for what they are.
+
+`keywords` and `treesitter` may be false, for none: `languages = { c = {
+treesitter = false } }` leaves C to its server. A part that is not named
+stays as it is built in.
 
 A language is named by the filetype of its files, as 'filetype' has it:
 `typescriptreact`, not `tsx`. Each filetype is said by itself: `bash` is

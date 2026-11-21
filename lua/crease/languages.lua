@@ -19,8 +19,21 @@ local config = require("crease.config")
 ---@field lead table<string, true>
 ---@field head table<string, true>
 
+--- What is no code on a line of a language: a comment, from one of the
+--- `comment` leaders through the line's end, and a string, between two of
+--- one of the `strings` quote marks on one line. A `#` begins a comment
+--- only at the start of a line or after a blank (a shell's `$#` does not).
+---@class crease.Syntax
+---@field comment string[]
+---@field strings string[]
+---@field quote table<string, true> the quote marks, as a set
+---@field raw table<string, true> the quote marks between which a backslash escapes nothing
+---@field long true? a comment may open long brackets that close lines below (Lua's `--[[`)
+---@field marks string a pattern for the first character of anything a comment or a string begins with
+
 ---@class crease.Language
 ---@field keywords? crease.Keywords
+---@field syntax? crease.Syntax
 ---@field line? fun(f: crease.line.Fold, highlighted: function): crease.line.Chunk[]? a fold line of its own for some folds: see `M.line`
 
 local function set(words)
@@ -51,6 +64,42 @@ local languages = {
   },
 }
 languages.bash, languages.zsh = languages.sh, languages.sh
+
+--- A language's comments and strings, of its comment leaders and its quote
+--- marks. (`more`: whatever else the language has of these, or a syntax
+--- to take that from.)
+---@return crease.Syntax
+local function syntax(comment, strings, more)
+  local s = { comment = comment, strings = strings, quote = set(strings) }
+  s.raw, s.long = more and more.raw or { ["`"] = true }, more and more.long or nil
+  -- (a quote mark that is no string's may still be a character's)
+  local first, class = { ["'"] = true }, {}
+  for _, mark in ipairs(strings) do
+    first[mark] = true
+  end
+  for _, leader in ipairs(comment) do
+    first[leader:sub(1, 1)] = true
+  end
+  for mark in pairs(first) do
+    class[#class + 1] = (mark:match("%w") and "" or "%") .. mark
+  end
+  table.sort(class)
+  s.marks = "[" .. table.concat(class) .. "]"
+  return s
+end
+
+-- Where nothing is said of a language: comments and strings as C has
+-- them, and Go, Rust, Zig and their like (a `'` there is a character's
+-- quote, or a lifetime's, and no string's).
+local c_like = syntax({ "//" }, { '"', "`" })
+languages.lua.syntax = syntax({ "--" }, { '"', "'" }, { long = true })
+languages.sh.syntax = syntax({ "#" }, { '"', "'" }, { raw = { ["'"] = true, ["`"] = true } })
+local hash = { syntax = syntax({ "#" }, { '"', "'" }) }
+languages.python, languages.yaml, languages.toml = hash, hash, hash
+languages.nix = { syntax = syntax({ "#" }, { '"' }) }
+local script = { syntax = syntax({ "//" }, { '"', "'", "`" }) }
+languages.javascript, languages.javascriptreact = script, script
+languages.typescript, languages.typescriptreact = script, script
 
 -- Go's error check, folded, reads as the one-liner it is:
 -- `if err != nil { return err }`, the `{ return err }` dim as one piece.
@@ -114,7 +163,7 @@ supplements.c, supplements.cpp = preproc, preproc
 --- the sets the built-in ones are: made once for each setup(). The words
 --- a closing line starts with are those that close a block where none
 --- were given, and a set not given is empty.
----@type table<string, { keywords?: crease.Keywords|false, treesitter?: crease.Supplement|false }>
+---@type table<string, { keywords?: crease.Keywords|false, treesitter?: crease.Supplement|false, syntax?: crease.Syntax }>
 local given = {}
 local given_from -- the option `given` was made from
 local function users()
@@ -123,7 +172,12 @@ local function users()
     given, given_from = {}, option
     for filetype, language in pairs(option) do
       local kw = language.keywords
+      -- (comment leaders or quote marks given: the other of the two, and
+      -- whatever else, as the filetype has them built in)
+      local base = languages[filetype] and languages[filetype].syntax or c_like
+      local own = language.comment or language.strings
       given[filetype] = {
+        syntax = own and syntax(language.comment or base.comment, language.strings or base.strings, base) or nil,
         keywords = kw and {
           open = set(kw.open or {}),
           close = set(kw.close or {}),
@@ -177,6 +231,20 @@ end
 function M.line(filetype)
   local language = of(languages, filetype)
   return language and language.line or nil
+end
+
+--- What is a comment and what a string in files of the filetype: what
+--- setup() was given for it, or else what is built in, or else what they
+--- are in C.
+---@param filetype? string
+---@return crease.Syntax
+function M.syntax(filetype)
+  local own = of(users(), filetype)
+  if own and own.syntax then
+    return own.syntax
+  end
+  local language = of(languages, filetype)
+  return language and language.syntax or c_like
 end
 
 --- The filetype's keyword blocks, if its blocks are delimited by keywords:
