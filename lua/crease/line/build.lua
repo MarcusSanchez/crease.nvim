@@ -3,6 +3,7 @@
 local M = {}
 
 local languages = require("crease.languages")
+local normalise = require("crease.normalise")
 local ranges = require("crease.ranges")
 local chunks_of = require("crease.line.chunks")
 local colours = require("crease.line.colours")
@@ -91,13 +92,13 @@ end
 --- opens (for an `if ... then`, its `elseif` / `else` / `end`), if it comes
 --- before the fold's last line.
 local function keyword_closing_line(f, l, text)
-  if not ranges.opens_block(text, f.filetype) then
+  if not normalise.opens_block(text, f.filetype) then
     return
   end
   local indent = text:match("^%s*")
   for n = l + 1, f.last - 1 do
     local candidate = f.line(n)
-    if candidate:match("^%s*") == indent and ranges.closing_keyword(candidate, f.filetype) then
+    if candidate:match("^%s*") == indent and normalise.closing_keyword(candidate, f.filetype) then
       return n
     end
   end

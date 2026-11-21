@@ -102,6 +102,110 @@ function M.inside(buf, lnum, last)
   return goes_on, opens
 end
 
+--- A server that folds has the buffer: keep its ranges for it from here
+--- on, and ask for them.
+local function attach(buf, client)
+  if not supports(client, buf) or vim.bo[buf].buftype ~= "" then
+    return
+  end
+  if not states[buf] then
+    local st = { owners = {}, answers = {}, edits = 0 }
+    states[buf] = st
+    api.nvim_buf_attach(buf, false, {
+      on_bytes = function(_, _, _, start_row, start_col, _, old_row, _, _, new_row)
+        if states[buf] ~= st then
+          return true
+        end
+        st.edits = st.edits + 1
+        -- the line the change starts in stays where it is if there is
+        -- text before the change (not if that is only its indentation)
+        local stays = start_col > 0
+          and api.nvim_buf_get_text(buf, start_row, 0, start_row, start_col, {})[1]:find("%S") ~= nil
+        shift(st, start_row, stays, old_row, new_row)
+      end,
+      on_reload = function() -- another text altogether
+        if states[buf] == st then
+          st.ranges, st.levels, st.moved, st.owners, st.answers = nil, nil, nil, {}, {}
+          st.edits = st.edits + 1
+        end
+      end,
+      on_detach = function()
+        if states[buf] == st then
+          states[buf] = nil
+        end
+      end,
+    })
+  end
+  ask(buf, client)
+end
+
+--- Set up late, with servers already there: no LspAttach is coming for
+--- the buffers they have.
+local function attach_those_there()
+  for _, client in ipairs(vim.lsp.get_clients()) do
+    for buf in pairs(client.attached_buffers) do
+      local st = states[buf]
+      if api.nvim_buf_is_loaded(buf) and not (st and st.answers[client.id]) then
+        attach(buf, client)
+      end
+    end
+  end
+end
+
+--- A change of text has been told to a server: ask it for the folds of
+--- the text as it is now.
+local function told(ev)
+  local m = ev.data.method
+  if (m == "textDocument/didChange" or m == "textDocument/didOpen") and states[ev.buf] then
+    local client = vim.lsp.get_client_by_id(ev.data.client_id)
+    if client and supports(client, ev.buf) then
+      ask(ev.buf, client)
+    end
+  end
+end
+
+--- A server has left the buffer: without its folds from here on, and
+--- without any if it was the last that folded it.
+local function left(ev)
+  local st, leaving = states[ev.buf], vim.lsp.get_client_by_id(ev.data.client_id)
+  if not st or (leaving and not supports(leaving, ev.buf)) then
+    return -- no server folds here, or none of them this server's
+  end
+  st.answers[ev.data.client_id] = nil
+  for _, c in ipairs(vim.lsp.get_clients({ bufnr = ev.buf })) do
+    if c.id ~= ev.data.client_id and supports(c, ev.buf) then
+      -- another server still folds the buffer: its ranges alone, now
+      vim.schedule(function()
+        if states[ev.buf] == st and api.nvim_buf_is_loaded(ev.buf) then
+          apply(ev.buf, st)
+        end
+      end)
+      return
+    end
+  end
+  if api.nvim_buf_is_loaded(ev.buf) then
+    gone[ev.buf] = { text = text_of(ev.buf), closed = folds.snapshot(ev.buf) }
+  end
+  states[ev.buf] = nil -- back to treesitter's folds
+  vim.schedule(function()
+    if api.nvim_buf_is_valid(ev.buf) then
+      update(ev.buf)
+    end
+  end)
+end
+
+--- A buffer whose first answer came while no window showed it is shown:
+--- its imports are closed now.
+local function shown(ev)
+  if states[ev.buf] and not autofolded[ev.buf] then
+    vim.schedule(function()
+      if api.nvim_buf_is_valid(ev.buf) then
+        autofold(ev.buf)
+      end
+    end)
+  end
+end
+
 function M.setup()
   -- another filetype, another parser; and a buffer's number may be used
   -- again once it is wiped
@@ -130,42 +234,6 @@ function M.setup()
     end
     return
   end
-  --- A server that folds has the buffer: keep its ranges for it from here
-  --- on, and ask for them.
-  local function attach(buf, client)
-    if not supports(client, buf) or vim.bo[buf].buftype ~= "" then
-      return
-    end
-    if not states[buf] then
-      local st = { owners = {}, answers = {}, edits = 0 }
-      states[buf] = st
-      api.nvim_buf_attach(buf, false, {
-        on_bytes = function(_, _, _, start_row, start_col, _, old_row, _, _, new_row)
-          if states[buf] ~= st then
-            return true
-          end
-          st.edits = st.edits + 1
-          -- the line the change starts in stays where it is if there is
-          -- text before the change (not if that is only its indentation)
-          local stays = start_col > 0
-            and api.nvim_buf_get_text(buf, start_row, 0, start_row, start_col, {})[1]:find("%S") ~= nil
-          shift(st, start_row, stays, old_row, new_row)
-        end,
-        on_reload = function() -- another text altogether
-          if states[buf] == st then
-            st.ranges, st.levels, st.moved, st.owners, st.answers = nil, nil, nil, {}, {}
-            st.edits = st.edits + 1
-          end
-        end,
-        on_detach = function()
-          if states[buf] == st then
-            states[buf] = nil
-          end
-        end,
-      })
-    end
-    ask(buf, client)
-  end
   api.nvim_create_autocmd("LspAttach", {
     group = group,
     callback = function(ev)
@@ -175,71 +243,10 @@ function M.setup()
       end
     end,
   })
-  -- set up late, with servers already there: no LspAttach is coming for
-  -- the buffers they have
-  for _, client in ipairs(vim.lsp.get_clients()) do
-    for buf in pairs(client.attached_buffers) do
-      local st = states[buf]
-      if api.nvim_buf_is_loaded(buf) and not (st and st.answers[client.id]) then
-        attach(buf, client)
-      end
-    end
-  end
-  api.nvim_create_autocmd("LspNotify", {
-    group = group,
-    callback = function(ev)
-      local m = ev.data.method
-      if (m == "textDocument/didChange" or m == "textDocument/didOpen") and states[ev.buf] then
-        local client = vim.lsp.get_client_by_id(ev.data.client_id)
-        if client and supports(client, ev.buf) then
-          ask(ev.buf, client)
-        end
-      end
-    end,
-  })
-  api.nvim_create_autocmd("LspDetach", {
-    group = group,
-    callback = function(ev)
-      local st, leaving = states[ev.buf], vim.lsp.get_client_by_id(ev.data.client_id)
-      if not st or (leaving and not supports(leaving, ev.buf)) then
-        return -- no server folds here, or none of them this server's
-      end
-      st.answers[ev.data.client_id] = nil
-      for _, c in ipairs(vim.lsp.get_clients({ bufnr = ev.buf })) do
-        if c.id ~= ev.data.client_id and supports(c, ev.buf) then
-          -- another server still folds the buffer: its ranges alone, now
-          vim.schedule(function()
-            if states[ev.buf] == st and api.nvim_buf_is_loaded(ev.buf) then
-              apply(ev.buf, st)
-            end
-          end)
-          return
-        end
-      end
-      if api.nvim_buf_is_loaded(ev.buf) then
-        gone[ev.buf] = { text = text_of(ev.buf), closed = folds.snapshot(ev.buf) }
-      end
-      states[ev.buf] = nil -- back to treesitter's folds
-      vim.schedule(function()
-        if api.nvim_buf_is_valid(ev.buf) then
-          update(ev.buf)
-        end
-      end)
-    end,
-  })
-  -- a buffer whose first answer came while no window showed it
-  api.nvim_create_autocmd("BufWinEnter", {
-    group = group,
-    callback = function(ev)
-      if states[ev.buf] and not autofolded[ev.buf] then
-        vim.schedule(function()
-          if api.nvim_buf_is_valid(ev.buf) then
-            autofold(ev.buf)
-          end
-        end)
-      end
-    end,
-  })
+  attach_those_there()
+  api.nvim_create_autocmd("LspNotify", { group = group, callback = told })
+  api.nvim_create_autocmd("LspDetach", { group = group, callback = left })
+  api.nvim_create_autocmd("BufWinEnter", { group = group, callback = shown })
 end
 
 return M

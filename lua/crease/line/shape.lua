@@ -3,7 +3,7 @@
 -- opening something. Text alone: no buffer, no tree.
 local M = {}
 
-local ranges = require("crease.ranges")
+local normalise = require("crease.normalise")
 
 -- closer -> opener; quotes close themselves (multi-line strings fold too)
 local pairs_of = { [")"] = "(", ["]"] = "[", ["}"] = "{", ['"'] = '"', ["'"] = "'", ["`"] = "`" }
@@ -39,7 +39,7 @@ local function closer(last, filetype)
   end
   -- so does a closing keyword (`end`, `fi`, an `elseif`) in the languages
   -- that have them
-  local word = ranges.closing_keyword(last, filetype)
+  local word = normalise.closing_keyword(last, filetype)
   if word then
     return word, last:sub(#last:match("^%s*") + #word + 1)
   end
@@ -96,7 +96,7 @@ end
 local function continues(line, filetype)
   return line:match("^%s*[%)%]}%({%[]") ~= nil
     or line:match("^%s*/?>") ~= nil
-    or ranges.closing_keyword(line, filetype) ~= nil
+    or normalise.closing_keyword(line, filetype) ~= nil
 end
 
 --- Whether what the last line starts with closes anything the line before
