@@ -239,7 +239,8 @@ lib.suite({ server = "zls", dir = "zig", file = "src/main.zig", timeout = 90000 
   -- Zig is here. Every fold zls gives for it closes on exactly its lines,
   -- and its fold line stands for what is in the buffer
   local env = vim.fn.executable("zig") == 1 and vim.fn.system({ "zig", "env" }) or ""
-  local source = (env:match('lib_dir[^"\n]*"([^"]+)"') or "") .. "/std/fs/path.zig"
+  -- (`zig env` says it as `.lib_dir = "..."`, and older ones as `"lib_dir": "..."`)
+  local source = (env:match('lib_dir"?%s*[:=]%s*"([^"]+)"') or "") .. "/std/fs/path.zig"
   if vim.fn.filereadable(source) == 0 then
     t.skip("no Zig standard library source at " .. source)
     return
