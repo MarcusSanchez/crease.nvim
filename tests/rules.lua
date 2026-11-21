@@ -330,6 +330,47 @@ lib.run(function(t)
     shapes({ { 0, 3 }, { 2, 5 } }, { "a", "b", "c", "d", "e", "f" }),
     "1..4 3..6"
   )
+  -- KNOWN LIMITS, none of them the behaviour wanted, each to be turned
+  -- round. A server may fold preprocessor conditionals itself (clangd 23
+  -- does; these are its rows): each a line short of the directive that
+  -- ends it, which is no bracket and is not grown onto.
+  local conditional = { "int f(void) {", "#ifdef DEBUG", '  puts("x");', "#endif", "  return 0;", "}" }
+  check(
+    "known limit: a conditional the server folds stops a line short of its #endif, beside the syntax tree's",
+    shapes({ { 0, 4 }, { 1, 2 }, { 1, 3, whole = true } }, conditional),
+    "1..6 2..4 2..3" -- (wanted: 1..6 2..4)
+  )
+  check(
+    "known limit: and with no syntax tree it is the only one",
+    shapes({ { 0, 4 }, { 1, 2 } }, conditional),
+    "1..6 2..3" -- (wanted: 1..6 2..4)
+  )
+  check(
+    "known limit: its branches are no neighbours, as an if / elif / else of a shell's are",
+    shapes(
+      { { 0, 1 }, { 2, 3 }, { 4, 5 }, { 0, 6, whole = true } },
+      { "#if A", "int a;", "#elif B", "int b;", "#else", "int c;", "#endif" }
+    ),
+    "1..7 1..2 3..4 5..6" -- (wanted: 1..7 1..3 3..7 3..5 5..7)
+  )
+  -- and two of the server's own ranges may then cross: a conditional
+  -- around nothing but `} catch (...) { }`, and the try block
+  check(
+    "known limit: a conditional of the server's that crosses a block of the server's is kept",
+    shapes({ { 0, 8 }, { 1, 2 }, { 2, 5 }, { 5, 7 } }, {
+      "  if (a) {",
+      "#if EXCEPTIONS",
+      "    try {",
+      "#endif",
+      "      work();",
+      "#if EXCEPTIONS",
+      "    } catch (...) {",
+      "    }",
+      "#endif",
+      "  }",
+    }),
+    "1..10 2..7 2..3 3..7 6..8" -- (wanted: 1..10 3..7)
+  )
   -- block comments: only a comment range that starts on the `/*` grows
   local comment = { "/*", " * one", " * two", " */" }
   check("a comment range inside a block comment is left alone", shapes({ { 1, 2, kind = "comment" } }, comment), "2..3")
