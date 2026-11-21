@@ -1,0 +1,188 @@
+-- Rebuilding a buffer's folds when a server has answered or the text has
+-- moved: now or once typing has ended, with what was closed kept, the
+-- imports closed once, and the folds moved with their lines meanwhile.
+local M = {}
+
+local api = vim.api
+local config = require("crease.config")
+local folds = require("crease.folds")
+local state = require("crease.state")
+local toggle = require("crease.toggle")
+local windows = require("crease.windows")
+local states, relevel, typing = state.states, state.relevel, state.typing
+local foldupdate = windows.foldupdate
+
+local autofold ---@type fun(buf: integer)
+
+--- What was closed in a buffer when its last folding server left, and the
+--- text it was closed in.
+local gone = {} ---@type table<integer, { text: string, closed: table<integer, crease.Fold[]> }>
+
+local function text_of(buf)
+  return vim.fn.sha256(table.concat(api.nvim_buf_get_lines(buf, 0, -1, false), "\n"))
+end
+
+--- Rebuild the buffer's folds. For a state's first answer (`first`), which
+--- replaces treesitter's folds with the server's: keep what is closed
+--- across the rebuild, say that it happened, for whoever has saved folds
+--- that had no matching fold until now, and close the imports.
+---@param buf integer
+---@param first? crease.State
+local function rebuild(buf, first)
+  local closed
+  -- (the server may have gone, or taken its answer back, while this waited)
+  if first and states[buf] == first and first.ranges then
+    closed = folds.snapshot(buf)
+    -- a server that went and is back (restarted) with the text as it was:
+    -- what was closed when it went is closed again
+    local was = gone[buf]
+    gone[buf] = nil
+    if was and was.text == text_of(buf) then
+      for win, list in pairs(was.closed) do
+        closed[win] = vim.list_extend(closed[win] or {}, list)
+      end
+    end
+    if not first.levels then
+      relevel(first) -- an answer that came while someone typed: its levels start now
+    end
+  end
+  foldupdate(buf)
+  local st = states[buf]
+  for _, r in ipairs(st and st.levels and st.ranges or {}) do
+    r.fresh = nil -- Vim has seen it now
+  end
+  if closed then
+    folds.restore(buf, closed)
+    api.nvim_exec_autocmds("User", { pattern = "CreaseRebuilt", modeline = false, data = { buf = buf } })
+    autofold(buf)
+  end
+end
+
+local waiting = {} ---@type table<integer, crease.State|true> buffers whose rebuild waits for typing to end; a state: for its first answer
+
+--- Rebuild the buffer's folds: now, or once the typing has ended (by
+--- <Esc>, CTRL-C or CTRL-O, in whichever buffer).
+---@param buf integer
+---@param first? crease.State the state whose first answer this is for
+local function update(buf, first)
+  if not typing() then
+    return rebuild(buf, first)
+  end
+  waiting[buf] = first or true
+  -- (one autocommand, however many are waiting: the group is cleared)
+  api.nvim_create_autocmd("ModeChanged", {
+    group = api.nvim_create_augroup("crease_rebuild", { clear = true }),
+    callback = function()
+      if typing() then
+        return
+      end
+      local due = waiting
+      waiting = {}
+      for due_buf, state in pairs(due) do
+        if api.nvim_buf_is_valid(due_buf) then
+          rebuild(due_buf, state ~= true and state or nil)
+        end
+      end
+      return true -- done: the autocommand goes
+    end,
+  })
+end
+
+--- Move the ranges with their lines when lines come or go, so that folds
+--- do not jump while the server's next answer is on its way. The levels
+--- are worked out again from the moved ranges when Vim next asks for one.
+--- A change that starts inside a line, after text (`stays`: Enter at the
+--- end of a line, a join), leaves that line where it is: the lines after
+--- it are the ones that come or go.
+local function shift(st, start_row, stays, old_rows, new_rows)
+  local delta = new_rows - old_rows
+  if delta == 0 then
+    return
+  end
+  local changed = start_row -- the first row the change touched
+  if stays then
+    start_row = start_row + 1
+  end
+  local function moved(row)
+    if row < start_row then
+      return row
+    elseif delta > 0 or row >= start_row - delta then
+      return row + delta
+    end
+  end
+  -- a range that lost its first line starts where the text after the gap
+  -- now is, and one that lost its last line ends before the gap
+  local function first_row(row)
+    return moved(row) or changed
+  end
+  local function last_row(row)
+    return moved(row) or start_row - 1
+  end
+  -- what each server last said
+  for id, answer in pairs(st.answers) do
+    local kept = {}
+    for _, r in ipairs(answer) do
+      r.startLine, r.endLine = first_row(r.startLine), last_row(r.endLine)
+      if r.endLine >= r.startLine then
+        kept[#kept + 1] = r
+      end
+    end
+    st.answers[id] = kept
+  end
+  if not st.ranges then
+    return
+  end
+  local owners = {}
+  for row, who in pairs(st.owners) do
+    local to = moved(row)
+    if to then
+      owners[to] = who
+    end
+  end
+  -- (a range left with a single line is gone)
+  local ranges = {}
+  for _, r in ipairs(st.ranges) do
+    r.s, r.e = first_row(r.s), last_row(r.e)
+    if r.e > r.s then
+      ranges[#ranges + 1] = r
+    end
+  end
+  st.ranges, st.owners, st.moved = ranges, owners, true
+end
+
+-- fold kinds closed when a file opens, as JetBrains collapses imports
+local autofold_kinds = { imports = true }
+
+local autofolded = {} ---@type table<integer, true?> buffers whose imports have been closed since they were loaded
+
+--- Close the auto-folded kinds in every window showing the buffer: once
+--- for each time the buffer is loaded, as soon as a window shows it. (Not
+--- again when a server is restarted: by then they may have been opened.)
+function autofold(buf)
+  local st = states[buf]
+  if autofolded[buf] or not (st and st.levels) then
+    return
+  end
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+    if api.nvim_win_get_config(win).relative == "" then
+      autofolded[buf] = true -- (with the switch off too: switched on later, it is for files opened after)
+    end
+    if api.nvim_win_get_config(win).relative == "" and config.options.close_imports then
+      api.nvim_win_call(win, function()
+        for _, r in ipairs(st.ranges) do
+          if r.kind and autofold_kinds[r.kind] then
+            local s, e = toggle.fold(buf, win, r.s, r.e)
+            if s then
+              folds.close_exact(s, e)
+            end
+          end
+        end
+      end)
+    end
+  end
+end
+
+M.gone, M.text_of, M.update, M.shift = gone, text_of, update, shift
+M.autofolded, M.autofold = autofolded, autofold
+
+return M

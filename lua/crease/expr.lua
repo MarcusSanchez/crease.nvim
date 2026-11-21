@@ -1,0 +1,63 @@
+-- The fold expression: a line's fold level from the server's folds where
+-- a server has answered, from treesitter's fold queries where there is a
+-- parser, from indentation where there is neither.
+local M = {}
+
+local api = vim.api
+local config = require("crease.config")
+local guard = require("crease.guard")
+local state = require("crease.state")
+local states, relevel = state.states, state.relevel
+
+local function indent_level(lnum)
+  if vim.fn.getline(lnum):match("^%s*$") then
+    return "-1"
+  end
+  return tostring(math.floor(vim.fn.indent(lnum) / vim.fn.shiftwidth()))
+end
+
+--- Whether treesitter can fold each buffer asked about so far: a parser
+--- for its filetype, and a folds query for that parser. The fold expression
+--- asks once per line, so the answer is kept until the filetype changes.
+local treesitter = {} ---@type table<integer, boolean>
+
+local function treesitter_folds(buf)
+  local known = treesitter[buf]
+  if known == nil then
+    local filetype = vim.bo[buf].filetype
+    local lang = filetype ~= "" and vim.treesitter.language.get_lang(filetype) or nil
+    known = lang ~= nil and vim.treesitter.language.add(lang) == true and vim.treesitter.query.get(lang, "folds") ~= nil
+    treesitter[buf] = known
+  end
+  return known
+end
+
+local function level(lnum)
+  local buf = api.nvim_get_current_buf()
+  local st = states[buf]
+  if st and st.levels then
+    if st.moved then
+      relevel(st) -- lines came or went since the levels were worked out
+    end
+    local l = st.levels[lnum - 1]
+    return l and ((l[2] or "") .. l[1]) or "0"
+  end
+  local sources = config.options.sources
+  if sources.treesitter and treesitter_folds(buf) then
+    return vim.treesitter.foldexpr(lnum)
+  end
+  return sources.indent and indent_level(lnum) or "0"
+end
+
+--- 'foldexpr': server levels, else treesitter's, else indentation, as far
+--- as the `sources` option allows. An error in here would be swallowed by
+--- Neovim and leave a file without folds and without a word: it is kept
+--- for :checkhealth, said once, and the line gets level 0.
+function M.foldexpr(lnum)
+  return guard.call("the fold expression", "0", level, lnum or vim.v.lnum)
+end
+
+--- (forgotten for a buffer when its filetype is set: asked again then)
+M.treesitter = treesitter
+
+return M

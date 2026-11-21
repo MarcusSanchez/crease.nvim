@@ -1,0 +1,169 @@
+-- The conversation with a buffer's language servers: asking each for its
+-- folding ranges, taking what can be used of an answer, adding what
+-- treesitter knows and the server leaves out, and making folds of it all.
+local M = {}
+
+local api = vim.api
+local languages = require("crease.languages")
+local normalise = require("crease.normalise")
+local rebuild = require("crease.rebuild")
+local state = require("crease.state")
+local states, relevel, typing = state.states, state.relevel, state.typing
+local update = rebuild.update
+
+--- The rows each capture of the query spans, 0-based and sorted; a node
+--- ending at column 0 ends on the row before.
+local function captured_rows(buf, parser, lang, query_text)
+  local ok, query = pcall(vim.treesitter.query.parse, lang, query_text)
+  if not ok then
+    return {}
+  end
+  local out = {}
+  for _, tree in ipairs(parser:trees()) do
+    for _, node in query:iter_captures(tree:root(), buf) do
+      local s, _, e, ecol = node:range()
+      if ecol == 0 then
+        e = e - 1
+      end
+      out[#out + 1] = { s = s, e = e }
+    end
+  end
+  table.sort(out, function(a, b)
+    return a.s < b.s
+  end)
+  return out
+end
+
+local function treesitter_ranges(buf)
+  local ok, parser = pcall(vim.treesitter.get_parser, buf, nil, { error = false })
+  if not ok or not parser then
+    return {}
+  end
+  local lang = parser:lang()
+  local spec = languages.supplement(lang)
+  if not spec then
+    return {}
+  end
+  parser:parse(true)
+  local out = {}
+  if spec.nodes then
+    for _, r in ipairs(captured_rows(buf, parser, lang, spec.nodes)) do
+      if r.e > r.s then
+        out[#out + 1] = { startLine = r.s, endLine = r.e }
+      end
+    end
+  end
+  if spec.runs then
+    local runs, run = {}, nil
+    for _, r in ipairs(captured_rows(buf, parser, lang, spec.runs.query)) do
+      if run and r.s == run.e + 1 then
+        run.e = r.e
+      else
+        run = { s = r.s, e = r.e }
+        runs[#runs + 1] = run
+      end
+    end
+    for _, r in ipairs(runs) do
+      if r.e > r.s then
+        out[#out + 1] = { startLine = r.s, endLine = r.e, kind = spec.runs.kind }
+      end
+    end
+  end
+  return out
+end
+
+--- What a server sent, as far as it can be used: rows that are whole
+--- numbers, starting inside the buffer. A range that runs past the last
+--- line ends on it. (The normaliser drops a range that ends before it
+--- starts, and trusts the rest of what it is given.)
+---@param sent any
+---@param count integer the buffer's lines
+---@return lsp.FoldingRange[]
+local function usable(sent, count)
+  local out = {}
+  for _, r in ipairs(type(sent) == "table" and sent or {}) do
+    local s, e = type(r) == "table" and r.startLine, type(r) == "table" and r.endLine
+    local rows = type(s) == "number" and type(e) == "number" and s % 1 == 0 and e % 1 == 0
+    if rows and s >= 0 and s < count then
+      out[#out + 1] = {
+        startLine = s,
+        endLine = math.min(e, count - 1),
+        kind = type(r.kind) == "string" and r.kind or nil,
+      }
+    end
+  end
+  return out
+end
+
+--- The servers' answers as they stand, made into the buffer's folds.
+local function apply(buf, st)
+  local ids = vim.tbl_keys(st.answers)
+  table.sort(ids)
+  local ranges = {}
+  for _, id in ipairs(ids) do
+    vim.list_extend(ranges, st.answers[id])
+  end
+  if #ranges > 0 then -- (what treesitter adds, it adds to a server's folds)
+    vim.list_extend(ranges, treesitter_ranges(buf))
+  end
+  local first = st.levels == nil
+  if #ranges == 0 then
+    -- nothing from any server (taplo answers so): treesitter's folds
+    -- stay, or come back if a server had folded the buffer until now
+    st.ranges, st.levels, st.moved, st.owners = nil, nil, nil, {}
+    if not first then
+      update(buf)
+    end
+    return
+  end
+  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local shown = {} ---@type table<string, crease.Range> the ranges there were, by their rows
+  for _, r in ipairs(st.ranges or {}) do
+    shown[r.s .. ":" .. r.e] = r
+  end
+  st.ranges = normalise.normalize(ranges, lines, vim.bo[buf].filetype)
+  for _, r in ipairs(st.ranges) do
+    local was = shown[r.s .. ":" .. r.e]
+    r.fresh = (was == nil or was.fresh) and true or nil -- not there before, or not shown to Vim yet
+  end
+  -- A first answer while someone types is kept, and moved with the lines,
+  -- but folds nothing yet: Vim rebuilds no folds until the typing ends,
+  -- and what is closed then is to be closed after.
+  if not (first and typing()) then
+    relevel(st)
+  end
+  update(buf, first and st or nil)
+end
+
+--- Ask a server for the buffer's folding ranges. Each server is asked and
+--- heard by itself: one that is slow or fails holds nobody else up, and
+--- what it said before stands until it says something new.
+local function ask(buf, client)
+  local st = states[buf]
+  if not st or not api.nvim_buf_is_loaded(buf) then
+    return
+  end
+  local edits = st.edits
+  local params = { textDocument = vim.lsp.util.make_text_document_params(buf) }
+  client:request("textDocument/foldingRange", params, function(err, result)
+    if states[buf] ~= st or not api.nvim_buf_is_valid(buf) then
+      return
+    elseif not vim.lsp.buf_is_attached(buf, client.id) then
+      return -- taken off the buffer since it was asked
+    elseif st.edits ~= edits then
+      return -- the text has changed since: the change's own request answers for it
+    elseif err then
+      return -- busy, cancelled, broken
+    end
+    st.answers[client.id] = usable(result, api.nvim_buf_line_count(buf)) -- (no ranges at all is an answer too)
+    apply(buf, st)
+  end, buf)
+end
+
+local function supports(client, buf)
+  return client:supports_method("textDocument/foldingRange", buf)
+end
+
+M.apply, M.ask, M.supports = apply, ask, supports
+
+return M
