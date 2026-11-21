@@ -6,7 +6,8 @@
 --     short so the closing bracket stays visible (`}`, `});`, `}, log)`,
 --     `</div>`); the closer joins the fold. Keyword blocks close the same
 --     way (Lua's `end`, a shell's `fi`). An opening tag's attribute list
---     grows into the tag itself (`<Hero` ... `/>`).
+--     grows into the tag itself (`<Hero` ... `/>`). A range that runs
+--     through its closer already (a syntax tree's node) is left as it is.
 --  2. heads and bodies: a statement whose body starts lines later gets a
 --     range for its wrapped head (`if self` ... `{`); a range whose head is
 --     its own range gets one for the body (`>` ... `</a>`, `) -> R {` ... `}`).
@@ -31,6 +32,7 @@ local M = {}
 ---@field s integer
 ---@field e integer
 ---@field kind? string
+---@field whole true? it ran through its closer as it was given (a syntax tree's node): not grown
 ---@field fresh true? Vim has not been shown this range's fold yet
 
 --- The line without string literals and line comments, so brackets inside
@@ -77,6 +79,48 @@ local function closing_tag(text)
   if text:match("^%s*/>") then
     return ""
   end
+end
+
+--- The element a line closes, if it starts with a closing tag: the name
+--- for `</div>`, "" for a fragment's `</>`. (Not `/>`: that ends a tag
+--- which closes itself, and names nothing.)
+local function closed_element(text)
+  return text:match("^%s*</([%w%.%-_]*)>")
+end
+
+--- How many more elements of the name the lines open than they close
+--- ("" for fragments): above 0, one of them is still open after the last
+--- line. A tag that closes itself on its own line opens nothing. (Counted
+--- off the text: a tag that closes itself lines later counts as open,
+--- which errs towards open.)
+local function open_elements(lines, first, last, name)
+  local opener = name == "" and "<>" or ("<" .. vim.pesc(name) .. "%f[^%w%.%-_]")
+  local closer = "</" .. name .. ">"
+  local open = 0
+  for row = first, last do
+    local text = lines[row + 1] or ""
+    local from = 1
+    while true do
+      local s, e = text:find(opener, from, name == "")
+      if not s then
+        break
+      end
+      if not text:sub(e + 1):match("^[^<>]*/>") then
+        open = open + 1
+      end
+      from = e + 1
+    end
+    from = 1
+    while true do
+      local _, e = text:find(closer, from, true)
+      if not e then
+        break
+      end
+      open = open - 1
+      from = e + 1
+    end
+  end
+  return open
 end
 
 --- The tag a line opens, if it starts with one (`<div`, `<Foo.Bar`, `<`).
@@ -161,18 +205,24 @@ end
 local function grow(list, lines, kw)
   for _, r in ipairs(list) do
     local n = r.e + 1
-    local text = lines[n + 1] -- nil past the last line: nothing to grow onto
+    -- nil past the last line: nothing to grow onto. And nothing for a
+    -- range that has its closer already
+    local text = not r.whole and lines[n + 1] or nil
     local head = lines[r.s + 1] or ""
     local grows = false
     if text and leading_closer(text, kw) and balance(lines, r.s, r.e, kw) > 0 then
       grows = true -- `}`, `});`, `}, log)`, `).bar()`: the closer joins the fold
     elseif text and r.kind == "comment" and text:match("^%s*%*/") and head:match("^%s*/%*") then
       grows = true -- clangd stops a block comment short of its ` */`
+    elseif text and closed_element(text) then
+      -- `</div>`, or a fragment's `</>`: after a range in which an element
+      -- of that name is still open (one opened anywhere on its lines:
+      -- `return <div>`; and not one closed in it already, as its own
+      -- children of the same name are)
+      grows = open_elements(lines, r.s, r.e, closed_element(text)) > 0
     elseif text and closing_tag(text) then
-      -- `</div>` after an element that opened on the range's first line,
-      -- `/>` after a self-closing one, `</>` after a fragment
-      local closed = closing_tag(text)
-      grows = opening_tag(head) ~= nil and (closed == "" or closed == opening_tag(head))
+      -- `/>`: after a tag that closes itself, opened on the first line
+      grows = opening_tag(head) ~= nil
     end
     if text and tag_end(text) and not opening_tag(head) and r.s > 0 then
       -- `<Hero` / attrs / `/>`: the server folds the attributes alone; fold
@@ -191,9 +241,24 @@ end
 
 --- Stage 3: one range per chain of neighbours sharing a line.
 local function chains(list)
-  local starts = index_by(list, "s")
+  local starts, ends = index_by(list, "s"), index_by(list, "e")
+  --- Whether another range holds this one and ends on the same line: what
+  --- starts on that line is then that one's neighbour, not this one's (a
+  --- callback inside an opening tag that ends `}}>` is no neighbour of the
+  --- element's content).
+  local function inner(r)
+    for _, o in ipairs(ends[r.e]) do
+      if o.s < r.s then
+        return true
+      end
+    end
+    return false
+  end
   local function chain_end(r, seen)
     local e = r.e
+    if inner(r) then
+      return e
+    end
     for _, b in ipairs(starts[r.e] or {}) do
       if b ~= r and b.s ~= r.s and not seen[b] then
         seen[b] = true
@@ -228,6 +293,20 @@ local function linked(ends, r, b)
   return false
 end
 
+--- Whether `r` still has a bracket of its own open where `b` begins: on
+--- the lines above, and on `b`'s first line before the brackets that line
+--- ends by opening, which are `b`'s. `b` is then inside that bracket: an
+--- item in a list of them, and no body, whatever its first line begins
+--- with (`call(`, `1,`, `[]int{`).
+local function holds(lines, r, b, kw)
+  local open = balance(lines, r.s, b.s - 1, kw)
+  local text = code(lines[b.s + 1] or ""):gsub("[%({%[]+%s*$", "")
+  for ch in text:gmatch("[%(%[{%)%]}]") do
+    open = open + ((ch == "(" or ch == "[" or ch == "{") and 1 or -1)
+  end
+  return open > 0
+end
+
 --- Stage 2: the wrapped head of a statement whose body ends with it
 --- (`if self` ... `{`), and the body of a range whose head is its own range
 --- from the same line (`>` ... `</a>`), each through the line they share.
@@ -243,7 +322,7 @@ local function heads_and_bodies(list, lines, kw)
         -- and only before a body. A range that ends where `r` does and
         -- begins with a word is the last thing in it (a clause's last
         -- statement, a call's last argument), not its body.
-        local body = continues(lines[b.s + 1] or "", kw) and not linked(ends, r, b)
+        local body = continues(lines[b.s + 1] or "", kw) and not linked(ends, r, b) and not holds(lines, r, b, kw)
         if b ~= r and b.s >= r.s + 2 and body then
           out[#out + 1] = { s = r.s, e = b.s }
         end
@@ -261,7 +340,7 @@ end
 --- Server folding ranges, normalised (see the stages above): each runs
 --- through its closer, chains and wrapped heads/bodies have ranges of
 --- their own, neighbours may share a line. Sorted, no duplicates.
----@param ranges lsp.FoldingRange[]
+---@param ranges lsp.FoldingRange[] a server's, and what a syntax tree adds: those marked `whole = true`, which run through their closers already
 ---@param lines string[] the buffer's lines
 ---@param filetype? string for the keyword-delimited languages
 ---@return crease.Range[]
@@ -270,7 +349,7 @@ function M.normalize(ranges, lines, filetype)
   local list = {}
   for _, r in ipairs(ranges) do
     if r.endLine > r.startLine then
-      list[#list + 1] = { s = r.startLine, e = r.endLine, kind = r.kind }
+      list[#list + 1] = { s = r.startLine, e = r.endLine, kind = r.kind, whole = r.whole }
     end
   end
   grow(list, lines, kw)

@@ -113,6 +113,30 @@ lib.suite({}, function(t)
     )
     check("tsx: Vim holds each as a fold", all_close(), {})
   end
+  -- elements of one name inside one another, one of them closing itself
+  -- over several lines: treesitter's regions run through their own closers
+  -- and are taken no further
+  local same = {
+    "export const N = () => (", -- 1
+    "  <div>", --                   2  2..10
+    "    <div>", --                 3  3..9
+    "      <div", --                4  4..7, which closes itself
+    '        className="x"', --     5
+    '        id="y"', --            6
+    "      />", --                  7
+    "      text", --                8
+    "    </div>", --                9
+    "  </div>", --                 10
+    ");", --                       11
+  }
+  if open("same.tsx", "tsx", { { 0, 9 } }, same) then
+    check(
+      "tsx: elements of one name inside one another are each their own fold",
+      spans(ranges.ranges(0)),
+      "1..11 2..10 3..9 4..7"
+    )
+    check("tsx: and Vim holds each", all_close(), {})
+  end
   if open("app.jsx", "javascript", { { 0, 16 }, { 1, 15 } }, jsx) then
     check("jsx: parsed as javascript", vim.treesitter.get_parser(0):lang(), "javascript")
     check("jsx: the same regions", spans(ranges.ranges(0)), jsx_folds)

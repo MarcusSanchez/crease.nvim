@@ -54,7 +54,7 @@ local function treesitter_ranges(buf)
   if spec.nodes then
     for _, r in ipairs(captured_rows(buf, parser, lang, spec.nodes)) do
       if r.e > r.s then
-        out[#out + 1] = { startLine = r.s, endLine = r.e }
+        out[#out + 1] = { startLine = r.s, endLine = r.e, whole = true } -- (a node ends on its closer)
       end
     end
   end
@@ -70,7 +70,7 @@ local function treesitter_ranges(buf)
     end
     for _, r in ipairs(runs) do
       if r.e > r.s then
-        out[#out + 1] = { startLine = r.s, endLine = r.e, kind = spec.runs.kind }
+        out[#out + 1] = { startLine = r.s, endLine = r.e, kind = spec.runs.kind, whole = true }
       end
     end
   end

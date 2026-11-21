@@ -350,10 +350,9 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
     return out
   end
 
-  -- KNOWN LIMIT, not the behaviour wanted. Elements of one name inside one
-  -- another: what treesitter adds ends on each element's own closing tag,
-  -- and is taken on to the closing tag below it, which has the same name.
-  -- Those folds cross the server's, and not every fold closes.
+  -- elements of one name inside one another: what treesitter adds ends
+  -- on each element's own closing tag already, and is the fold the server
+  -- gives a line short of it
   buf = file("nested.tsx", {
     "export const N = () => (", -- 1
     '  <div className="a">', --    2
@@ -365,11 +364,10 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
     "  </div>", --                 8
     ");", --                       9
   })
-  check("known limit: elements of one name inside one another have folds that are not theirs", {
+  check("elements of one name inside one another: a fold each, and each closes", {
     table.concat(spans(ranges.ranges(0)), " "),
     unclosed(buf),
-    -- (wanted: 1..9 2..8 3..7 4..6, and every one of them closing)
-  }, { "1..9 2..8 3..8 3..7 4..8 4..7 4..6 6..8 6..7 7..8", { "3..7", "6..8" } })
+  }, { "1..9 2..8 3..7 4..6", {} })
   done(buf, "nested.tsx")
 
   -- vtsls and no parser for TSX, as on a Neovim with nothing added but the
