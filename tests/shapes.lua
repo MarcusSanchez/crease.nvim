@@ -15,6 +15,26 @@ return function(t)
       return ranges.has(0)
     end, 50)
     t.wait(300)
+    if not ranges.has(0) then
+      -- (a note for whoever reads the log: is a server there, and what does
+      -- it answer when asked now)
+      local params = { textDocument = vim.lsp.util.make_text_document_params(0) }
+      local seen = {}
+      for _, client in ipairs(vim.lsp.get_clients({ bufnr = 0 })) do
+        local answer, err = client:request_sync("textDocument/foldingRange", params, 5000, 0)
+        local said = err
+          or (answer and answer.err and vim.inspect(answer.err, { newline = " ", indent = "" }))
+          or (answer and type(answer.result) == "table" and (#answer.result .. " ranges"))
+          or tostring(answer and answer.result)
+        seen[#seen + 1] = ("%s, asked now: %s"):format(client.name, said)
+      end
+      t.log(
+        ("NOTE no folds from a server in %s after the wait. %s"):format(
+          vim.fn.expand("%:t"),
+          #seen > 0 and table.concat(seen, "; ") or "No server is attached to it."
+        )
+      )
+    end
     return ranges.has(0)
   end
 
