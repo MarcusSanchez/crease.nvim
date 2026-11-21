@@ -97,5 +97,60 @@ return function(t)
     return out
   end
 
+  --- The pieces of the fold line for lines first..last that do not hold
+  --- what stands at their place in the buffer.
+  function s.unsound(buf, first, last)
+    local wrong = {}
+    for index, c in ipairs(require("crease.line").build(buf, first, last)) do
+      local there = c[3] and vim.api.nvim_buf_get_lines(buf, c[3] - 1, c[3], false)[1]:sub(c[4] + 1, c[4] + #c[5])
+      if c[3] and there ~= c[5] then
+        wrong[#wrong + 1] = ("%d..%d, piece %d is not what stands there: %s"):format(first, last, index, c[1])
+      elseif not c[3] and not (c[1] == " ... " or c[1] == " ...") then
+        wrong[#wrong + 1] = ("%d..%d, piece %d has no place: %s"):format(first, last, index, c[1])
+      end
+    end
+    return wrong
+  end
+
+  --- Every fold of the current buffer, closed by the toggle's own path and
+  --- its fold line read: the folds that do not close on exactly their own
+  --- lines, the pieces that are out of place, and how many folds there are.
+  function s.sweep()
+    local buf, win = vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_win()
+    local unclosed, unsound, count = {}, {}, 0
+    for _, r in ipairs(ranges.ranges(0)) do
+      count = count + 1
+      vim.cmd("normal! zR")
+      local from, to = ranges.fold(buf, win, r[1] - 1, r[2] - 1)
+      if not (from == r[1] and to == r[2] and require("crease.folds").close_exact(from, to)) then
+        unclosed[#unclosed + 1] = r[1] .. ".." .. r[2]
+      end
+      vim.list_extend(unsound, s.unsound(buf, r[1], r[2]))
+    end
+    vim.cmd("normal! zR")
+    return unclosed, unsound, count
+  end
+
+  --- The spans of the current buffer's folds, and of those among them
+  --- that the server's answer alone does not give: what treesitter adds.
+  function s.added()
+    local function spans(list)
+      local out = {}
+      for _, r in ipairs(list) do
+        out[#out + 1] = (r.s and r.s + 1 or r[1]) .. ".." .. (r.e and r.e + 1 or r[2])
+      end
+      return out
+    end
+    local answer = t.request("textDocument/foldingRange", { textDocument = vim.lsp.util.make_text_document_params(0) })
+    local alone = {}
+    for _, span in ipairs(spans(ranges.normalize(answer, vim.api.nvim_buf_get_lines(0, 0, -1, false), vim.bo.filetype))) do
+      alone[span] = true
+    end
+    local all = spans(ranges.ranges(0))
+    return all, vim.tbl_filter(function(span)
+      return not alone[span]
+    end, all)
+  end
+
   return s
 end

@@ -2,6 +2,7 @@
 -- lambda, try and catch, brace initialisers.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
 local lib = dofile(here .. "/lib.lua")
+local ranges = require("crease.ranges")
 
 require("crease").setup()
 vim.lsp.enable("clangd")
@@ -57,4 +58,180 @@ lib.suite({ server = "clangd", dir = "cpp", file = "main.cpp", timeout = 90000 }
   s.shape("the catch", 59, "58..60", "    } catch (const std::exception &e) { ... }")
   s.shape("a lambda held in a variable", 62, "61..63", "    auto twice = [&](int x) { ... };")
   s.shape("a function, from a line of it that is in nothing smaller", 46, "45..65", "int main() { ... }")
+  vim.cmd("normal! zR")
+
+  -- what treesitter adds to the server's own folds: the run of includes
+  check("of the fixture's folds, this is treesitter's and not the server's", select(2, s.added()), { "1..3" })
+
+  --- A C++ file of the lines beside the fixture, shown, its folds from clangd.
+  local function file(name, lines)
+    vim.fn.writefile(lines, name)
+    vim.cmd.edit(name)
+    assert(s.ranges(30000), name .. ": no folds from clangd")
+    return vim.api.nvim_get_current_buf()
+  end
+  --- Back to the fixture, the file gone.
+  local function done(buf, name)
+    vim.cmd("normal! zR")
+    vim.cmd("buffer main.cpp")
+    vim.api.nvim_buf_delete(buf, { force = true })
+    vim.fn.delete(name)
+  end
+
+  -- shapes the checks above do not have: a linkage block, a nested
+  -- namespace, an enum class, a class with a base, an initialiser list
+  -- that wraps, an operator, an if with an initialiser, a range for,
+  -- try with two catches
+  local buf = file("more.cpp", {
+    "#include <map>", --                                                       1
+    "#include <string>", --                                                    2
+    "", --                                                                     3
+    'extern "C" {', --                                                         4
+    "int legacy(int);", --                                                     5
+    "}", --                                                                    6
+    "", --                                                                     7
+    "namespace outer::inner {", --                                             8
+    "", --                                                                     9
+    "enum class Mode {", --                                                   10
+    "    On,", --                                                             11
+    "    Off,", --                                                            12
+    "};", --                                                                  13
+    "", --                                                                    14
+    "template <", --                                                          15
+    "    typename K,", --                                                     16
+    "    typename V", --                                                      17
+    ">", --                                                                   18
+    "class Cache : public Base<K> {", --                                      19
+    "public:", --                                                             20
+    "    Cache(int size, int ttl)", --                                        21
+    "        : size_(size),", --                                              22
+    "          ttl_(ttl) {", --                                               23
+    "        reset();", --                                                    24
+    "    }", --                                                               25
+    "", --                                                                    26
+    "    V &operator[](const K &key) {", --                                   27
+    "        return items_[key];", --                                         28
+    "    }", --                                                               29
+    "", --                                                                    30
+    "    bool has(const K &key) const noexcept {", --                         31
+    "        if (auto it = items_.find(key); it != items_.end()) {", --       32
+    "            return true;", --                                            33
+    "        }", --                                                           34
+    "        for (const auto &[k, v] : items_) {", --                         35
+    "            touch(k);", --                                               36
+    "        }", --                                                           37
+    "        return false;", --                                               38
+    "    }", --                                                               39
+    "", --                                                                    40
+    "private:", --                                                            41
+    "    int size_;", --                                                      42
+    "    int ttl_;", --                                                       43
+    "    std::map<K, V> items_;", --                                          44
+    "};", --                                                                  45
+    "", --                                                                    46
+    "}  // namespace outer::inner", --                                        47
+    "", --                                                                    48
+    "int run() {", --                                                         49
+    "    try {", --                                                           50
+    "        step();", --                                                     51
+    "    } catch (const std::runtime_error &e) {", --                         52
+    "        return 1;", --                                                   53
+    "    } catch (...) {", --                                                 54
+    "        return 2;", --                                                   55
+    "    }", --                                                               56
+    "    auto add = [](int a, int b) {", --                                   57
+    "        return a + b;", --                                               58
+    "    };", --                                                              59
+    "    return add(1, 2);", --                                               60
+    "}", --                                                                   61
+  })
+  check("a run of includes is folded as the file opens", s.span(1) .. " " .. s.text(1), "1..2 #include ...")
+  s.shape("a linkage block", 5, "4..6", 'extern "C" { ... }')
+  s.shape(
+    "a nested namespace, from a line of it that is in nothing smaller",
+    9,
+    "8..47",
+    "namespace outer::inner { ... }  // namespace outer::inner"
+  )
+  s.shape("an enum class", 11, "10..13", "enum class Mode { ... };")
+  s.shape(
+    "a class with a base, from a line of it that is in nothing smaller",
+    20,
+    "19..45",
+    "class Cache : public Base<K> { ... };"
+  )
+  s.shape("a constructor's body after an initialiser list that wraps", 24, "23..25", "          ttl_(ttl) { ... }")
+  s.shape("an operator", 28, "27..29", "    V &operator[](const K &key) { ... }")
+  s.shape(
+    "a method, from a line of it that is in nothing smaller",
+    38,
+    "31..39",
+    "    bool has(const K &key) const noexcept { ... }"
+  )
+  s.shape(
+    "an if with an initialiser",
+    33,
+    "32..34",
+    "        if (auto it = items_.find(key); it != items_.end()) { ... }"
+  )
+  s.shape("a range for with a structured binding", 36, "35..37", "        for (const auto &[k, v] : items_) { ... }")
+  vim.cmd("normal! zR")
+  s.fold(51)
+  s.fold(53)
+  check(
+    "try, then a catch: the whole of try and both catches",
+    s.span(51) .. " " .. s.text(50),
+    "50..56     try { ... } catch (const std::runtime_error &e) { ... } catch (...) { ... }"
+  )
+  s.shape("a lambda", 58, "57..59", "    auto add = [](int a, int b) { ... };")
+  s.shape("a function, from its last statement", 60, "49..61", "int run() { ... }")
+  local unclosed, unsound = s.sweep()
+  check("every fold of the file closes on its own lines and reads as what is in the buffer", { unclosed, unsound }, {
+    {},
+    {},
+  })
+  done(buf, "more.cpp")
+
+  -- clangd and no parser for C++, as on a Neovim with nothing added but
+  -- the server
+  vim.treesitter.language.register("crease_test_none", "cpp")
+  buf = file("bare.cpp", {
+    "#include <vector>", --            1
+    "#include <string>", --            2
+    "", --                             3
+    "struct Tree {", --                4
+    "    void insert(", --             5
+    "        int value,", --           6
+    "        bool left", --            7
+    "    ) {", --                      8
+    "        if (left) {", --          9
+    "            front(value);", --   10
+    "        } else {", --            11
+    "            back(value);", --    12
+    "        }", --                   13
+    "    }", --                       14
+    "};", --                          15
+  })
+  check("without a parser: treesitter colours nothing, clangd folds, and the includes are no fold", {
+    vim.treesitter.highlighter.active[buf] ~= nil,
+    ranges.has(buf),
+    vim.fn.foldlevel(1),
+  }, { false, true, 0 })
+  s.shape("without a parser: the parameters", 6, "5..8", "    void insert( ... ) {")
+  s.shape("without a parser: one branch", 10, "9..11", "        if (left) { ... } else {")
+  vim.cmd("normal! zR")
+  s.fold(10)
+  s.fold(12)
+  check(
+    "without a parser: the whole chain",
+    s.span(10) .. " " .. s.text(9),
+    "9..13         if (left) { ... } else { ... }"
+  )
+  vim.cmd("normal! zR")
+  s.fold(6)
+  s.fold(14) -- (the body's last line: in it and in nothing smaller)
+  check("without a parser: the whole method", s.span(6) .. " " .. s.text(5), "5..14     void insert( ... ) { ... }")
+  s.shape("without a parser: the struct", 4, "4..15", "struct Tree { ... };")
+  vim.treesitter.language.register("cpp", "cpp")
+  done(buf, "bare.cpp")
 end)

@@ -275,6 +275,19 @@ lib.run(function(t)
     shapes({ { 0, 4 }, { 1, 1 }, { 0, 2 } }, { "<a", '  href="/"', ">", "  home", "</a>" }),
     "1..5 1..3 3..5"
   )
+  -- KNOWN LIMIT, not the behaviour wanted, and to be turned round. What a
+  -- syntax tree adds may cross what the server gave: a preprocessor
+  -- conditional around nothing but a block's closing brace, as headers
+  -- write `extern "C"` (clangd's rows and the C parser's, from a real
+  -- header). Vim holds no two folds that cross.
+  check(
+    "known limit: a conditional from the syntax tree that crosses a block of the server's is kept",
+    shapes(
+      { { 0, 2 }, { 2, 4, whole = true } },
+      { 'extern "C" {', "void f(void);", "#if defined(__cplusplus)", '} // extern "C"', "#endif" }
+    ),
+    "1..4 3..5" -- (wanted: 1..4)
+  )
   -- block comments: only a comment range that starts on the `/*` grows
   local comment = { "/*", " * one", " * two", " */" }
   check("a comment range inside a block comment is left alone", shapes({ { 1, 2, kind = "comment" } }, comment), "2..3")
