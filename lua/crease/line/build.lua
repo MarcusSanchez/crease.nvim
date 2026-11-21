@@ -155,19 +155,18 @@ local function walk(f)
   return lnum, line
 end
 
---- The tail after the walk: ` ... ` and the last line's leading closers,
---- each coloured like the opener it pairs with on the head line (dim when
---- that opener is hidden), then whatever follows them on that line, so
---- a parameters-only fold reads `fn send( ... ) -> Result<(), Error> {`.
+--- What closes the fold, of what its last line starts with, and what
+--- follows that on the line. The fold line may have to go on with one
+--- more line first: this does that, and says which line it stands on now.
 ---@param f crease.line.Fold
 ---@param lnum integer the walk's last line
 ---@param line string and its text
-local function tail(f, lnum, line)
+---@return string? closers, string? rest, integer lnum, string line
+local function closing(f, lnum, line)
   local closers, rest = closer(f.foot, f.filetype)
   if closers and not closes(line, closers) then
     closers, rest = nil, nil
   end
-  local chunks = f.chunks
 
   -- The last line may close something this line did not open, opened on
   -- a line in between (the syntax tree says which, or the folds do: the
@@ -207,25 +206,18 @@ local function tail(f, lnum, line)
       end
     end
   end
+  return closers, rest, lnum, line
+end
 
-  -- a head fold ends on the line that opens the body (`{` alone under a
-  -- wrapped condition): show it, so `if self`, `{` reads `if self ... {`
-  if not closers and f.foot:match("^%s*[%({%[]") and f.last > lnum then
-    continue_with(f, f.last, {})
-    return chunks
-  end
-
-  dots(chunks, closers and " ... " or " ...")
-  if not closers then
-    return chunks
-  end
-  if closers:match("^[</>]") then
-    -- a closing tag keeps its own colours (the one closer that isn't dim:
-    -- `</main>` reads as the tag it is, not as punctuation)
-    local indent = #f.foot:match("^%s*")
-    vim.list_extend(chunks, between((highlighted(f.buf, f.last, f.foot)), indent + 1, indent + #closers))
-    return chunks
-  end
+--- The closers, each where it stands on the last line and coloured like
+--- the opener it pairs with on the line before the dots: dim when that
+--- opener is one the fold hides behind.
+---@param f crease.line.Fold
+---@param lnum integer the line before the dots
+---@param line string and its text
+---@param closers string
+local function closers_in_colour(f, lnum, line, closers)
+  local chunks = f.chunks
   local _, hl = highlighted(f.buf, lnum, line)
   local dim_from = select(2, trailing_openers(line))
   local openers = unmatched_openers(line)
@@ -242,6 +234,15 @@ local function tail(f, lnum, line)
     local group = groups:match("%S+$")
     chunks[#chunks + 1] = { ch, group, f.last, indent + i - 1, ch, group ~= groups and groups or nil }
   end
+end
+
+--- What follows the closers on the last line, so a parameters-only fold
+--- reads `fn send( ... ) -> Result<(), Error> {`.
+---@param f crease.line.Fold
+---@param closers string
+---@param rest string?
+local function after_closers(f, closers, rest)
+  local chunks = f.chunks
   if rest and rest ~= "" then
     -- the remainder of the last line, highlighted in place; an opener it
     -- ends with (the `{` of `) -> R {`) starts something visible below the
@@ -262,6 +263,38 @@ local function tail(f, lnum, line)
       end
     end
   end
+end
+
+--- The tail after the walk: ` ... `, then what closes the fold and what
+--- follows it on the last line.
+---@param f crease.line.Fold
+---@param lnum integer the walk's last line
+---@param line string and its text
+local function tail(f, lnum, line)
+  local closers, rest
+  closers, rest, lnum, line = closing(f, lnum, line)
+  local chunks = f.chunks
+
+  -- a head fold ends on the line that opens the body (`{` alone under a
+  -- wrapped condition): show it, so `if self`, `{` reads `if self ... {`
+  if not closers and f.foot:match("^%s*[%({%[]") and f.last > lnum then
+    continue_with(f, f.last, {})
+    return chunks
+  end
+
+  dots(chunks, closers and " ... " or " ...")
+  if not closers then
+    return chunks
+  end
+  if closers:match("^[</>]") then
+    -- a closing tag keeps its own colours (the one closer that isn't dim:
+    -- `</main>` reads as the tag it is, not as punctuation)
+    local indent = #f.foot:match("^%s*")
+    vim.list_extend(chunks, between((highlighted(f.buf, f.last, f.foot)), indent + 1, indent + #closers))
+    return chunks
+  end
+  closers_in_colour(f, lnum, line, closers)
+  after_closers(f, closers, rest)
   return chunks
 end
 
