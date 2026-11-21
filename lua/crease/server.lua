@@ -161,16 +161,21 @@ local function ask(buf, client, asked)
     -- Not an answer yet: null (rust-analyzer says it of a file opened
     -- while it loads its workspace, and has the folds a moment later), or
     -- an error that says the server was busy with a change. It is asked
-    -- again in a while, once at a time; one that goes on saying so is
-    -- taken at its word.
+    -- again in a while, once for a text however many answers say so (a
+    -- file just opened is asked about twice); one that goes on saying so
+    -- is taken at its word.
     local wait = M.again[(asked or 0) + 1]
     local busy = err and (err.code == -32801 or err.code == -32802)
     if wait and (busy or (not err and result == nil)) then
       st.asking = st.asking or {}
-      if not st.asking[client.id] then
-        st.asking[client.id] = true
+      -- (a retry that waits for a text that is gone will ask nothing, and
+      -- does not stand in for this one)
+      if st.asking[client.id] ~= edits then
+        st.asking[client.id] = edits
         vim.defer_fn(function()
-          st.asking[client.id] = nil
+          if st.asking[client.id] == edits then
+            st.asking[client.id] = nil
+          end
           if states[buf] == st and st.edits == edits and vim.lsp.buf_is_attached(buf, client.id) then
             ask(buf, client, (asked or 0) + 1)
           end

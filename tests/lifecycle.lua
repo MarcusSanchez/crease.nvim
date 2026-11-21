@@ -200,6 +200,25 @@ lib.run(function(t)
   server.ranges = sends("a", 10)
   edit(server, buf)
   check("ranges again", { known(), vim.fn.foldlevel(11), innermost() }, { makes("a", 10), 1, 0 })
+  -- A retry is waiting when the text changes, and the server has no answer
+  -- for the new text either: it is asked again about that one too. (The
+  -- retry that was waiting is for a text that is gone, and asks nothing.)
+  require("crease.server").again = { 500 }
+  server.ranges = vim.NIL
+  edit(server, buf) -- no answer: to be asked again in half a second
+  edit(server, buf) -- before that, another text, and no answer for it either
+  server.ranges = sends("ab", 12)
+  before = #server.asked()
+  t.wait(900)
+  check(
+    "no answer for a text, nor for the one it became while the server was to be asked again: asked again about that",
+    {
+      known(),
+      #server.asked() - before,
+    },
+    { makes("ab", 12), 1 }
+  )
+  require("crease.server").again = again
   server.ranges = {}
   edit(server, buf)
   check("an empty answer is an answer too", { known(), innermost() }, { "none", 2 })
@@ -233,6 +252,30 @@ lib.run(function(t)
   edit(quiet, buf)
   check("until it has something to say", known(), makes("a", 1))
   stop(quiet)
+  -- no answer at first: a server still loading says null of a file as it
+  -- is opened. It is asked twice then (as it attaches, and when it has been
+  -- told of the file), and again once for the two, not once for each
+  buf = open("loading.txt")
+  local loading = standin.new()
+  loading.ranges = vim.NIL
+  require("crease.server").again = { 150, 150 }
+  loading.attach(buf)
+  vim.wait(2000, function()
+    return #loading.asked() >= 2
+  end, 5)
+  settle()
+  check("a server with no answer yet for a file just opened: asked twice, and the buffer is not its", {
+    known(),
+    #loading.asked(),
+  }, { "none", 2 })
+  loading.ranges = sends("abi")
+  t.wait(400)
+  check("it is asked again once for the two, and its folds come with no change to the text", {
+    known(),
+    #loading.asked(),
+  }, { makes("abi"), 3 })
+  require("crease.server").again = again
+  stop(loading)
   buf = open("failing.txt")
   local failing = standin.new()
   failing.error = { code = -32603, message = "internal error" }
