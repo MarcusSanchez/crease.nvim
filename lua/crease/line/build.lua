@@ -118,12 +118,19 @@ local function keyword_closing_line(f, l, text)
 end
 
 --- The line on which the statement that line `l` begins goes on to open
---- its block, where `l` opens none and lines lie between: a condition
---- wrapped before its `then`, a loop's head before its `do`. It is the
---- first line below at the same indent, and it starts with that word.
---- (Right under `l` it hides nothing and `l` reads whole without it.)
+--- its block, where lines lie between: a condition wrapped before its
+--- `then`, a loop's head before its `do`. It is the first line below at
+--- the same indent, and it starts with that word. (Right under `l` it
+--- hides nothing and `l` reads whole without it.)
 local function keyword_head_line(f, l, text)
   if not normalise.keyword_blocks(f.filetype) then
+    return
+  end
+  -- (a line that opens its block itself has no more head to come, and
+  -- its whole body need not be read to learn that. A line that begins
+  -- with the word of a branch may only seem to open one: a shell's
+  -- `elif` counts as opening, with its `then` still lines below)
+  if normalise.opens_block(text, f.filetype) and not normalise.closing_keyword(text, f.filetype) then
     return
   end
   local indent = text:match("^%s*")

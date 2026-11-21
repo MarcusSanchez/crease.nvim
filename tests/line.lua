@@ -371,6 +371,16 @@ lib.run(function(t)
   known, over = served({ "if [ a ] &&", "   [ b ]", "then", "  x", "fi" }, { { 0, 3 } }, "sh")
   check("sh: a condition wrapped before its then", { known, reads(1, 5) }, { "1..5", "if [ a ] && ... then ... fi" })
   over()
+  known, over = served(
+    { "if a; then", "  x", "elif [ b ] &&", "     [ c ]", "then", "  y", "fi" },
+    { { 0, 1 }, { 2, 5 } },
+    "sh"
+  )
+  check("sh: an elif whose condition wraps before its then", { known, reads(3, 7) }, {
+    "1..7 1..3 3..7",
+    "elif [ b ] && ... then ... fi",
+  })
+  over()
   -- (where the word stands on the very next line nothing is hidden before
   -- it, and the head reads whole without it: no dots that hide nothing)
   known, over = served({ "while test $# -ne 0", "do", "  shift", "done" }, { { 0, 2 } }, "sh")
