@@ -236,17 +236,34 @@ lib.suite({ server = "clangd", dir = "c", file = "main.c", timeout = 90000 }, fu
   vim.treesitter.language.register("c", "c")
   done(buf, "bare.c")
 
-  -- a real file: one of clang's own headers, whatever version of clang is
-  -- here. It writes `extern "C"` as headers do, with a conditional around
-  -- each of the block's two braces, which no block nests in. Every fold
-  -- there is closes on exactly its lines, and its fold line stands for
-  -- what is in the buffer
-  local resource = vim.fn.executable("clang") == 1 and vim.trim(vim.fn.system({ "clang", "-print-resource-dir" })) or ""
-  local source = resource .. "/include/xmmintrin.h"
-  if vim.fn.filereadable(source) == 0 then
-    t.skip("no header of clang's own at " .. source)
+  -- a real file: one of clang's own headers, whatever version is here. It
+  -- writes `extern "C"` as headers do, with a conditional around each of
+  -- the block's two braces, which no block nests in. Every fold there is
+  -- closes on exactly its lines, and its fold line stands for what is in
+  -- the buffer
+  --- The header where clangd keeps its own (it was installed by itself:
+  --- `<its directory>/../lib/clang/<version>`), or where clang says.
+  local function header(name)
+    local dirs = {}
+    local clangd = vim.uv.fs_realpath(vim.fn.exepath("clangd"))
+    if clangd then
+      vim.list_extend(dirs, vim.fn.glob(vim.fs.dirname(vim.fs.dirname(clangd)) .. "/lib/clang/*", true, true))
+    end
+    if vim.fn.executable("clang") == 1 then
+      dirs[#dirs + 1] = vim.trim(vim.fn.system({ "clang", "-print-resource-dir" }))
+    end
+    for _, dir in ipairs(dirs) do
+      if vim.fn.filereadable(dir .. "/include/" .. name) == 1 then
+        return dir .. "/include/" .. name
+      end
+    end
+  end
+  local source = header("xmmintrin.h")
+  if not source then
+    t.skip("none of clang's own headers found, beside clangd or through clang")
     return
   end
+  t.log("NOTE the real file is " .. source)
   buf = file("real.c", vim.fn.readfile(source))
   local count
   unclosed, unsound, count = s.sweep()
