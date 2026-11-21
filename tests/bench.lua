@@ -1,10 +1,11 @@
--- The Neovim the server-backed suites run in: this plugin, two language
--- servers and the machine's treesitter parsers. No plugin manager, nothing
--- from the user's config.
+-- The Neovim the server-backed suites run in: this plugin, the language
+-- servers the suites are about and the machine's treesitter parsers. No
+-- plugin manager, nothing from the user's config.
 --
 --   nvim --clean -u tests/bench.lua
 --
--- gopls and rust-analyzer are found on PATH.
+-- The servers are found on PATH: gopls, rust-analyzer, vtsls, zls. A suite
+-- whose server is not there is skipped.
 --
 -- Stock Neovim bundles few parsers (c, lua, markdown, vim, vimdoc, query).
 -- CREASE_TEST_RUNTIME names more: a list of directories, separated by ":",
@@ -54,3 +55,18 @@ vim.lsp.config("rust_analyzer", {
   root_markers = { "Cargo.toml" },
 })
 vim.lsp.enable({ "gopls", "rust_analyzer" })
+
+-- Known here, and switched on by the suites that are about them
+-- (`vim.lsp.enable`): a server enabled for every suite would attach to
+-- every file of its filetypes, and some suites stage a server of their
+-- own for a file of those.
+vim.lsp.config("vtsls", {
+  cmd = { "vtsls", "--stdio" },
+  filetypes = { "typescript", "typescriptreact", "javascript", "javascriptreact" },
+  root_markers = { "tsconfig.json", "package.json" },
+})
+vim.lsp.config("zls", {
+  cmd = { "zls" },
+  filetypes = { "zig" },
+  root_markers = { "build.zig" },
+})
