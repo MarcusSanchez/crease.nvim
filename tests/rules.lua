@@ -13,7 +13,7 @@ end
 local function shapes(rows, lines, filetype)
   local list = {}
   for _, r in ipairs(rows) do
-    list[#list + 1] = { startLine = r[1], endLine = r[2], kind = r.kind }
+    list[#list + 1] = { startLine = r[1], endLine = r[2], kind = r.kind, whole = r.whole }
   end
   return span(ranges.normalize(list, lines, filetype))
 end
@@ -172,6 +172,27 @@ lib.run(function(t)
     "1..5"
   )
   check(
+    "nor where a child of its name closes itself on its own line",
+    shapes({ { 0, 4 }, { 1, 3 } }, { "<div>", "  <div>", '    <div className="x" />', "  </div>", "</div>" }),
+    "1..5 2..4"
+  )
+  check(
+    "a longer name is another name",
+    shapes({ { 0, 4 }, { 1, 3 } }, { "<Tab>", "  <Tab>", "    <Table>x</Table>", "  </Tab>", "</Tab>" }),
+    "1..5 2..4"
+  )
+  -- a range marked as running through its closer already (a syntax tree's
+  -- node) is taken no further, whatever its lines look like: here a child
+  -- that closes itself lines later reads as one still open
+  check(
+    "a range that came whole is not grown",
+    shapes(
+      { { 0, 6, whole = true }, { 1, 5, whole = true }, { 2, 4, whole = true } },
+      { "<div>", "  <div>", "    <div", '      id="x"', "    />", "  </div>", "</div>" }
+    ),
+    "1..7 2..6 3..5"
+  )
+  check(
     "an element opened in mid-line takes its closing tag",
     shapes({ { 0, 1 } }, { "return <div>", "  text", "</div>;" }),
     "1..3"
@@ -194,6 +215,42 @@ lib.run(function(t)
       { "<button", "  onClick={() => {", "    go();", "  }}>", "  text", "</button>" }
     ),
     "1..6 1..4 2..4 4..6"
+  )
+  -- a body begins where a head ends. A range from the element's own first
+  -- line that only stops a line short (a value that wraps, its closer not
+  -- the first thing on the next line) is no head
+  check(
+    "a wrapped value that ends in mid-line gives the element no body from its last line",
+    shapes({ { 0, 4 }, { 0, 2 } }, { "<li className={`a", "  ${b", '    ? "c"', '    : ""}`}>', "  text", "</li>" }),
+    "1..6 1..3"
+  )
+  check(
+    "of the ranges that begin where an element does, the one that holds the others is its head",
+    shapes(
+      { { 0, 5 }, { 0, 1 }, { 2, 3 }, { 0, 4 } },
+      { "<Foo a={{", "  k: 1,", "}} b={[", "  1,", "]}>", "  text", "</Foo>" }
+    ),
+    "1..7 1..5 1..3 3..5 5..7"
+  )
+  check(
+    "a head may end in mid-line with what opens the body after it: a bracket",
+    shapes({ { 0, 2 }, { 0, 1 } }, { "func f(a int,", "\tb int) int {", "\treturn a", "}" }),
+    "1..4 1..2 2..4"
+  )
+  check(
+    "or the `>` that ends an opening tag",
+    shapes({ { 0, 2 }, { 0, 1, whole = true } }, { "<li className={`a", "  ${b}`}>", "  text", "</li>" }),
+    "1..4 1..2 2..4"
+  )
+  check(
+    "the `>` of an arrow at a line's end ends no tag",
+    shapes({ { 0, 3 }, { 0, 1 } }, { "<a b={1}", "  onClick={() =>", "    go()}>", "  x", "</a>" }),
+    "1..5 1..2"
+  )
+  check(
+    "an opening tag that wraps does: the content, from the line with its `>`",
+    shapes({ { 0, 4 }, { 1, 1 }, { 0, 2 } }, { "<a", '  href="/"', ">", "  home", "</a>" }),
+    "1..5 1..3 3..5"
   )
   -- block comments: only a comment range that starts on the `/*` grows
   local comment = { "/*", " * one", " * two", " */" }

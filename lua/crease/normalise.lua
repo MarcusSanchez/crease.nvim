@@ -69,23 +69,17 @@ function M.closing_keyword(text, filetype)
   return word and kw.lead[word] and word or nil
 end
 
---- The tag a line closes, if it starts with one: the name for `</div>`,
---- "" for a fragment's `</>` or a self-closing `/>`.
-local function closing_tag(text)
-  local name = text:match("^%s*</([%w%.%-_]*)>")
-  if name then
-    return name
-  end
-  if text:match("^%s*/>") then
-    return ""
-  end
-end
-
 --- The element a line closes, if it starts with a closing tag: the name
 --- for `</div>`, "" for a fragment's `</>`. (Not `/>`: that ends a tag
 --- which closes itself, and names nothing.)
 local function closed_element(text)
   return text:match("^%s*</([%w%.%-_]*)>")
+end
+
+--- The tag a line closes or ends, if it starts with one: the name for
+--- `</div>`, "" for a fragment's `</>` or a self-closing `/>`.
+local function closing_tag(text)
+  return closed_element(text) or (text:match("^%s*/>") and "" or nil)
 end
 
 --- How many more elements of the name the lines open than they close
@@ -141,6 +135,13 @@ end
 --- statement or an item of its own.
 local function continues(text, kw)
   return text:match("^%s*[%({%[]") ~= nil or tag_end(text) or leading_closer(text, kw) ~= nil
+end
+
+--- Whether a body may begin on the line: it begins by closing or opening
+--- something, or ends by opening it (a bracket, or the `>` that ends an
+--- opening tag: not the `>` of `=>` or `->`).
+local function opens_body(text, kw)
+  return continues(text, kw) or text:match("[%({%[]%s*$") ~= nil or text:match("[^=%-]>%s*$") ~= nil
 end
 
 --- The same, of a line in a file of the filetype.
@@ -328,10 +329,19 @@ local function heads_and_bodies(list, lines, kw)
         end
       end
     end
+    -- The head, of the ranges that begin where `r` does, is the one that
+    -- holds the others (an opening tag, with a value that wraps inside
+    -- it), and it ends where a body begins: on a line that begins by
+    -- closing or opening something, or ends by opening it. A range that
+    -- only stops a line short of a closer in mid-line is no head.
+    local head
     for _, t in ipairs(starts[r.s]) do
-      if t ~= r and t.e < r.e and t.e > t.s then
-        out[#out + 1] = { s = t.e, e = r.e }
+      if t ~= r and t.e < r.e and t.e > t.s and (not head or t.e > head.e) then
+        head = t
       end
+    end
+    if head and opens_body(lines[head.e + 1] or "", kw) then
+      out[#out + 1] = { s = head.e, e = r.e }
     end
   end
   return out

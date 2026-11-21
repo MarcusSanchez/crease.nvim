@@ -370,6 +370,27 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
   }, { "1..9 2..8 3..7 4..6", {} })
   done(buf, "nested.tsx")
 
+  -- an opening tag whose last attribute wraps and ends on the line with
+  -- the tag's `>`: the server's range for the value stops a line short,
+  -- where nothing closes it, and is no head for the element's content
+  buf = file("wrapped.tsx", {
+    "export const W = ({ a, b }: { a: boolean; b: boolean }) => (", -- 1
+    "  <ul>", --                                                        2
+    "    <li className={`one two", --                                   3
+    "      ${a", --                                                     4
+    '        ? "three"', --                                             5
+    "        : b", --                                                   6
+    '        ? "four"', --                                              7
+    '        : ""}`}>', --                                              8
+    "      text", --                                                    9
+    "    </li>", --                                                    10
+    "  </ul>", --                                                      11
+    ");", --                                                           12
+  })
+  check("a tag whose last attribute wraps on to the line with its `>`: every fold closes", unclosed(buf), {})
+  s.shape("the content after such a tag", 9, "8..10", '        : ""}`}> ... </li>')
+  done(buf, "wrapped.tsx")
+
   -- vtsls and no parser for TSX, as on a Neovim with nothing added but the
   -- server: no element is treesitter's to add, and where a tag ends is
   -- said by the folds inside the fold

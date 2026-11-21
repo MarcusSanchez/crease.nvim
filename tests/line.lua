@@ -312,7 +312,8 @@ lib.run(function(t)
   -- bracket's first
   known, over = served({ "a(b(c(", "  1", "), 2", "), 3", ")" }, { { 0, 1 }, { 0, 2 }, { 0, 3 } })
   check("no parser: of the folds that start on a line, the one that ends soonest", { known, reads(1, 5) }, {
-    "1..5 1..4 1..3 3..5 3..4 4..5",
+    -- (each bracket's rest after the one inside it: 3..4, 4..5)
+    "1..5 1..4 1..3 3..4 4..5",
     "a(b(c( ... ), 2 ... ), 3 ... )",
   })
   over()
