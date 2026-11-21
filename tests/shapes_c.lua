@@ -68,12 +68,20 @@ lib.suite({ server = "clangd", dir = "c", file = "main.c", timeout = 90000 }, fu
   s.shape("a function, from a line of it that is in nothing smaller", 73, "72..76", "int main(void) { ... }")
   vim.cmd("normal! zR")
 
-  -- what treesitter adds to the server's own folds: the two things clangd
-  -- has nothing for
-  check("of the fixture's folds, these are treesitter's and not the server's", select(2, s.added()), {
-    "1..3",
-    "66..68",
-  })
+  -- what treesitter adds to the server's own folds: the things clangd has
+  -- nothing for. A run of includes, whichever clangd; and the conditional,
+  -- unless this clangd folds those itself (LLVM's 23 does, a line short of
+  -- the `#endif`: the fold is then the server's, grown, and the same lines)
+  local conditionals = false
+  local answer = t.request("textDocument/foldingRange", { textDocument = vim.lsp.util.make_text_document_params(0) })
+  for _, r in ipairs(answer) do
+    conditionals = conditionals or r.startLine == 65
+  end
+  check(
+    "of the fixture's folds, these are treesitter's and not the server's",
+    select(2, s.added()),
+    conditionals and { "1..3" } or { "1..3", "66..68" }
+  )
 
   --- A C file of the lines beside the fixture, shown, its folds from clangd.
   local function file(name, lines)
@@ -182,7 +190,26 @@ lib.suite({ server = "clangd", dir = "c", file = "main.c", timeout = 90000 }, fu
     s.span(37) .. " " .. s.text(36),
     "36..40                hi < lo) { ... } else { ... }"
   )
-  s.shape("a conditional with #elif and #else", 44, "43..49", "#if defined(A) ... #endif")
+  if conditionals then
+    -- (this clangd folds each branch: they are neighbours, and chain)
+    s.shape(
+      "one branch of a conditional, through the directive that ends it",
+      44,
+      "43..45",
+      "#if defined(A) ... #elif defined(B)"
+    )
+    s.shape("its last branch", 48, "47..49", "#else ... #endif")
+    vim.cmd("normal! zR")
+    s.fold(44)
+    s.fold(46)
+    check(
+      "a branch, then the next: the whole conditional",
+      s.span(44) .. " " .. s.text(43),
+      "43..49 #if defined(A) ... #elif defined(B) ... #else ... #endif"
+    )
+  else
+    s.shape("a conditional with #elif and #else", 44, "43..49", "#if defined(A) ... #endif")
+  end
   s.shape("a switch", 53, "52..61", "    switch (n) { ... }")
   s.shape("a clause that is a block", 56, "55..58", "    case 1: { ... }")
   s.shape("a loop with no condition", 63, "62..65", "    for (;;) { ... }")

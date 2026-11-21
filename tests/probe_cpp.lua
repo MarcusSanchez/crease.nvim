@@ -11,14 +11,19 @@ lib.suite({ server = "clangd", dir = "cpp", file = "main.cpp", timeout = 90000 }
   t.check("the project is the server's root", t.client.root_dir, vim.fn.getcwd())
   t.check("the server says it folds", t.client.server_capabilities.foldingRangeProvider ~= nil, true)
   local ranges = t.request("textDocument/foldingRange", { textDocument = vim.lsp.util.make_text_document_params(0) })
+  -- (which clangd: Apple's and LLVM's of one number are not one server)
+  local said = t.client.server_info and t.client.server_info.version or ""
+  local version = said:match("^(.-clangd version %d+)") or "a clangd that names no version"
   -- every range stops a line short of its closer; a run of `///` lines is
   -- a comment; the lambda at rows 26..27 comes twice; the `#include` lines
-  -- at rows 0..2 have no range
+  -- at rows 0..2 have no range. Apple's 21 and LLVM's 23 answer alike
+  local rows = "4..41 region, 6..7 comment, 9..34 region, 13..15 region, 16..21 region, 17..18 region, 19..20 region, "
+    .. "24..29 region, 26..27 region, 26..27 region, 37..39 region, 44..63 region, 47..49 region, 51..53 region, "
+    .. "55..56 region, 57..58 region, 60..61 region"
+  local known = { ["Apple clangd version 21"] = rows, ["clangd version 23"] = rows }
   t.check(
-    "clangd folds main.cpp as clangd 21 did",
+    "clangd folds main.cpp as " .. version .. " did",
     lib.answer(ranges),
-    "4..41 region, 6..7 comment, 9..34 region, 13..15 region, 16..21 region, 17..18 region, 19..20 region, "
-      .. "24..29 region, 26..27 region, 26..27 region, 37..39 region, 44..63 region, 47..49 region, 51..53 region, "
-      .. "55..56 region, 57..58 region, 60..61 region"
+    known[version] or ("(no answer on record for " .. version .. ")")
   )
 end)
