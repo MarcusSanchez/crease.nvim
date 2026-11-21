@@ -150,12 +150,38 @@ lib.run(function(t)
 
   -- answers that are no ranges -----------------------------------------------------------
 
+  -- (a server that has no answer yet is asked again: twice here, soon)
+  local again = require("crease.server").again
+  require("crease.server").again = { 5, 5 }
+  local before = #server.asked()
   server.error = { code = -32801, message = "content modified" }
   edit(server, buf)
+  t.wait(100)
   check("an error for an answer leaves the folds there are, moved with the text", known(), makes("a", 6))
+  check("a server busy with a change is asked again, so often and no more", #server.asked() - before, 3)
+  before = #server.asked()
+  server.error = { code = -32603, message = "internal error" }
+  edit(server, buf)
+  t.wait(100)
+  check("one that is broken is not asked again", { known(), #server.asked() - before }, { makes("a", 7), 1 })
   server.error = nil
+  -- null is no answer yet: rust-analyzer says it of a file opened while it
+  -- loads its workspace, and has the folds a moment later
+  require("crease.server").again = { 80 }
   server.ranges = vim.NIL
   edit(server, buf)
+  check("a null answer is no answer yet: the folds there are stay", known(), makes("a", 8))
+  server.ranges = sends("a", 8)
+  t.wait(200)
+  check("the server is asked again, and its folds are there with no change to the text", {
+    known(),
+    vim.fn.foldlevel(9),
+  }, { makes("a", 8), 1 })
+  require("crease.server").again = { 5, 5 }
+  before = #server.asked()
+  server.ranges = vim.NIL
+  edit(server, buf)
+  t.wait(100)
   -- the server has nothing to fold any more: the buffer is not left
   -- without folds, the other sources have it again (line 14 is indented)
   local function innermost() -- Vim's fold level of the most indented line
@@ -165,13 +191,15 @@ lib.run(function(t)
       end
     end
   end
-  check("a null answer is an answer: no server folds, and the other sources fold the buffer", {
+  check("a server that goes on answering null is taken at its word: the other sources fold the buffer", {
     known(),
     innermost(),
-  }, { "none", 2 })
-  server.ranges = sends("a", 8)
+    #server.asked() - before,
+  }, { "none", 2, 3 })
+  require("crease.server").again = again
+  server.ranges = sends("a", 10)
   edit(server, buf)
-  check("ranges again", { known(), vim.fn.foldlevel(9), innermost() }, { makes("a", 8), 1, 0 })
+  check("ranges again", { known(), vim.fn.foldlevel(11), innermost() }, { makes("a", 10), 1, 0 })
   server.ranges = {}
   edit(server, buf)
   check("an empty answer is an answer too", { known(), innermost() }, { "none", 2 })

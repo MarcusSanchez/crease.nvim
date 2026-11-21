@@ -3,6 +3,11 @@
 -- treesitter knows and the server leaves out, and making folds of it all.
 local M = {}
 
+--- How long a server that had no answer yet is given before it is asked
+--- again, in milliseconds: the first time, the second, and so on. After
+--- the last it is left alone until the text changes.
+M.again = { 250, 500, 1000, 2000, 4000, 8000 }
+
 local api = vim.api
 local languages = require("crease.languages")
 local normalise = require("crease.normalise")
@@ -138,7 +143,7 @@ end
 --- Ask a server for the buffer's folding ranges. Each server is asked and
 --- heard by itself: one that is slow or fails holds nobody else up, and
 --- what it said before stands until it says something new.
-local function ask(buf, client)
+local function ask(buf, client, asked)
   local st = states[buf]
   if not st or not api.nvim_buf_is_loaded(buf) then
     return
@@ -152,8 +157,28 @@ local function ask(buf, client)
       return -- taken off the buffer since it was asked
     elseif st.edits ~= edits then
       return -- the text has changed since: the change's own request answers for it
+    end
+    -- Not an answer yet: null (rust-analyzer says it of a file opened
+    -- while it loads its workspace, and has the folds a moment later), or
+    -- an error that says the server was busy with a change. It is asked
+    -- again in a while, once at a time; one that goes on saying so is
+    -- taken at its word.
+    local wait = M.again[(asked or 0) + 1]
+    local busy = err and (err.code == -32801 or err.code == -32802)
+    if wait and (busy or (not err and result == nil)) then
+      st.asking = st.asking or {}
+      if not st.asking[client.id] then
+        st.asking[client.id] = true
+        vim.defer_fn(function()
+          st.asking[client.id] = nil
+          if states[buf] == st and st.edits == edits and vim.lsp.buf_is_attached(buf, client.id) then
+            ask(buf, client, (asked or 0) + 1)
+          end
+        end, wait)
+      end
+      return
     elseif err then
-      return -- busy, cancelled, broken
+      return -- cancelled, broken, or busy for too long
     end
     st.answers[client.id] = usable(result, api.nvim_buf_line_count(buf)) -- (no ranges at all is an answer too)
     apply(buf, st)
