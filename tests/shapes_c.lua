@@ -235,4 +235,26 @@ lib.suite({ server = "clangd", dir = "c", file = "main.c", timeout = 90000 }, fu
   check("without a parser: the whole function", s.span(5) .. " " .. s.text(4), "4..14 static int insert( ... ) { ... }")
   vim.treesitter.language.register("c", "c")
   done(buf, "bare.c")
+
+  -- a real file: one of clang's own headers, whatever version of clang is
+  -- here. It writes `extern "C"` as headers do, with a conditional around
+  -- each of the block's two braces, which no block nests in. Every fold
+  -- there is closes on exactly its lines, and its fold line stands for
+  -- what is in the buffer
+  local resource = vim.fn.executable("clang") == 1 and vim.trim(vim.fn.system({ "clang", "-print-resource-dir" })) or ""
+  local source = resource .. "/include/xmmintrin.h"
+  if vim.fn.filereadable(source) == 0 then
+    t.skip("no header of clang's own at " .. source)
+    return
+  end
+  buf = file("real.c", vim.fn.readfile(source))
+  local count
+  unclosed, unsound, count = s.sweep()
+  check("a real file: every fold closes on its own lines and reads as what is in the buffer", {
+    count > 100,
+    unclosed,
+    unsound,
+    vim.tbl_keys(require("crease.guard").errors),
+  }, { true, {}, {}, {} })
+  done(buf, "real.c")
 end)

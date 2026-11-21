@@ -234,4 +234,41 @@ lib.suite({ server = "clangd", dir = "cpp", file = "main.cpp", timeout = 90000 }
   s.shape("without a parser: the struct", 4, "4..15", "struct Tree { ... };")
   vim.treesitter.language.register("cpp", "cpp")
   done(buf, "bare.cpp")
+
+  -- a real file: the standard library's vector, where the compiler here
+  -- looks for it (libc++'s, or libstdc++'s). A conditional inside its
+  -- class is one the parser may pair with an `#endif` far below the
+  -- class. Every fold there is closes on exactly its lines, and its fold
+  -- line stands for what is in the buffer
+  local function header()
+    for _, compiler in ipairs({ "clang++", "c++", "g++" }) do
+      if vim.fn.executable(compiler) == 1 then
+        local said = vim.system({ compiler, "-x", "c++", "-E", "-v", "-" }, { stdin = "", text = true }):wait(20000)
+        local dirs = (said.stderr or ""):match("#include <%.%.%.> search starts here:\n(.-)End of search list") or ""
+        for dir in dirs:gmatch("[^\n]+") do
+          for _, name in ipairs({ "__vector/vector.h", "bits/stl_vector.h" }) do
+            local path = vim.trim(dir) .. "/" .. name
+            if vim.fn.filereadable(path) == 1 then
+              return path
+            end
+          end
+        end
+      end
+    end
+  end
+  local source = header()
+  if not source then
+    t.skip("no standard library header found through a compiler")
+    return
+  end
+  buf = file("real.cpp", vim.fn.readfile(source))
+  local count
+  unclosed, unsound, count = s.sweep()
+  check("a real file: every fold closes on its own lines and reads as what is in the buffer", {
+    count > 100,
+    unclosed,
+    unsound,
+    vim.tbl_keys(require("crease.guard").errors),
+  }, { true, {}, {}, {} })
+  done(buf, "real.cpp")
 end)
