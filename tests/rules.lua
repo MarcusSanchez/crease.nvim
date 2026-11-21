@@ -181,6 +181,29 @@ lib.run(function(t)
     shapes({ { 0, 4 }, { 1, 3 } }, { "<Tab>", "  <Tab>", "    <Table>x</Table>", "  </Tab>", "</Tab>" }),
     "1..5 2..4"
   )
+  -- what stands in braces that close on the same line is an expression:
+  -- it opens and closes no element beyond itself, and a `<` or `>` in it
+  -- is no tag's
+  check(
+    "nor where that child holds an arrow",
+    shapes({ { 0, 4 }, { 1, 3 } }, { "<div>", "  <div>", "    <div onClick={() => go()} />", "  </div>", "</div>" }),
+    "1..5 2..4"
+  )
+  check(
+    "a comparison in braces is no tag of the name",
+    shapes({ { 0, 4 }, { 1, 3 } }, { "<b>", "  <b>", "    {a <b ? 1 : 2}", "  </b>", "</b>" }),
+    "1..5 2..4"
+  )
+  check(
+    "an element opened in braces that stay open takes its closing tag",
+    shapes({ { 0, 1 } }, { "{open && <div>", "  x", "</div>}" }),
+    "1..3"
+  )
+  check(
+    "and one whose opening tag holds a value in braces",
+    shapes({ { 0, 1 } }, { "<li key={item}>", "  text", "</li>" }),
+    "1..3"
+  )
   -- a range marked as running through its closer already (a syntax tree's
   -- node) is taken no further, whatever its lines look like: here a child
   -- that closes itself lines later reads as one still open

@@ -84,15 +84,18 @@ end
 
 --- How many more elements of the name the lines open than they close
 --- ("" for fragments): above 0, one of them is still open after the last
---- line. A tag that closes itself on its own line opens nothing. (Counted
---- off the text: a tag that closes itself lines later counts as open,
---- which errs towards open.)
+--- line. A tag that closes itself on its own line opens nothing, and what
+--- stands in braces that close on the same line is an expression: it
+--- opens and closes nothing beyond itself, and a `<` or `>` in it is no
+--- tag's (`onClick={() => go()}`, `{a < b}`). (Counted off the text: a
+--- tag that closes itself lines later counts as open, which errs towards
+--- open.)
 local function open_elements(lines, first, last, name)
   local opener = name == "" and "<>" or ("<" .. vim.pesc(name) .. "%f[^%w%.%-_]")
   local closer = "</" .. name .. ">"
   local open = 0
   for row = first, last do
-    local text = lines[row + 1] or ""
+    local text = (lines[row + 1] or ""):gsub("%b{}", "")
     local from = 1
     while true do
       local s, e = text:find(opener, from, name == "")
