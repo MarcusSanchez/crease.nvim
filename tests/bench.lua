@@ -5,8 +5,9 @@
 --   nvim --clean -u tests/bench.lua
 --
 -- The servers are found on PATH: gopls, rust-analyzer, vtsls, zls, clangd,
--- lua-language-server, bash-language-server, ruff. A suite whose server is
--- not there is skipped.
+-- lua-language-server, bash-language-server, ruff,
+-- vscode-json-language-server, yaml-language-server, taplo, marksman, nil,
+-- buf. A suite whose server is not there is skipped.
 --
 -- Stock Neovim bundles few parsers (c, lua, markdown, vim, vimdoc, query).
 -- CREASE_TEST_RUNTIME names more: a list of directories, separated by ":",
@@ -90,4 +91,30 @@ vim.lsp.config("bashls", {
 vim.lsp.config("ruff", {
   cmd = { "ruff", "server" },
   filetypes = { "python" },
+})
+vim.lsp.config("jsonls", {
+  cmd = { "vscode-json-language-server", "--stdio" },
+  filetypes = { "json", "jsonc" },
+})
+vim.lsp.config("yamlls", {
+  cmd = { "yaml-language-server", "--stdio" },
+  filetypes = { "yaml" },
+})
+vim.lsp.config("buf_ls", {
+  cmd = { "buf", "lsp", "serve" },
+  filetypes = { "proto" },
+  root_markers = { "buf.yaml" },
+})
+-- (these three fold nothing either: treesitter folds their files)
+vim.lsp.config("taplo", {
+  cmd = { "taplo", "lsp", "stdio" },
+  filetypes = { "toml" },
+})
+vim.lsp.config("marksman", {
+  cmd = { "marksman", "server" },
+  filetypes = { "markdown" },
+})
+vim.lsp.config("nil_ls", {
+  cmd = { "nil" },
+  filetypes = { "nix" },
 })
