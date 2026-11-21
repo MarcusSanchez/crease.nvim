@@ -603,6 +603,14 @@ lib.run(function(t)
     "x = '' ...",
     "s = '' a '' ...",
   })
+  -- a fence of tildes closes as a fence of backticks does, and a line of
+  -- tildes closes nothing but a fence
+  file("txt", { "~~~sh", "echo a", "~~~", "## Notes", "text", "~~~", "```lua", "x()", "```" })
+  check("a fence of tildes reads through its closing fence", { reads(1, 3), reads(4, 6), reads(7, 9) }, {
+    "~~~sh ... ~~~",
+    "## Notes ...",
+    "```lua ... ```",
+  })
   -- a quote that ends a string on the first line opens nothing
   file("txt", { "import a from 'a'", "import b from 'b'", "x = 'a'", "  .y", "  .z" })
   check("imports that end in a quote are a run of imports", reads(1, 2), "import ...")

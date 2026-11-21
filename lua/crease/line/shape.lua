@@ -49,6 +49,11 @@ local function closer(last, filetype)
   if directive then
     return directive, last:sub(#last:match("^%s*") + #directive + 1)
   end
+  -- and a line of tildes, which ends a fenced block as backticks do
+  local fence = last:match("^%s*(~~~+)%s*$")
+  if fence then
+    return fence, ""
+  end
   local closers, rest = last:match("^%s*([%)%]}>\"'`#]+[,;]?)(.*)$")
   if not closers then
     return nil, nil
@@ -118,6 +123,8 @@ local function closes(line, closers)
   local first = closers:sub(1, 1)
   if first == "#" then
     return normalise.closing_directive(closers) ~= nil and normalise.opens_conditional(line)
+  elseif first == "~" then
+    return line:match("^%s*~~~") ~= nil -- (a fence closes a fence)
   elseif first == ">" or closers:sub(1, 2) == "/>" then
     return line:find("<", 1, true) ~= nil
   elseif first == '"' or first == "'" or first == "`" then
