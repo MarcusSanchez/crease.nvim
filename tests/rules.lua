@@ -330,33 +330,64 @@ lib.run(function(t)
     shapes({ { 0, 3 }, { 2, 5 } }, { "a", "b", "c", "d", "e", "f" }),
     "1..4 3..6"
   )
-  -- KNOWN LIMITS, none of them the behaviour wanted, each to be turned
-  -- round. A server may fold preprocessor conditionals itself (clangd 23
-  -- does; these are its rows): each a line short of the directive that
-  -- ends it, which is no bracket and is not grown onto.
+  -- a server may fold preprocessor conditionals itself (clangd 23 does;
+  -- these are its rows): each a line short of the directive that ends it,
+  -- as it stops short of a bracket. The range grows onto that directive,
+  -- and a conditional's branches are neighbours, as a shell's are
   local conditional = { "int f(void) {", "#ifdef DEBUG", '  puts("x");', "#endif", "  return 0;", "}" }
   check(
-    "known limit: a conditional the server folds stops a line short of its #endif, beside the syntax tree's",
+    "a conditional the server folds takes its #endif, and is the fold the syntax tree gives",
     shapes({ { 0, 4 }, { 1, 2 }, { 1, 3, whole = true } }, conditional),
-    "1..6 2..4 2..3" -- (wanted: 1..6 2..4)
+    "1..6 2..4"
   )
+  check("and with no syntax tree it takes it all the same", shapes({ { 0, 4 }, { 1, 2 } }, conditional), "1..6 2..4")
   check(
-    "known limit: and with no syntax tree it is the only one",
-    shapes({ { 0, 4 }, { 1, 2 } }, conditional),
-    "1..6 2..3" -- (wanted: 1..6 2..4)
-  )
-  check(
-    "known limit: its branches are no neighbours, as an if / elif / else of a shell's are",
+    "its branches fold link by link, as an if / elif / else of a shell's do",
     shapes(
       { { 0, 1 }, { 2, 3 }, { 4, 5 }, { 0, 6, whole = true } },
       { "#if A", "int a;", "#elif B", "int b;", "#else", "int c;", "#endif" }
     ),
-    "1..7 1..2 3..4 5..6" -- (wanted: 1..7 1..3 3..7 3..5 5..7)
+    "1..7 1..3 3..7 3..5 5..7"
   )
-  -- and two of the server's own ranges may then cross: a conditional
-  -- around nothing but `} catch (...) { }`, and the try block
   check(
-    "known limit: a conditional of the server's that crosses a block of the server's is kept",
+    "a conditional inside a branch is that branch's, and the branch takes its own directive",
+    shapes({ { 0, 4 }, { 1, 2 } }, { "#if A", "#  ifdef B", "x", "#  endif", "y", "#endif" }),
+    "1..6 2..4"
+  )
+  check(
+    "a conditional that has its #endif already takes no second one",
+    shapes({ { 0, 3 }, { 1, 3 } }, { "#if A", "#if B", "int b;", "#endif", "#endif" }),
+    "1..5 2..4"
+  )
+  -- (a conditional has branches, and no head and body: where the tree
+  -- pairs a `#ifndef` with a nearer `#endif` than the server does, no fold
+  -- is made from the one `#endif` to the other)
+  check(
+    "two conditionals from one line that end on two directives leave no fold between those",
+    shapes({ { 0, 3 }, { 0, 3, whole = true }, { 1, 2 } }, { "#ifndef H", "#if A", "int a;", "#endif", "#endif" }),
+    "1..5 1..4 2..4"
+  )
+  check("a range that begins with no directive takes none", shapes({ { 0, 1 } }, { "foo", "bar", "#endif" }), "1..2")
+  check(
+    "nor one that begins with none and holds a conditional left open",
+    shapes({ { 0, 2 } }, { "foo", "#if A", "bar", "#endif" }),
+    "1..3"
+  )
+  check(
+    "a conditional with an #else in it that has its #endif takes no second one",
+    shapes({ { 1, 5 } }, { "#if A", "#if B", "b", "#else", "c", "#endif", "#endif" }),
+    "2..6"
+  )
+  check(
+    "nor does a comment that reads like one",
+    shapes({ { 0, 1, kind = "comment" } }, { "#if this were code", "# it would be", "#else" }),
+    "1..2"
+  )
+  -- two of the server's own ranges may then cross: a conditional around
+  -- nothing but `} catch (...) { }`, and the try block. The conditional
+  -- goes, whoever gave it: the block is the language's
+  check(
+    "a conditional of the server's that crosses a block of the server's is dropped",
     shapes({ { 0, 8 }, { 1, 2 }, { 2, 5 }, { 5, 7 } }, {
       "  if (a) {",
       "#if EXCEPTIONS",
@@ -369,7 +400,15 @@ lib.run(function(t)
       "#endif",
       "  }",
     }),
-    "1..10 2..7 2..3 3..7 6..8" -- (wanted: 1..10 3..7)
+    "1..10 3..7"
+  )
+  check(
+    "a region of the syntax tree's that crosses a conditional of the server's is dropped",
+    shapes(
+      { { 0, 5 }, { 2, 3 }, { 3, 5, whole = true } },
+      { "#if A", "int a;", "#if B", "int b;", "#endif", "int c;", "#endif" }
+    ),
+    "1..7 3..5"
   )
   -- block comments: only a comment range that starts on the `/*` grows
   local comment = { "/*", " * one", " * two", " */" }

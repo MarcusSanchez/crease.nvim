@@ -7,9 +7,12 @@
 --     `</div>`); the closer joins the fold. Keyword blocks close the same
 --     way (Lua's `end`, a shell's `fi`). An opening tag's attribute list
 --     grows into the tag itself (`<Hero` ... `/>`). A range that runs
---     through its closer already (a syntax tree's node) is left as it is,
---     and dropped if it then crosses a range of the server's (a
---     preprocessor conditional around nothing but a block's last brace).
+--     through its closer already (a syntax tree's node) is left as it is.
+--     A conditional of the preprocessor's closes as a keyword block does
+--     (`#if` ... `#elif` ... `#endif`), where a server folds them. Then,
+--     of two ranges that cross, the lesser goes: a region the syntax
+--     tree added, or a conditional (one around nothing but a block's last
+--     brace, say), across a block of the server's.
 --  2. heads and bodies: a statement whose body starts lines later gets a
 --     range for its wrapped head (`if self` ... `{`); a range whose head is
 --     its own range gets one for the body (`>` ... `</a>`, `) -> R {` ... `}`).
@@ -122,6 +125,54 @@ local function open_elements(lines, first, last, name)
   return open
 end
 
+--- The preprocessor's conditionals, by the directive a line begins with:
+--- those that begin a conditional or one of its branches, and those that
+--- end one. (`#elif` and `#else` do both.)
+local directive_opens = {
+  ["if"] = true,
+  ifdef = true,
+  ifndef = true,
+  elif = true,
+  elifdef = true,
+  elifndef = true,
+  ["else"] = true,
+}
+local directive_ends = { elif = true, elifdef = true, elifndef = true, ["else"] = true, endif = true }
+
+--- The directive a line begins with, as it is written and its word alone
+--- (`#  endif`, `endif`).
+local function directive(text)
+  return text:match("^%s*(#%s*(%a+))")
+end
+
+--- The directive a line ends a conditional or one of its branches with,
+--- as it is written, for the fold line's closer.
+function M.closing_directive(text)
+  local written, word = directive(text)
+  return written and directive_ends[word] and written or nil
+end
+
+--- Whether a line begins a conditional or one of its branches.
+function M.opens_conditional(text)
+  local _, word = directive(text)
+  return word ~= nil and directive_opens[word] == true
+end
+
+--- How many conditionals the lines leave open: those they begin and do
+--- not end, and the one a first line of `#elif` or `#else` goes on with.
+local function open_conditionals(lines, first, last)
+  local count = 0
+  for row = first, last do
+    local _, word = directive(lines[row + 1] or "")
+    if word == "endif" then
+      count = count - 1
+    elseif word and directive_opens[word] and (row == first or not directive_ends[word]) then
+      count = count + 1
+    end
+  end
+  return count
+end
+
 --- The tag a line opens, if it starts with one (`<div`, `<Foo.Bar`, `<`).
 local function opening_tag(text)
   return text:match("^%s*<([%w%.%-_]*)")
@@ -137,7 +188,8 @@ end
 --- tag's end, a closing keyword. The body of a statement whose head wraps
 --- starts on such a line (`) -> R {`, `{`, `>`, `elseif x then`), and a
 --- fold line goes on with one. A line that begins with a word begins a
---- statement or an item of its own.
+--- statement or an item of its own. (Not a directive of the
+--- preprocessor's: a conditional has branches, and no head and body.)
 local function continues(text, kw)
   return text:match("^%s*[%({%[]") ~= nil or tag_end(text) or leading_closer(text, kw) ~= nil
 end
@@ -229,6 +281,11 @@ local function grow(list, lines, kw)
     elseif text and closing_tag(text) then
       -- `/>`: after a tag that closes itself, opened on the first line
       grows = opening_tag(head) ~= nil
+    elseif text and M.closing_directive(text) and M.opens_conditional(head) and r.kind ~= "comment" then
+      -- `#endif`, `#elif`, `#else`: after a conditional, or a branch of
+      -- one, that is still open (a server that folds them stops a line
+      -- short of the directive, as it does of a bracket)
+      grows = open_conditionals(lines, r.s, r.e) > 0
     end
     if text and tag_end(text) and not opening_tag(head) and r.s > 0 then
       -- `<Hero` / attrs / `/>`: the server folds the attributes alone; fold
@@ -245,37 +302,59 @@ local function grow(list, lines, kw)
   end
 end
 
---- Of what a syntax tree added, the regions that cross a range of the
---- server's go: one of the server's that begins above the region ends
---- inside it, or one that begins inside it ends below. Vim holds no two
---- folds that cross, and the server's are the language's own blocks. (A
---- preprocessor conditional is a region to the tree and nothing to the
---- server, and does not nest with braces: `#if` / `} // extern "C"` /
---- `#endif`.) Two that share one line are neighbours, and both stay.
-local function uncrossed(list)
-  local from, to = {}, {} -- by row: the first row of the server's ranges that end there, the last of those that begin there
+--- Of two ranges that cross, the lesser goes, for Vim holds no two folds
+--- that cross: a conditional of the preprocessor's across a block of the
+--- server's, whoever gave the conditional, and a region the syntax tree
+--- added across any range of the server's. The server's blocks are the
+--- language's own; a conditional does not nest with braces (`#if` /
+--- `} // extern "C"` / `#endif`; `#if` / `} catch (...) {` / `}` /
+--- `#endif`), and a tree may pair a `#if` with an `#endif` far below.
+--- Two that share one line are neighbours, and both stay.
+local function uncrossed(list, lines)
+  local conditionals = {} -- the server's ranges that are conditionals of the preprocessor's
   for _, r in ipairs(list) do
-    if not r.whole then
-      from[r.e] = math.min(from[r.e] or r.s, r.s)
-      to[r.s] = math.max(to[r.s] or r.e, r.e)
-    end
+    conditionals[r] = not r.whole and M.opens_conditional(lines[r.s + 1] or "")
   end
-  local out = {}
-  for _, r in ipairs(list) do
-    local crosses = false
-    if r.whole then
-      for row = r.s + 1, r.e - 1 do
-        if (from[row] or r.s) < r.s or (to[row] or r.e) > r.e then
-          crosses = true
-          break
-        end
+  local function conditional(r)
+    return conditionals[r]
+  end
+  local function block(r)
+    return not r.whole and not conditionals[r]
+  end
+  --- The ranges without those of `lesser` that one of `greater` crosses:
+  --- one that begins above it ends inside it, or one that begins inside
+  --- it ends below.
+  local function without(ranges, lesser, greater)
+    local from, to = {}, {} -- by row: the first row of the greater ranges that end there, the last of those that begin there
+    for _, r in ipairs(ranges) do
+      if greater(r) then
+        from[r.e] = math.min(from[r.e] or r.s, r.s)
+        to[r.s] = math.max(to[r.s] or r.e, r.e)
       end
     end
-    if not crosses then
-      out[#out + 1] = r
+    local out = {}
+    for _, r in ipairs(ranges) do
+      local crosses = false
+      if lesser(r) then
+        for row = r.s + 1, r.e - 1 do
+          if (from[row] or r.s) < r.s or (to[row] or r.e) > r.e then
+            crosses = true
+            break
+          end
+        end
+      end
+      if not crosses then
+        out[#out + 1] = r
+      end
     end
+    return out
   end
-  return out
+  list = without(list, function(r)
+    return not block(r)
+  end, block)
+  return without(list, function(r)
+    return r.whole
+  end, conditional)
 end
 
 --- Stage 3: one range per chain of neighbours sharing a line.
@@ -401,7 +480,7 @@ function M.normalize(ranges, lines, filetype)
     end
   end
   grow(list, lines, kw)
-  list = uncrossed(list) -- (after growth: a block takes its closer's line first)
+  list = uncrossed(list, lines) -- (after growth: a block takes its closer's line first)
   -- heads and bodies before chains: derived from a chain, a "head" would
   -- be its first links (`if ... } else if ... {`), which overlaps the chain
   -- of its last links, and Vim can't hold overlapping folds

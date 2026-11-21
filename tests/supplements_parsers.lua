@@ -193,6 +193,8 @@ lib.suite({}, function(t)
   -- fold: Vim holds no two that cross. (Staged: a range of the server's
   -- from inside a conditional to below it. Real headers come to it by
   -- themselves, with a conditional around nothing but a closing brace.)
+  -- And a conditional the server folds itself, a line short of its
+  -- `#endif`, is the fold treesitter gives, once
   local crossing = {
     "#ifdef A", --   1  1..4, which the server's range crosses
     "int a;", --     2
@@ -201,13 +203,13 @@ lib.suite({}, function(t)
     "int c;", --     5
     "int d;", --     6
     "", --           7
-    "#ifdef B", --   8  8..10
+    "#ifdef B", --   8  8..10, and the server's: 8..9
     "int e;", --     9
     "#endif", --    10
   }
-  if open("cross.c", "c", { { 2, 4 } }, crossing) then
+  if open("cross.c", "c", { { 2, 4 }, { 7, 8 } }, crossing) then
     check(
-      "c: a conditional that a range of the server's crosses is no fold, and the one beside it is",
+      "c: a conditional that a range of the server's crosses is no fold, and the one beside it is one fold",
       spans(ranges.ranges(0)),
       "3..5 8..10"
     )
