@@ -4,8 +4,8 @@
 --
 --   nvim --clean -u tests/bench.lua
 --
--- The servers are found on PATH: gopls, rust-analyzer, vtsls, zls. A suite
--- whose server is not there is skipped.
+-- The servers are found on PATH: gopls, rust-analyzer, vtsls, zls, clangd.
+-- A suite whose server is not there is skipped.
 --
 -- Stock Neovim bundles few parsers (c, lua, markdown, vim, vimdoc, query).
 -- CREASE_TEST_RUNTIME names more: a list of directories, separated by ":",
@@ -69,4 +69,9 @@ vim.lsp.config("zls", {
   cmd = { "zls" },
   filetypes = { "zig" },
   root_markers = { "build.zig" },
+})
+vim.lsp.config("clangd", {
+  cmd = { "clangd" },
+  filetypes = { "c", "cpp" },
+  root_markers = { "compile_flags.txt", "compile_commands.json" },
 })

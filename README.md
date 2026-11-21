@@ -38,9 +38,9 @@ make test          # needs nothing but Neovim
 make test-bench    # needs language servers and treesitter parsers
 ```
 
-`tests/bench.lua` says which servers (gopls, rust-analyzer, vtsls, zls) and
-where the second kind looks for them. A suite whose server or parser is
-missing is skipped.
+`tests/bench.lua` says which servers (gopls, rust-analyzer, vtsls, zls,
+clangd) and where the second kind looks for them. A suite whose server or
+parser is missing is skipped.
 
 ## License
 

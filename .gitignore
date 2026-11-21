@@ -5,3 +5,5 @@
 /tests/fixtures/zig/.zig-cache/
 /tests/fixtures/zig/zig-out/
 /tests/fixtures/tsx/node_modules/
+/tests/fixtures/c/.cache/
+/tests/fixtures/cpp/.cache/
