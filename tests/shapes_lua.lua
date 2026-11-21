@@ -42,4 +42,92 @@ lib.suite({ server = "lua_ls", dir = "lua", file = "main.lua", timeout = 90000 }
   s.shape("a repeat, through its until", 38, "37..39", "  repeat ... until true")
   s.shape("a function with wrapped parameters", 43, "42..54", "M.handler = function( ... ) ... end")
   s.shape("a long string that is a call's argument", 51, "50..53", "  return fs.read([[ ... ]])")
+  vim.cmd("normal! zR")
+
+  --- A Lua file of the lines beside the fixture, shown, its folds from lua_ls.
+  local function file(name, lines)
+    vim.fn.writefile(lines, name)
+    vim.cmd.edit(name)
+    assert(s.ranges(30000), name .. ": no folds from lua_ls")
+    return vim.api.nvim_get_current_buf()
+  end
+  --- Back to the fixture, the file gone.
+  local function done(buf, name)
+    vim.cmd("normal! zR")
+    vim.cmd("buffer main.lua")
+    vim.api.nvim_buf_delete(buf, { force = true })
+    vim.fn.delete(name)
+  end
+
+  -- shapes the checks above do not have: heads that wrap before their
+  -- `then` and `do`, as a formatter writes long ones; a method; functions
+  -- held in a local, given to a call and set in a table; a `do` block; a
+  -- long string
+  local buf = file("more.lua", {
+    "local M = {}", --                                 1
+    "", --                                             2
+    "local function check(text, range)", --            3
+    "  if", --                                         4
+    "    range.start.line > range.finish.line", --     5
+    "    or range.start.col > range.finish.col", --    6
+    "  then", --                                       7
+    "    return false", --                             8
+    "  end", --                                        9
+    "  for _, word in", --                            10
+    '    ipairs(vim.split(text, " "))', --            11
+    "  do", --                                        12
+    "    print(word)", --                             13
+    "  end", --                                       14
+    "  return true", --                               15
+    "end", --                                         16
+    "", --                                            17
+    "function M:method(a)", --                        18
+    "  local inner = function(x)", --                 19
+    "    return x + a", --                            20
+    "  end", --                                       21
+    "  vim.schedule(function()", --                   22
+    "    inner(1)", --                                23
+    "  end)", --                                      24
+    "  do", --                                        25
+    "    local scoped = 1", --                        26
+    "    print(scoped)", --                           27
+    "  end", --                                       28
+    "  return {", --                                  29
+    "    first = function()", --                      30
+    "      return 1", --                              31
+    "    end,", --                                    32
+    "    second = { 1, 2 },", --                      33
+    "  }", --                                         34
+    "end", --                                         35
+    "", --                                            36
+    "M.text = [[", --                                 37
+    "long", --                                        38
+    "string", --                                      39
+    "]]", --                                          40
+    "", --                                            41
+    "return M", --                                    42
+  })
+  s.shape("a condition wrapped before its then", 8, "4..9", "  if ... then ... end")
+  s.shape("a loop's head wrapped before its do", 13, "10..14", "  for _, word in ... do ... end")
+  s.shape(
+    "a function, from a line of it that is in nothing smaller",
+    15,
+    "3..16",
+    "local function check(text, range) ... end"
+  )
+  s.shape("a method, from its own line", 18, "18..35", "function M:method(a) ... end")
+  s.shape("a function held in a local", 20, "19..21", "  local inner = function(x) ... end")
+  s.shape("a function that is a call's argument", 23, "22..24", "  vim.schedule(function() ... end)")
+  s.shape("a do block", 26, "25..28", "  do ... end")
+  s.shape("a table that is returned, from a line of it that is in nothing smaller", 33, "29..34", "  return { ... }")
+  s.shape("a function set in it", 31, "30..32", "    first = function() ... end,")
+  s.shape("a long string", 38, "37..40", "M.text = [[ ... ]]")
+  local unclosed, unsound = s.sweep()
+  check("every fold of the file closes on its own lines and reads as what is in the buffer", { unclosed, unsound }, {
+    {},
+    {},
+  })
+  done(buf, "more.lua")
+  -- (no shapes with the server and no parser, as the other suites have:
+  -- Neovim comes with Lua's parser, and its own filetype plugin starts it)
 end)

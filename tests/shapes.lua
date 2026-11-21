@@ -112,12 +112,40 @@ return function(t)
     return wrong
   end
 
+  --- The folds of a buffer no server folds (treesitter's): what closes
+  --- when each line is toggled in turn, everything else open.
+  local function toggled()
+    local out, seen = {}, {}
+    for l = 1, vim.fn.line("$") do
+      if vim.fn.foldlevel(l) > 0 then
+        vim.cmd("normal! zR")
+        s.fold(l)
+        local first, last = vim.fn.foldclosed(l), vim.fn.foldclosedend(l)
+        if first > 0 and not seen[first .. ":" .. last] then
+          seen[first .. ":" .. last] = true
+          out[#out + 1] = { first, last }
+        end
+      end
+    end
+    vim.cmd("normal! zR")
+    return out
+  end
+
   --- Every fold of the current buffer, closed by the toggle's own path and
   --- its fold line read: the folds that do not close on exactly their own
   --- lines, the pieces that are out of place, and how many folds there are.
+  --- (Where no server folds the buffer the folds are found by closing
+  --- them, so each closes by that; their fold lines are read all the same.)
   function s.sweep()
     local buf, win = vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_win()
     local unclosed, unsound, count = {}, {}, 0
+    if not ranges.has(0) then
+      for _, r in ipairs(toggled()) do
+        count = count + 1
+        vim.list_extend(unsound, s.unsound(buf, r[1], r[2]))
+      end
+      return unclosed, unsound, count
+    end
     for _, r in ipairs(ranges.ranges(0)) do
       count = count + 1
       vim.cmd("normal! zR")
