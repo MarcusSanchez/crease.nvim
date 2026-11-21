@@ -1,6 +1,6 @@
 -- The toggle on rust-analyzer's folds: a wrapped signature and its body
--- fold apart and together, a match, a literal. And what the three-branch
--- if does today, which is not what is wanted.
+-- fold apart and together, a match, a literal, and the branches of an
+-- if / else if / else, which fold as they do in Go.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
 local lib = dofile(here .. "/lib.lua")
 local crease = require("crease")
@@ -21,7 +21,7 @@ lib.suite({ server = "rust_analyzer", dir = "rust", file = "src/lib.rs", timeout
     return spans(folds.closed(0))
   end
   local normalised = "1..2 4..5 6..8 10..42 11..15 12..14 17..41 17..22 22..41 23..26 "
-    .. "27..33 27..31 27..29 29..33 29..31 31..33 35..37"
+    .. "27..33 27..29 29..33 29..31 31..33 35..37"
   vim.wait(60000, function()
     return ranges.has(0) and spans(ranges.ranges(0)) == normalised
   end, 50)
@@ -75,15 +75,11 @@ lib.suite({ server = "rust_analyzer", dir = "rust", file = "src/lib.rs", timeout
   check("inside the else: the else", toggled(32), "31..33")
   check("if and else, which share no line: side by side", toggled(28, 32), "27..29 31..33")
   check("if, else, else if: the whole chain", toggled(28, 32, 30), "27..33")
-  -- KNOWN LIMIT, not the behaviour wanted. rust-analyzer names the else if
-  -- with the else as a region of its own, the plugin adds the if with the
-  -- else if, and the two cross: Vim holds neither as a fold. A toggle that
-  -- would fold one of them folds nothing. (Go has no such region, and there
-  -- these fold the whole chain or the last two: tests/toggle_go.lua.)
-  check("known limit: beside a closed branch, three orders of two toggles fold nothing more", {
-    toggled(28, 30),
-    toggled(30, 28),
-    toggled(30, 32),
-  }, { "27..29", "29..31", "29..31" })
-  check("known limit: else, else if: the whole chain, where Go folds the last two", toggled(32, 30), "27..33")
+  -- two of the three, in every order. rust-analyzer names the whole chain
+  -- as well as its branches; the folds are the ones Go has all the same
+  -- (tests/toggle_go.lua), and no two of them cross
+  check("if, else if: the whole chain", toggled(28, 30), "27..33")
+  check("else if, if: the whole chain", toggled(30, 28), "27..33")
+  check("else if, else: the chain of the last two", toggled(30, 32), "29..33")
+  check("else, else if: the chain of the last two", toggled(32, 30), "29..33")
 end)

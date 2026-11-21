@@ -315,14 +315,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
     s.span(5) .. " " .. s.text(5),
     "5..9     case 1: ..."
   )
-  -- (the fold from the clause's first line to the line its last block
-  -- begins on is one the clause should not have)
-  s.shape(
-    "known limit: a toggle on a clause's statement before its last block folds down to that block's first line",
-    6,
-    "5..7",
-    "    case 1: ..."
-  )
+  s.shape("a toggle on a clause's statement before its last block folds the clause", 6, "5..9", "    case 1: ...")
   done(buf, "clause.go")
 
   -- gopls and no parser for Go, as on a Neovim with nothing added but the

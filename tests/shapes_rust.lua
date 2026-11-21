@@ -241,4 +241,47 @@ lib.suite({ server = "rust_analyzer", dir = "rust", file = "src/lib.rs", timeout
   vim.cmd("normal! zR")
   vim.cmd("buffer src/lib.rs")
   vim.fn.delete("src/bare.rs")
+
+  -- a real file: the standard library's fmt module, whatever version of
+  -- Rust is here. It has ifs of three branches and more, which
+  -- rust-analyzer answers whole and branch by branch. Every fold it gives
+  -- closes on exactly its lines, and its fold line stands for what is in
+  -- the buffer
+  local sysroot = vim.fn.executable("rustc") == 1 and vim.trim(vim.fn.system({ "rustc", "--print", "sysroot" })) or ""
+  local source = sysroot .. "/lib/rustlib/src/rust/library/core/src/fmt/mod.rs"
+  if vim.fn.filereadable(source) == 0 then
+    t.skip("no Rust standard library source at " .. source)
+    return
+  end
+  vim.fn.writefile(vim.fn.readfile(source), "src/real.rs")
+  vim.cmd.edit("src/real.rs")
+  check("the real file's folds come from rust-analyzer", s.ranges(60000), true)
+  local line, folds, ranges = require("crease.line"), require("crease.folds"), require("crease.ranges")
+  local buf = vim.api.nvim_get_current_buf()
+  local wrong, count = {}, 0
+  for _, r in ipairs(ranges.ranges(0)) do
+    local first, last = r[1], r[2]
+    count = count + 1
+    vim.cmd("normal! zR")
+    local from, to = ranges.fold(buf, vim.api.nvim_get_current_win(), first - 1, last - 1)
+    if not (from == first and to == last and folds.close_exact(from, to)) then
+      wrong[#wrong + 1] = ("%d..%d does not close as itself"):format(first, last)
+    end
+    for index, c in ipairs(line.build(buf, first, last)) do
+      local there = c[3] and vim.api.nvim_buf_get_lines(buf, c[3] - 1, c[3], false)[1]:sub(c[4] + 1, c[4] + #c[5])
+      if c[3] and there ~= c[5] then
+        wrong[#wrong + 1] = ("%d..%d, piece %d is not what stands there: %s"):format(first, last, index, c[1])
+      elseif not c[3] and not (c[1] == " ... " or c[1] == " ...") then
+        wrong[#wrong + 1] = ("%d..%d, piece %d has no place: %s"):format(first, last, index, c[1])
+      end
+    end
+  end
+  check("a real file: every fold closes on its own lines and reads as what is in the buffer", {
+    count > 300,
+    wrong,
+    vim.tbl_keys(require("crease.guard").errors),
+  }, { true, {}, {} })
+  vim.cmd("normal! zR")
+  vim.cmd("buffer src/lib.rs")
+  vim.fn.delete("src/real.rs")
 end)

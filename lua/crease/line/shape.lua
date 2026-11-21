@@ -89,15 +89,11 @@ local function hidden_brackets(raw, with_leading)
   return dim
 end
 
---- Whether a line begins by closing or opening something: a bracket, a
---- tag's end, a closing keyword. A fold line goes on with such a line
---- (`) -> R {`, `} else {`, `{`, `elseif x then`), not with one that
---- begins a statement of its own.
-local function continues(line, filetype)
-  return line:match("^%s*[%)%]}%({%[]") ~= nil
-    or line:match("^%s*/?>") ~= nil
-    or normalise.closing_keyword(line, filetype) ~= nil
-end
+--- Whether a line begins by closing or opening something. A fold line
+--- goes on with such a line (`) -> R {`, `} else {`, `{`, `elseif x then`),
+--- not with one that begins a statement of its own. (The same question
+--- decides where a statement's head ends.)
+local continues = normalise.continues
 
 --- Whether what the last line starts with closes anything the line before
 --- the dots left open. A quote closes a quote of its kind and `>` a `<`;

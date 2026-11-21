@@ -6,10 +6,21 @@
 -- own fold. No server needed.
 local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
 local N = require("crease.ranges").normalize
+local crossing = {} -- folds that cross, of every answer normalised here
 local function shapes(ranges, lines, filetype)
   local out = {}
   for _, r in ipairs(N(ranges, lines, filetype)) do
     out[#out + 1] = (r.s + 1) .. ".." .. (r.e + 1)
+  end
+  -- (as Vim gets them: each shared line with one of the two)
+  local folds = require("crease.ranges").resolve(N(ranges, lines, filetype), {})
+  for i, a in ipairs(folds) do
+    for j = i + 1, #folds do
+      local b = folds[j]
+      if (a.s < b.s and b.s <= a.e and a.e < b.e) or (b.s < a.s and a.s <= b.e and b.e < a.e) then
+        crossing[#crossing + 1] = ("%d..%d and %d..%d"):format(a.s + 1, a.e + 1, b.s + 1, b.e + 1)
+      end
+    end
   end
   return table.concat(out, " ")
 end
@@ -645,4 +656,6 @@ lib.run(function(t)
     shapes({ { startLine = 0, endLine = 3 }, { startLine = 1, endLine = 2 } }, calls),
     "1..5 2..4"
   )
+  -- Vim holds a fold inside another or beside it, never two that cross
+  check("of every answer above, no two folds cross", crossing, {})
 end)

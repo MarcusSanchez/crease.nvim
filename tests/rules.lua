@@ -46,6 +46,79 @@ lib.run(function(t)
     shapes({ { 0, 4 }, { 2, 4 } }, { "<a", '  href="x"', ">", "  text", "</a>" }),
     "1..5 1..3 3..5"
   )
+  -- A head is the part of a statement before its body. Two ranges that end
+  -- on one line are not always that: the inner one may be the last link of
+  -- a chain, or the last thing inside the outer one.
+  local branches = {
+    "let src = if self.cuda {",
+    "    a()",
+    "} else if self.cpp {",
+    "    b()",
+    "} else {",
+    "    c()",
+    "};",
+  }
+  check(
+    "a chain the server answers whole has no head of its first links (rust-analyzer)",
+    shapes({ { 0, 1 }, { 0, 6 }, { 2, 3 }, { 4, 5 } }, branches),
+    "1..7 1..3 3..7 3..5 5..7"
+  )
+  check(
+    "the same chain, its links alone: the same folds",
+    shapes({ { 0, 1 }, { 2, 3 }, { 4, 5 } }, branches),
+    "1..7 1..3 3..7 3..5 5..7"
+  )
+  check(
+    "three links under a range that holds them all: no head of the first two",
+    shapes({ { 0, 5 }, { 0, 1 }, { 2, 3 }, { 4, 5 } }, { "foo(a{", "  1,", "}, b{", "  2,", "}, c{", "  3,", "})" }),
+    "1..7 1..3 3..7 3..5 5..7"
+  )
+  check(
+    "two links and the whole: the first link is the head, and stays",
+    shapes({ { 0, 1 }, { 0, 4 }, { 2, 3 } }, { "let x = if a {", "    1", "} else {", "    2", "};" }),
+    "1..5 1..3 3..5"
+  )
+  check(
+    "a clause that ends in a block has no head down to that block",
+    shapes(
+      { { 0, 7 }, { 1, 5 }, { 3, 4 }, { 6, 7 } },
+      { "switch n {", "case 1:", "\tg()", "\tif err != nil {", "\t\tg()", "\t}", "case 2:", "\tg()", "}" }
+    ),
+    "1..9 2..6 4..6 7..8"
+  )
+  check(
+    "a call whose last argument is a block has no head down to that argument",
+    shapes({ { 0, 3 }, { 2, 3 } }, { "call(", "\t1,", "\tfunc() {", "\t\tg()", "\t})" }),
+    "1..5 3..5"
+  )
+  check(
+    "a chain of calls that ends in a block has no head down to its last call",
+    shapes({ { 0, 4 }, { 2, 3 } }, { "let x = compiler", "    .env()", "    .and_then(|p| {", "        p", "    });" }),
+    "1..5 3..5"
+  )
+  check(
+    "wrapped parameters are a head whichever way they are found",
+    shapes({ { 0, 5 }, { 0, 1 }, { 2, 5 } }, { "fn send(", "    a: u8,", ") -> R {", "    a", "    b", "}" }),
+    "1..6 1..3 3..6"
+  )
+  check(
+    "and where the server folds the function and its body alone, they get a fold of their own",
+    shapes({ { 0, 3 }, { 2, 3 } }, { "fn send(", "    a: u8,", ") -> R {", "    a", "}" }),
+    "1..5 1..3 3..5"
+  )
+  -- (decided: a body starts on a line that begins by closing or opening
+  -- something. A brace at the end of a condition's last line is not told
+  -- from a statement that begins there.)
+  check(
+    "a condition whose brace ends its last line has no fold of its own",
+    shapes({ { 0, 3 }, { 2, 3 } }, { "if a &&", "    b &&", "    c {", "    return 1;", "}" }),
+    "1..5 3..5"
+  )
+  check(
+    "known limit: a last item that begins with a bracket is taken for a body",
+    shapes({ { 0, 3 }, { 2, 3 } }, { "call(", "\t1,", "\t[]int{", "\t\t2,", "\t})" }),
+    "1..5 1..3 3..5"
+  )
   -- tags
   check(
     "a self-closing tag's `/>` joins a range that starts on the tag",

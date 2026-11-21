@@ -10,6 +10,8 @@
 --  2. heads and bodies: a statement whose body starts lines later gets a
 --     range for its wrapped head (`if self` ... `{`); a range whose head is
 --     its own range gets one for the body (`>` ... `</a>`, `) -> R {` ... `}`).
+--     Two ranges that end on one line are not always head and body: the
+--     inner one may be a chain's last link, or the last thing inside.
 --  3. chains: neighbours that share a line (if / else if / else,
 --     parameters / body) also get one range covering all of them.
 --
@@ -86,6 +88,20 @@ end
 --- `/>` (with whatever follows).
 local function tag_end(text)
   return text:match("^%s*/?>") ~= nil
+end
+
+--- Whether a line begins by closing or opening something: a bracket, a
+--- tag's end, a closing keyword. The body of a statement whose head wraps
+--- starts on such a line (`) -> R {`, `{`, `>`, `elseif x then`), and a
+--- fold line goes on with one. A line that begins with a word begins a
+--- statement or an item of its own.
+local function continues(text, kw)
+  return text:match("^%s*[%({%[]") ~= nil or tag_end(text) or leading_closer(text, kw) ~= nil
+end
+
+--- The same, of a line in a file of the filetype.
+function M.continues(text, filetype)
+  return continues(text, languages.keywords(filetype))
 end
 
 --- Openers minus closers over the range's lines (0-based rows), ignoring
@@ -196,6 +212,22 @@ local function chains(list)
   return out
 end
 
+--- Whether `b`, which ends where `r` does, is reached through a link:
+--- another range that starts inside `r` ends on the line `b` starts on.
+--- `b` is then the last link of a chain (an else after an else if), and
+--- `r`'s lines down to it are the chain's first links: a fold of those
+--- would cross the chain of the last ones, and Vim holds no folds that
+--- cross. (A range that starts on `r`'s own first line and ends there is
+--- the head itself: the parameters, before a body.)
+local function linked(ends, r, b)
+  for _, x in ipairs(ends[b.s] or {}) do
+    if x.s > r.s then
+      return true
+    end
+  end
+  return false
+end
+
 --- Stage 2: the wrapped head of a statement whose body ends with it
 --- (`if self` ... `{`), and the body of a range whose head is its own range
 --- from the same line (`>` ... `</a>`), each through the line they share.
@@ -208,7 +240,11 @@ local function heads_and_bodies(list, lines, kw)
     local last = lines[r.e + 1] or ""
     if leading_closer(last, kw) or closing_tag(last) then
       for _, b in ipairs(ends[r.e]) do
-        if b ~= r and b.s >= r.s + 2 then
+        -- and only before a body. A range that ends where `r` does and
+        -- begins with a word is the last thing in it (a clause's last
+        -- statement, a call's last argument), not its body.
+        local body = continues(lines[b.s + 1] or "", kw) and not linked(ends, r, b)
+        if b ~= r and b.s >= r.s + 2 and body then
           out[#out + 1] = { s = r.s, e = b.s }
         end
       end

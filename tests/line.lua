@@ -266,9 +266,7 @@ lib.run(function(t)
     "no parser: a clause that ends in a block is not closed by that block's bracket",
     { known, reads(1, 5), reads(3, 5) },
     {
-      -- (1..3 is a fold the clause should not have: from its first line to
-      -- the line its last statement begins on. Known, and for later.)
-      "1..5 1..3 3..5 6..7",
+      "1..5 3..5 6..7",
       "case a: ...",
       "  if b { ... }",
     }
@@ -288,7 +286,7 @@ lib.run(function(t)
     "no parser: of two things that end on the last line, the one its first bracket closes",
     { known, reads(1, 5) },
     {
-      "1..5 1..3 2..5 3..5",
+      "1..5 2..5 3..5",
       "use( ... f = () => { ... }))",
     }
   )
