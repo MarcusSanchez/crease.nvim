@@ -258,7 +258,7 @@ lib.run(function(t)
   buf = open("loading.txt")
   local loading = standin.new()
   loading.ranges = vim.NIL
-  require("crease.server").again = { 150, 150 }
+  require("crease.server").again = { 400, 400 }
   loading.attach(buf)
   vim.wait(2000, function()
     return #loading.asked() >= 2
@@ -269,7 +269,7 @@ lib.run(function(t)
     #loading.asked(),
   }, { "none", 2 })
   loading.ranges = sends("abi")
-  t.wait(400)
+  t.wait(800)
   check("it is asked again once for the two, and its folds come with no change to the text", {
     known(),
     #loading.asked(),

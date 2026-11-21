@@ -656,6 +656,29 @@ lib.run(function(t)
     shapes({ { startLine = 0, endLine = 3 }, { startLine = 1, endLine = 2 } }, calls),
     "1..5 2..4"
   )
+  -- rust-analyzer on an if / else if / else:
+  -- the whole expression as well as each branch. The folds are those a
+  -- server gives that answers the branches alone: each link, the whole,
+  -- and the chain of the last two
+  local branches = {
+    "let key = if first.is_alphabetic() {",
+    "    first",
+    "} else if first.is_numeric() {",
+    "    '#'",
+    "} else {",
+    "    return Err(fmt::Error);",
+    "};",
+  }
+  check(
+    "rust-analyzer's three branches and their whole normalised",
+    shapes({
+      { startLine = 0, endLine = 1 },
+      { startLine = 0, endLine = 6 },
+      { startLine = 2, endLine = 3 },
+      { startLine = 4, endLine = 5 },
+    }, branches),
+    "1..7 1..3 3..7 3..5 5..7"
+  )
   -- Vim holds a fold inside another or beside it, never two that cross
   check("of every answer above, no two folds cross", crossing, {})
 end)
