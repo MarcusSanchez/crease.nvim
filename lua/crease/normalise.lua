@@ -425,6 +425,29 @@ local function linked(ends, r, b)
   return false
 end
 
+--- Whether a range lies between `r` and `b`, which ends where `r` does:
+--- one that begins inside `r` above `b` and ends there too (a `let` under
+--- a lambda, above the set the `let` ends in). A head of `r` down to `b`
+--- would begin outside that range and end inside it, and cross it; the
+--- head is that range's to have.
+local function between(ends, r, b)
+  for _, x in ipairs(ends[r.e]) do
+    if x.s > r.s and x.s < b.s then
+      return true
+    end
+  end
+  return false
+end
+
+--- Whether a line is nothing but closing brackets (`}`, `};`, `])`,
+--- `},`). A range that ends on such a line and begins where a larger one
+--- does is that one's first part (the first binding of several), not its
+--- head: a head's last line goes on to say something (`) -> R {`, `>`,
+--- `}}>`, `) -> R` before a `where`), and the body begins there.
+local function only_closers(text)
+  return text:match("^%s*[%)%]}]+[,;]?%s*$") ~= nil
+end
+
 --- Whether `r` still has a bracket of its own open where `b` begins: on
 --- the lines above, and on `b`'s first line before the brackets that line
 --- ends by opening, which are `b`'s. `b` is then inside that bracket: an
@@ -454,7 +477,10 @@ local function heads_and_bodies(list, lines, kw)
         -- and only before a body. A range that ends where `r` does and
         -- begins with a word is the last thing in it (a clause's last
         -- statement, a call's last argument), not its body.
-        local body = continues(lines[b.s + 1] or "", kw) and not linked(ends, r, b) and not holds(lines, r, b, kw)
+        local body = continues(lines[b.s + 1] or "", kw)
+          and not linked(ends, r, b)
+          and not between(ends, r, b)
+          and not holds(lines, r, b, kw)
         if b ~= r and b.s >= r.s + 2 and body then
           out[#out + 1] = { s = r.s, e = b.s }
         end
@@ -464,14 +490,15 @@ local function heads_and_bodies(list, lines, kw)
     -- holds the others (an opening tag, with a value that wraps inside
     -- it), and it ends where a body begins: on a line that begins by
     -- closing or opening something, or ends by opening it. A range that
-    -- only stops a line short of a closer in mid-line is no head.
+    -- only stops a line short of a closer in mid-line is no head, nor is
+    -- one whose last line is nothing but its closer.
     local head
     for _, t in ipairs(starts[r.s]) do
       if t ~= r and t.e < r.e and t.e > t.s and (not head or t.e > head.e) then
         head = t
       end
     end
-    if head and opens_body(lines[head.e + 1] or "", kw) then
+    if head and opens_body(lines[head.e + 1] or "", kw) and not only_closers(lines[head.e + 1] or "") then
       out[#out + 1] = { s = head.e, e = r.e }
     end
   end

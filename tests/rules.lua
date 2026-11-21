@@ -410,26 +410,43 @@ lib.run(function(t)
     ),
     "1..7 3..5"
   )
-  -- KNOWN LIMIT, not the behaviour wanted, and to be turned round. A
-  -- server may give ranges that end on their closers and begin where
+  -- a server may give ranges that end on their closers and begin where
   -- their first part does (nixd does; these are its rows for a lambda
-  -- over a `let`): the head made for the lambda crosses the `let`, and a
-  -- fold is made from the first binding's `};` to the last binding
+  -- over a `let`). The lambda has no head across the `let`, which begins
+  -- inside such a head and ends where the lambda does: they would cross.
+  -- And the first binding is no head of the bindings: its last line is
+  -- nothing but its closer, and no body begins there
+  local over_let = {
+    "outputs = { self }:",
+    "  let",
+    "    a = {",
+    "      x = 1;",
+    "    };",
+    "    b = 2;",
+    "  in",
+    "  {",
+    "    inherit a b;",
+    "  };",
+  }
   check(
-    "known limit: a head across a range that ends where the outer one does, and a body after a first item",
-    shapes({ { 0, 9 }, { 1, 9 }, { 2, 5 }, { 2, 4 }, { 7, 9 } }, {
-      "outputs = { self }:",
-      "  let",
-      "    a = {",
-      "      x = 1;",
-      "    };",
-      "    b = 2;",
-      "  in",
-      "  {",
-      "    inherit a b;",
-      "  };",
-    }),
-    "1..10 1..8 2..10 2..8 3..6 3..5 5..6 8..10" -- (wanted: 1..10 2..10 2..8 3..6 3..5 8..10)
+    "a lambda over a let, as nixd answers: the let's own head, and no fold that crosses another",
+    shapes({ { 0, 9 }, { 1, 9 }, { 2, 5 }, { 2, 4 }, { 7, 9 } }, over_let),
+    "1..10 2..10 2..8 3..6 3..5 8..10"
+  )
+  check(
+    "no head across a range that begins inside it and ends where the outer one does",
+    shapes({ { 0, 9 }, { 1, 9 }, { 7, 9 } }, over_let),
+    "1..10 2..10 2..8 8..10"
+  )
+  check(
+    "a first part whose last line is nothing but its closer is no head: no body after it",
+    shapes({ { 2, 5 }, { 2, 4 } }, over_let),
+    "3..6 3..5"
+  )
+  check(
+    "one whose last line goes on after its closer is a head still, though it opens nothing there",
+    shapes({ { 0, 6 }, { 0, 1 } }, { "fn f(", "    a: T,", ") -> R", "where", "    T: X,", "{", "    a", "}" }),
+    "1..8 1..3 3..8"
   )
   -- block comments: only a comment range that starts on the `/*` grows
   local comment = { "/*", " * one", " * two", " */" }
