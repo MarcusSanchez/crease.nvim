@@ -391,6 +391,84 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
   s.shape("the content after such a tag", 9, "8..10", '        : ""}`}> ... </li>')
   done(buf, "wrapped.tsx")
 
+  -- tags as real files have them, by what vtsls itself answers: an element
+  -- and a fragment opened in mid-line, a callback that ends on the line
+  -- its tag ends on, an element whose child of the same name closes
+  -- itself with an arrow in it, a last argument that begins with a bracket
+  buf = file("mixed.tsx", {
+    "export const C = ({ open, go }: { open: boolean; go: () => void }) => {", -- 1
+    "  if (open) {", --                                                           2
+    "    return <div>", --                                                        3
+    "      text", --                                                              4
+    "    </div>;", --                                                             5
+    "  }", --                                                                     6
+    "  return (", --                                                              7
+    "    <div>", --                                                               8
+    "      <button", --                                                           9
+    '        className="b"', --                                                  10
+    "        onClick={() => {", --                                               11
+    "          go();", --                                                        12
+    "        }}>", --                                                            13
+    "        text", --                                                           14
+    "      </button>", --                                                        15
+    "      {open && <>", --                                                      16
+    "        <i>x</i>", --                                                       17
+    "        <b", --                                                             18
+    '          title="t">y</b>', --                                              19
+    "      </>}", --                                                             20
+    "      <div>", --                                                            21
+    "        <div onClick={() => go()} />", --                                   22
+    "      </div>", --                                                           23
+    "      {String(", --                                                         24
+    "        1,", --                                                             25
+    "        [", --                                                              26
+    "          2,", --                                                           27
+    "          3,", --                                                           28
+    "        ])}", --                                                            29
+    "    </div>", --                                                             30
+    "  );", --                                                                   31
+    "};", --                                                                     32
+  })
+  -- (10..13 is the attribute list by itself: see the known limits below)
+  check("tags as real files have them: no fold crosses another, and each closes", {
+    table.concat(spans(ranges.ranges(0)), " "),
+    unclosed(buf),
+  }, { "1..32 2..6 3..5 7..31 8..30 9..15 9..13 10..13 11..13 13..15 16..20 18..19 21..23 24..29 26..29", {} })
+  s.shape("a callback that ends on the line its tag ends on", 12, "11..13", "        onClick={() => { ... }}>")
+  s.shape("the content after that tag", 14, "13..15", "        }}> ... </button>")
+  s.shape("an element whose child of its name closes itself, an arrow in it", 22, "21..23", "      <div> ... </div>")
+  s.shape("a last argument that begins with a bracket", 27, "26..29", "        [ ... ])}")
+  -- KNOWN LIMITS, none of them the behaviour wanted, each to be turned
+  -- round. What follows a closing tag on its line is not shown:
+  s.shape(
+    "known limit: an element opened in mid-line reads without what follows its closing tag",
+    4,
+    "3..5",
+    "    return <div> ... </div>" -- (wanted: `</div>;`)
+  )
+  s.shape(
+    "known limit: and a fragment opened in braces without the closing brace",
+    17,
+    "16..20",
+    "      {open && <> ... </>" -- (wanted: `</>}`)
+  )
+  -- and a tag whose `>` ends its last attribute's line: its fold line
+  -- stops at the dots, and the attribute list the server gives stays a
+  -- fold of its own beside the tag's
+  s.shape(
+    "known limit: a tag whose `>` ends its last attribute's line reads without it",
+    9,
+    "9..13",
+    "      <button ..." -- (wanted: through the `>`)
+  )
+  s.shape(
+    "known limit: and its attributes are a fold beside it",
+    10,
+    "10..13",
+    '        className="b" ...' -- (wanted: 9..13, the tag)
+  )
+  done(buf, "mixed.tsx")
+
   -- vtsls and no parser for TSX, as on a Neovim with nothing added but the
   -- server: no element is treesitter's to add, and where a tag ends is
   -- said by the folds inside the fold
