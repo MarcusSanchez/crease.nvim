@@ -346,6 +346,47 @@ lib.run(function(t)
     piece(chunks(1, 5), "{"),
   }, { "1..5 1..3 3..5", "call(a, ... ) { ... }", { "CreaseText", 3, 0 }, { "CreaseEllipsis", 3, 2 } })
   over()
+  -- a head that wraps before the word that ends it (`if`, the condition,
+  -- `then`, as a formatter writes a long one): the fold line goes on with
+  -- that word's line, as it does with a brace on a line of its own
+  known, over = served({ "if", "  a", "  and b", "then", "  x", "else", "  y", "end" }, { { 0, 4 }, { 5, 6 } }, "lua")
+  check("lua: a condition wrapped before its then", { known, reads(1, 6), reads(1, 8), reads(6, 8) }, {
+    "1..8 1..6 6..8",
+    "if ... then ... else",
+    "if ... then ... else ... end",
+    "else ... end",
+  })
+  over()
+  known, over = served(
+    { "for _, v in", "  pairs(t)", "do", "  x", "end", "", "while", "  a", "do", "  y", "end" },
+    { { 0, 3 }, { 6, 9 } },
+    "lua"
+  )
+  check("lua: a loop's head wrapped before its do", { known, reads(1, 5), reads(7, 11) }, {
+    "1..5 7..11",
+    "for _, v in ... do ... end",
+    "while ... do ... end",
+  })
+  over()
+  known, over = served({ "if [ a ] &&", "   [ b ]", "then", "  x", "fi" }, { { 0, 3 } }, "sh")
+  check("sh: a condition wrapped before its then", { known, reads(1, 5) }, { "1..5", "if [ a ] && ... then ... fi" })
+  over()
+  -- (where the word stands on the very next line nothing is hidden before
+  -- it, and the head reads whole without it: no dots that hide nothing)
+  known, over = served({ "while test $# -ne 0", "do", "  shift", "done" }, { { 0, 2 } }, "sh")
+  check("sh: a `do` on the line right under its head is not gone on with", { known, reads(1, 4) }, {
+    "1..4",
+    "while test $# -ne 0 ... done",
+  })
+  over()
+  -- (only the head's own line: the first one at its indent, not a block
+  -- further down that happens to begin with the word)
+  known, over = served({ "local t = f", "  .g()", "x = 1", "do", "  y()", "end" }, { { 0, 4 } }, "lua")
+  check("lua: a line that opens no block does not go on with a `do` further down", { known, reads(1, 6) }, {
+    "1..6",
+    "local t = f ... end",
+  })
+  over()
   -- a branch that ends on a keyword: the folds say where, though the
   -- keyword stands at another indent than the line that opened the branch
   known, over = served({ "if a then", "  x", "  elseif b then", "  y", "end" }, { { 0, 1 }, { 2, 3 } }, "lua")

@@ -17,6 +17,26 @@ lib.run(function(t)
   t.check("sh: the words a closing line starts with", words(sh.lead), "done elif else esac fi")
   t.check("bash is sh", keywords("bash") == sh, true)
   t.check("zsh is sh", keywords("zsh") == sh, true)
+  -- the words that end a statement's head where the head wrapped before them
+  local ends_head = require("crease.normalise").ends_head
+  local said = {}
+  for _, case in ipairs({
+    { "then", "lua" },
+    { "  do", "lua" },
+    { "then", "sh" },
+    { "do", "zsh" },
+    { "done", "sh" }, -- a longer word
+    { "x then", "lua" }, -- not at the start
+    { "function f()", "lua" }, -- opens a block, and begins a statement of its own
+    { "then", "go" }, -- no keyword blocks in the filetype
+  }) do
+    said[#said + 1] = tostring(ends_head(case[1], case[2]))
+  end
+  t.check(
+    "a line that begins with the word that ends a wrapped head",
+    table.concat(said, " "),
+    "true true true true false false false false"
+  )
   t.check("a filetype without keyword blocks has none", keywords("go"), nil)
   t.check("no filetype, no keywords", keywords(nil), nil)
 

@@ -8,11 +8,14 @@ local config = require("crease.config")
 --- Blocks delimited by keywords, as sets of words: `open` and `close` count
 --- toward a range's balance the way brackets do, and a line starting with
 --- one of `lead` closes the region above it the way a `}` line does (`end`,
---- `fi`; `else` and `elseif` close a branch and open the next).
+--- `fi`; `else` and `elseif` close a branch and open the next). A line
+--- starting with one of `head` is the rest of a statement whose head
+--- wrapped before it (`if`, the condition, `then`).
 ---@class crease.Keywords
 ---@field open table<string, true>
 ---@field close table<string, true>
 ---@field lead table<string, true>
+---@field head table<string, true>
 
 ---@class crease.Language
 ---@field keywords? crease.Keywords
@@ -33,6 +36,7 @@ local languages = {
       open = set({ "function", "then", "do", "repeat", "else" }),
       close = set({ "end", "until" }),
       lead = set({ "end", "until", "else", "elseif" }),
+      head = set({ "then", "do" }),
     },
   },
   sh = {
@@ -40,6 +44,7 @@ local languages = {
       open = set({ "then", "do", "case", "else", "elif" }),
       close = set({ "fi", "done", "esac" }),
       lead = set({ "fi", "done", "esac", "else", "elif" }),
+      head = set({ "then", "do" }),
     },
   },
 }

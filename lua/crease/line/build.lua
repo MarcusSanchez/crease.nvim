@@ -117,6 +117,25 @@ local function keyword_closing_line(f, l, text)
   end
 end
 
+--- The line on which the statement that line `l` begins goes on to open
+--- its block, where `l` opens none and lines lie between: a condition
+--- wrapped before its `then`, a loop's head before its `do`. It is the
+--- first line below at the same indent, and it starts with that word.
+--- (Right under `l` it hides nothing and `l` reads whole without it.)
+local function keyword_head_line(f, l, text)
+  if not normalise.keyword_blocks(f.filetype) then
+    return
+  end
+  local indent = text:match("^%s*")
+  for n = l + 1, f.last - 1 do
+    local candidate = f.line(n)
+    if candidate:match("%S") and #candidate:match("^%s*") <= #indent then
+      local rest = candidate:match("^%s*") == indent and normalise.ends_head(candidate, f.filetype)
+      return rest and n > l + 1 and n or nil
+    end
+  end
+end
+
 --- Walk the fold: the first line, then each line whose opener closes
 --- *before* the fold's last line (a wrapped parameter list, a call
 --- spanning lines, an if branch up to its `elseif`) followed by ` ... `
@@ -138,7 +157,13 @@ local function walk(f)
     -- or opening something is one to go on with: a fold may end where a
     -- statement inside it begins, and that is no part of this line.)
     local inside = ranges.inside(f.buf, lnum, f.last)
-    if inside and continues(f.line(inside), f.filetype) then
+    -- (a head that wrapped before the word that opens its block goes on
+    -- with that word's line first: `if`, the condition, `then` reads
+    -- `if ... then`, whatever fold ends further down)
+    local wrapped = not hides and keyword_head_line(f, lnum, line) or nil
+    if wrapped then
+      goes_on, dim = wrapped, {}
+    elseif inside and continues(f.line(inside), f.filetype) then
       goes_on, dim = inside, hidden_brackets(f.line(inside), hides)
     elseif not hides then
       -- an opening tag whose attributes wrap: elide them up to its `>`, so

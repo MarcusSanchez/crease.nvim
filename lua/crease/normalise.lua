@@ -74,6 +74,20 @@ function M.closing_keyword(text, filetype)
   return word and kw.lead[word] and word or nil
 end
 
+--- Whether the line starts with the keyword that ends a statement's head
+--- where the head wrapped before it (`then`, `do`), in the filetype's
+--- blocks.
+function M.ends_head(text, filetype)
+  local kw = languages.keywords(filetype)
+  local word = kw and leading_word(text)
+  return kw ~= nil and word ~= nil and kw.head[word] == true
+end
+
+--- Whether the filetype's blocks are delimited by keywords.
+function M.keyword_blocks(filetype)
+  return languages.keywords(filetype) ~= nil
+end
+
 --- The element a line closes, if it starts with a closing tag: the name
 --- for `</div>`, "" for a fragment's `</>`. (Not `/>`: that ends a tag
 --- which closes itself, and names nothing.)
