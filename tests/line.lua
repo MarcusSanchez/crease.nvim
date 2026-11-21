@@ -594,6 +594,15 @@ lib.run(function(t)
     'let s = r#" ... "#;',
     '""" ... """',
   })
+  -- Nix opens a string of several lines with two quote marks and closes it
+  -- with two: the first line leaves that string open, though each of its
+  -- quote marks has a partner
+  file("txt", { "script = ''", "  echo a", "'';", "x = ''", "y", "'z'", "s = '' a ''", "t", "'';" })
+  check("two quote marks close the string two quote marks left open", { reads(1, 3), reads(4, 6), reads(7, 9) }, {
+    "script = '' ... '';",
+    "x = '' ...",
+    "s = '' a '' ...",
+  })
   -- a quote that ends a string on the first line opens nothing
   file("txt", { "import a from 'a'", "import b from 'b'", "x = 'a'", "  .y", "  .z" })
   check("imports that end in a quote are a run of imports", reads(1, 2), "import ...")

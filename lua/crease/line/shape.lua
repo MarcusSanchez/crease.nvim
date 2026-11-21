@@ -106,7 +106,8 @@ local function continues(text, filetype)
 end
 
 --- Whether what the last line starts with closes anything the line before
---- the dots left open. A quote closes a quote of its kind and `>` a `<`;
+--- the dots left open. A quote closes a quote of its kind (and two quote
+--- marks the two that opened a string of several lines) and `>` a `<`;
 --- a `#` closes nothing, unless it is the directive that ends a
 --- conditional the preprocessor opened or one of its branches (`#endif`
 --- after `#if`, `#elif` after `#ifdef`, `#endif` after `#else`). Without this a
@@ -120,6 +121,12 @@ local function closes(line, closers)
   elseif first == ">" or closers:sub(1, 2) == "/>" then
     return line:find("<", 1, true) ~= nil
   elseif first == '"' or first == "'" or first == "`" then
+    -- (two quote marks open a string of several lines in Nix, and two
+    -- close it: an odd number of such pairs on the line leaves one open,
+    -- though every quote mark on it has a partner)
+    if closers:sub(1, 2) == "''" and closers:sub(3, 3) ~= "'" and select(2, line:gsub("''", "")) % 2 == 1 then
+      return true
+    end
     for _, col in ipairs(unmatched_openers(line)) do
       if line:sub(col, col) == first then
         return true
