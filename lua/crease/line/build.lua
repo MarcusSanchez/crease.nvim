@@ -36,7 +36,8 @@ end
 --- JetBrains collapses it: no one line stands for the whole run. The
 --- server says which folds are imports; a run treesitter folded (Python)
 --- is import lines, a wrapped one's closer included. One wrapped import
---- keeps its `( ... )` shape, as do bracketed forms (`import (` to `)`).
+--- keeps its `( ... )` shape, as do bracketed forms (`import (` to `)`);
+--- a run whose first import wraps is a run all the same.
 ---@param f crease.line.Fold
 ---@return crease.line.Chunk[]?
 local function imports(f)
@@ -62,8 +63,20 @@ local function imports(f)
     return
   end
   local keyword = f.head:match("^%s*(#?%a+)")
-  if not keyword or select(2, trailing_openers(f.head)) then
+  if not keyword then
     return
+  end
+  -- (a first line that ends in a bracket: one import that wraps, or a
+  -- block of them, unless a later line begins as this one does)
+  if select(2, trailing_openers(f.head)) then
+    local indent, again = f.head:match("^%s*"), false
+    for lnum = f.first + 1, f.last do
+      local line = f.line(lnum)
+      again = again or (line:match("^%s*") == indent and (line:match("^%s*(#?%a+)") == keyword or is_import(line)))
+    end
+    if not again then
+      return
+    end
   end
   local want = #f.head:match("^%s*") + #keyword
   vim.list_extend(f.chunks, between((highlighted(f.buf, f.first, f.head)), 1, want))

@@ -59,6 +59,14 @@ lib.run(function(t)
   check("a run that starts with `from`", reads(1, 2), "from ...")
   file("txt", { "import a,", "  b", "x = 1" })
   check("one import that wraps, with no bracket, is a line like any other", reads(1, 2), "import a, ...")
+  -- a run whose first import wraps is a run all the same: no one line
+  -- stands for it, the first no more than another
+  file("txt", { "import {", "  a,", "  b,", '} from "x";', 'import c from "y";', "", "import (", '  "a"', ")" })
+  check("a run of imports whose first one wraps in brackets reads as a run", reads(1, 5), "import ...")
+  check("one import that wraps in brackets, and a block of them, keep their brackets", { reads(1, 4), reads(7, 9) }, {
+    'import { ... } from "x";',
+    "import ( ... )",
+  })
   -- by the server's word: Go's `import (` block is one, and keeps its brackets
   local block = file("txt", { "import (", '  "a"', '  "b"', ")", "", "x" })
   local go_server = standin.new()
@@ -298,6 +306,14 @@ lib.run(function(t)
   check("no parser: of the folds that start on a line, the one that ends soonest", { known, reads(1, 5) }, {
     "1..5 1..4 1..3 3..5 3..4 4..5",
     "a(b(c( ... ), 2 ... ), 3 ... )",
+  })
+  over()
+  -- imports by the server's word, in a language whose word for them the
+  -- fold line does not know: a run whose first item wraps
+  known, over = served({ "use std::{", "    fmt,", "};", "use std::io;", "", "fn f() {}" }, { { 0, 3, "imports" } })
+  check("a run the server calls imports, its first item wrapped: the word and dots", { known, reads(1, 4) }, {
+    "1..4",
+    "use ...",
   })
   over()
   -- a tag whose attributes wrap: the fold of its head ends on the line
