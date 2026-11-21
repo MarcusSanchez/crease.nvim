@@ -195,8 +195,8 @@ lib.run(function(t)
   -- first branch on the line the next begins. The folds a server gives
   -- say so, parser or no parser. (A file with no parser here.)
   --- The file's lines, folded as a server would answer: pairs of 0-based rows.
-  local function served(lines, rows)
-    local b = file("txt", lines)
+  local function served(lines, rows, extension)
+    local b = file(extension or "txt", lines)
     local folder = standin.new()
     folder.ranges = standin.ranges(rows)
     folder.attach(b)
@@ -300,6 +300,35 @@ lib.run(function(t)
   check("no parser: of the folds that start on a line, the one that ends soonest", { known, reads(1, 5) }, {
     "1..5 1..4 1..3 3..5 3..4 4..5",
     "a(b(c( ... ), 2 ... ), 3 ... )",
+  })
+  over()
+  -- a tag whose attributes wrap: the fold of its head ends on the line
+  -- with its `>`, and that line is one to go on with
+  known, over = served({ "<a", "  href", ">", "  text", "</a>" }, { { 0, 4 }, { 2, 4 } })
+  check("no parser: a tag whose attributes wrap, by the folds", { known, reads(1, 5), reads(1, 3), reads(3, 5) }, {
+    "1..5 1..3 3..5",
+    "<a ... > ... </a>",
+    "<a ... >",
+    "> ... </a>",
+  })
+  over()
+  -- a line gone on with begins by closing a bracket the line before left
+  -- open in mid-line: that bracket is there to be seen, and its closer is
+  -- no dimmer than it
+  known, over = served({ "call(a,", "  b", ") {", "  body", "}" }, { { 0, 1 }, { 2, 3 } })
+  check("no parser: the closer of a bracket that is not hidden keeps its colour on the line gone on with", {
+    known,
+    reads(1, 5),
+    piece(chunks(1, 5), ") "),
+    piece(chunks(1, 5), "{"),
+  }, { "1..5 1..3 3..5", "call(a, ... ) { ... }", { "CreaseText", 3, 0 }, { "CreaseEllipsis", 3, 2 } })
+  over()
+  -- a branch that ends on a keyword: the folds say where, though the
+  -- keyword stands at another indent than the line that opened the branch
+  known, over = served({ "if a then", "  x", "  elseif b then", "  y", "end" }, { { 0, 1 }, { 2, 3 } }, "lua")
+  check("by the folds: a branch goes on with the keyword that ends it, at whatever indent", { known, reads(1, 5) }, {
+    "1..5 1..3 3..5",
+    "if a then ... elseif b then ... end",
   })
   over()
 
