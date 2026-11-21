@@ -1,5 +1,6 @@
 -- Fold shapes in YAML, with yaml-language-server: a block ends on its
--- last child and nothing closes it; the fold line is the key.
+-- last child and nothing closes it; the fold line is the key. With a
+-- parser for YAML or with none: the folds are the server's.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
 local lib = dofile(here .. "/lib.lua")
 
@@ -8,9 +9,6 @@ vim.lsp.enable("yamlls")
 lib.suite({ server = "yamlls", dir = "yaml", file = "config.yaml", timeout = 90000 }, function(t)
   local check = t.check
   local s = dofile(here .. "/shapes.lua")(t)
-  if not vim.treesitter.language.add("yaml") then
-    lib.skip("no treesitter parser for yaml")
-  end
   check("folds come from yamlls", s.ranges(60000), true)
   check("the fold expression is the plugin's", vim.wo.foldexpr, "v:lua.require'crease'.foldexpr()")
 

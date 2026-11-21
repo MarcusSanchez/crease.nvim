@@ -1,7 +1,7 @@
--- vscode-json-language-server in the bench: it attaches to the fixture and folds it the way
--- it did when the suites that lean on it were written. One that folds
--- differently fails here, by name, rather than in every suite built on
--- its answers.
+-- vscode-json-language-server in the bench: it attaches to the fixture and
+-- folds it the way it did when the suites that lean on it were written.
+-- One that folds differently fails here, by name, rather than in every
+-- suite built on its answers.
 local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
 vim.lsp.enable("jsonls")
 lib.suite({ server = "jsonls", dir = "json", file = "data.json", timeout = 90000 }, function(t)
