@@ -324,6 +324,99 @@ lib.run(function(t)
   vim.api.nvim_win_set_cursor(0, { 3, 4 })
   press("x")
   check("x on an open line: Vim's own", vim.fn.getline(3), "    ")
+  -- and the register named goes with the key
+  vim.fn.setreg("a", "AA")
+  vim.api.nvim_win_set_cursor(0, { 4, 2 })
+  press('"ax')
+  check('"ax on an open line: into the register named', { vim.fn.getline(4), vim.fn.getreg("a") }, { "  );", "}" })
+  vim.fn.setreg('"', "ZZ")
+  press('"_x')
+  check(
+    '"_x on an open line: the unnamed register is left alone',
+    { vim.fn.getline(4), vim.fn.getreg('"') },
+    { "  ;", "ZZ" }
+  )
+  vim.cmd("silent! bwipeout!")
+  server.ranges = standin.ranges({ { 0, 2 }, { 3, 4 } })
+  vim.cmd.edit("sig.sfx")
+  vim.wait(2000, function()
+    return require("crease.ranges").has(0)
+  end, 5)
+  t.wait(30)
+  -- a character of several bytes is one character
+  from(4, 8)
+  press("r\195\169")
+  check("r and a character of two bytes: one character replaced", { line4(), at() }, {
+    ") (int, \195\169rror) {",
+    { 1, "4:8" },
+  })
+  press("2r\195\169")
+  check("2r and a character of two bytes: the caret on the second", { line4(), at() }, {
+    ") (int, \195\169\195\169ror) {",
+    { 1, "4:10" },
+  })
+  press("X")
+  check("X after it: the whole character before", { line4(), at() }, { ") (int, \195\169ror) {", { 1, "4:8" } })
+  press("x")
+  check("x on it: the whole character", { line4(), at() }, { ") (int, ror) {", { 1, "4:8" } })
+  fresh()
+  -- a key that is no character, after r, puts nothing into the line
+  for _, keys in ipairs({ "r<Left>", "r<BS>", "r<C-V>", "r<C-K>" }) do
+    from(4, 8)
+    press(keys)
+    check("r and " .. keys:sub(2) .. ": nothing is put into the line", { line4(), at() }, { signature, { 1, "4:8" } })
+    fresh()
+  end
+  from(4, 8)
+  press("r<Tab>")
+  check("r and Tab: a tab", line4(), ") (int, \trror) {")
+  fresh()
+  -- KNOWN LIMIT, not the behaviour wanted. The caret's x is no change of
+  -- Vim's own: nothing is yanked, and `.` repeats the change made before
+  -- it. Where that was an x off a fold, Vim's x on a closed fold takes the
+  -- whole fold.
+  vim.fn.setreg('"', "ZZ")
+  from(4, 8)
+  press("x")
+  check("known limit: x on the caret yanks nothing", { line4(), vim.fn.getreg('"') }, { ") (int, rror) {", "ZZ" })
+  fresh()
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 5, 1 })
+  press("x")
+  from(4, 8)
+  press("x")
+  local report = vim.o.report
+  vim.o.report = 9999
+  press(".")
+  vim.o.report = report
+  check("known limit: `.` after x on the caret repeats an earlier x, on the whole closed fold", {
+    vim.fn.line("$"),
+    vim.fn.getline(1),
+  }, { 2, "\teturn a" })
+  -- characters two columns wide
+  vim.cmd("silent! bwipeout!")
+  vim.fn.writefile({ "a", "\t\230\151\165\230\156\172\232\170\158 x", "\tc", "d" }, "wide.txt")
+  vim.cmd.edit("wide.txt")
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 2Gzc")
+  vim.api.nvim_win_set_cursor(0, { 2, 1 })
+  caret.refresh()
+  press("x")
+  check("x on a character two columns wide: that character", { vim.fn.getline(2), vim.fn.foldclosed(2), cursor() }, {
+    "\t\230\156\172\232\170\158 x",
+    2,
+    "2:1",
+  })
+  press("2x")
+  check("2x: two of them", { vim.fn.getline(2), cursor() }, { "\t x", "2:1" })
+  vim.cmd("silent undo")
+  vim.cmd("silent undo")
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 2Gzc")
+  vim.api.nvim_win_set_cursor(0, { 2, 7 })
+  caret.refresh()
+  press("2X")
+  check("2X from the third: the two before it", { vim.fn.getline(2), cursor() }, { "\t\232\170\158 x", "2:1" })
   vim.cmd("silent! bwipeout!")
   for _, key in ipairs({ "h", "l", "^", "_", "$", "w", "b", "e", "x", "X", "r" }) do
     vim.keymap.del("n", key)

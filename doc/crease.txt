@@ -449,10 +449,14 @@ map them to the function they will call: >lua
 <
 `require("crease.caret").edit(key)` is `x`, `X` or `r` on the character
 the caret is on, with the fold closed, and Vim's own off a fold; counts are
-as in Vim, and no further than the character's own line. (`r` and Enter
-does nothing there.) Insert mode on a caret opens the fold, as in Vim, and
-the fold is closed again afterwards; `require("crease.caret").visual()`
-opens it to select from the caret, and it is closed again afterwards too.
+as in Vim, and no further than the character's own line. `r` with Enter,
+or with a key that is no character, does nothing there. On a fold these are
+not changes of Vim's own: nothing is yanked, and `.` repeats the change made
+before them, which on a closed fold may be the whole fold's.
+
+Insert mode on a caret opens the fold, as in Vim, and the fold is closed
+again afterwards; `require("crease.caret").visual()` opens it to select
+from the caret, and it is closed again afterwards too.
 
 `caret.enabled`         Off, there is no caret: the fold line is drawn
                         without one and 'foldopen' is left as it is.

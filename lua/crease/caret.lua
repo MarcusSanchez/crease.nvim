@@ -700,6 +700,13 @@ end
 
 -- editing -------------------------------------------------------------------------
 
+--- Whether what was typed after r is no character to put into a line: a
+--- special key (an arrow, Backspace) or a control character, but a tab.
+local function no_character(ch)
+  local byte = ch:byte()
+  return not byte or byte == 128 or (#ch == 1 and (byte < 32 or byte == 127) and ch ~= "\t")
+end
+
 --- x / X / r on a caret: the character it stands for is deleted (the
 --- count of them to the right / left, within the drawn text of that
 --- line) or replaced, the fold stays closed and the caret stays. Off a
@@ -717,11 +724,11 @@ function M.edit(key)
     end
   end
   if start == -1 then
-    vim.cmd("normal! " .. count .. key .. (ch or ""))
+    vim.cmd("normal! " .. '"' .. vim.v.register .. count .. key .. (ch or ""))
     return
   end
   -- (r and Enter breaks the line in Vim: not on a closed fold's line)
-  if ch == "\r" or ch == "\n" then
+  if ch and no_character(ch) then
     return
   end
   local stop = vim.fn.foldclosedend(lnum)
