@@ -119,6 +119,30 @@ lib.run(function(t)
     shapes({ { 1, 2 }, { 1, 3 } }, { "<Foo", "  render={(): Promise<{", "    a: number;", "  }> => x}", "/>" }),
     "1..5 2..4"
   )
+  -- what a range's first line leaves open is what it opens and does not
+  -- close: a closer there with nothing before it on the line to close is
+  -- another range's, wherever on the line it stands
+  check(
+    "a closer after the first opener on a first line that closes nothing opened on it is another range's",
+    shapes({ { 1, 2 } }, { "func f(a int,", "\tcb func(int) int) error {", "\treturn nil", "}" }),
+    "2..4"
+  )
+  check(
+    "and so is a closing word: the second of two functions that are a call's arguments",
+    shapes({ { 0, 1 }, { 2, 3 } }, { "foo(function()", "  a()", "end, function()", "  b()", "end)" }, "lua"),
+    "1..5 1..3 3..5"
+  )
+  check("a first line counts for what it leaves open, and a range that is closed does not grow for it", {
+    shapes({ { 0, 2 } }, { "g(a)) + h({", "  1,", "})", "}" }),
+    shapes({ { 0, 1 } }, { "} else {", "  x", "}" }),
+    shapes({ { 0, 1 } }, { "}).catch(() => {", "  x", "})" }),
+    opens_block("end, function()", "lua"),
+    opens_block("end)", "lua"),
+    -- (a word that closes what the line opened closes it; and a bracket
+    -- after a closing word is counted after it, as it stands)
+    shapes({ { 0, 1 } }, { "x = function() end", "y = 1", "end" }, "lua"),
+    shapes({ { 0, 1 } }, { "end, {", "  1,", "})" }, "lua"),
+  }, { "1..3", "1..3", "1..3", true, false, "1..2", "1..3" })
   -- a keyword is a whole name: one inside a longer name is none
   local named = {}
   for _, case in ipairs({

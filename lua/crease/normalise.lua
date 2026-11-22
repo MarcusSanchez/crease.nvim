@@ -308,18 +308,43 @@ function M.continues(text, filetype)
   return continues(text, languages.keywords(filetype))
 end
 
---- Openers minus closers over the range's lines (0-based rows), ignoring
---- closers before the first opener on the first line (`} else {`,
---- `}).catch(() => {`): positive means the range hasn't closed yet.
-local function balance(lines, first, last, kw, syn)
-  local net = 0
-  for row = first, last do
-    local text = code(lines[row + 1] or "", syn)
-    if row == first then
-      text = text:gsub("^[^%(%[{]*", function(pre)
-        return (pre:gsub("[%)%]}]", ""))
-      end)
+--- What a range's first line leaves open: the brackets and the keyword
+--- blocks it opens and does not close. A closer with nothing before it on
+--- the line to close is another range's, wherever on the line it stands
+--- (`} else {`, `}).catch(() => {`, the `)` that ends the parameters in
+--- `cb func(int) int) error {`), and so is a closing word (`end,
+--- function()`): the count never falls below nothing.
+---@param text string the line's code
+local function left_open(text, kw)
+  local marks = {} -- { column, 1 for what opens or -1 for what closes }
+  for at, ch in text:gmatch("()([%(%[{%)%]}])") do
+    marks[#marks + 1] = { at, (ch == "(" or ch == "[" or ch == "{") and 1 or -1 }
+  end
+  if kw then
+    for at, word in text:gmatch("()%f[%w_]([%a_][%w_]*)") do
+      local by = (kw.open[word] and 1) or (kw.close[word] and -1)
+      if by then
+        marks[#marks + 1] = { at, by }
+      end
     end
+    table.sort(marks, function(a, b)
+      return a[1] < b[1]
+    end)
+  end
+  local open = 0
+  for _, mark in ipairs(marks) do
+    open = math.max(open + mark[2], 0)
+  end
+  return open
+end
+
+--- Openers minus closers over the range's lines (0-based rows), the first
+--- line counted for what it leaves open: positive means the range hasn't
+--- closed yet.
+local function balance(lines, first, last, kw, syn)
+  local net = left_open(code(lines[first + 1] or "", syn), kw)
+  for row = first + 1, last do
+    local text = code(lines[row + 1] or "", syn)
     for ch in text:gmatch("[%(%[{%)%]}]") do
       net = net + ((ch == "(" or ch == "[" or ch == "{") and 1 or -1)
     end

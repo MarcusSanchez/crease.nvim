@@ -164,6 +164,19 @@ lib.suite({ server = "lua_ls", dir = "lua", file = "main.lua", timeout = 90000 }
     {},
   })
   done(buf, "words.lua")
+
+  -- two functions that are one call's arguments: the second begins on the
+  -- line that closes the first (a shape of Neovim's own lsp/client.lua)
+  buf = file("args.lua", {
+    "local ok = pcall(function()", -- 1
+    "  a()", --                       2
+    "end, function()", --             3
+    "  b()", --                       4
+    "end)", --                        5
+  })
+  s.shape("the second of two functions that are a call's arguments", 4, "3..5", "end, function() ... end)")
+  s.shape("the first of them", 2, "1..3", "local ok = pcall(function() ... end, function()")
+  done(buf, "args.lua")
   -- (no shapes with the server and no parser, as the other suites have:
   -- Neovim comes with Lua's parser, and its own filetype plugin starts it)
 end)
