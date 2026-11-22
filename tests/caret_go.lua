@@ -84,4 +84,264 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   key("h")
   key("h")
   check("h h back onto `)`", cursor() .. " " .. drawn(), "8:13 )")
+  local function moved()
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = buf })
+  end
+
+  -- the ends of the line, a count, and leaving the fold
+  key("<S-h>")
+  check("Shift-H: first cell", cursor() .. " " .. drawn(), "5:0 f")
+  key("<S-l>")
+  check("Shift-L: last cell", cursor() .. " " .. drawn(), "8:15 {")
+  key("_")
+  key("3l")
+  check("3l counts cells", cursor() .. " " .. drawn(), "5:3 c")
+  vim.cmd("normal! k")
+  check("leaving the fold upward drops the caret", cursor() .. " " .. drawn(), "4:0 none")
+  vim.cmd("normal! j")
+  vim.api.nvim_win_set_cursor(win, { 5, 1 }) -- back onto the fold, at `u`
+  key("l")
+  check("l from `u`", cursor() .. " " .. drawn(), "5:2 n")
+  -- onto the ` ... `: the fold opens where the hidden text begins
+  vim.api.nvim_win_set_cursor(win, { 5, 6 })
+  key("l")
+  check("l from `(` onto the dots opens the fold", vim.fn.foldclosed(5), -1)
+  check("cursor on the first hidden line", cursor(), "6:1")
+  fold(6)
+  vim.api.nvim_win_set_cursor(win, { 8, 0 }) -- the `)` right after the dots
+  key("h")
+  check("h from `)` onto the dots opens the fold", vim.fn.foldclosed(5), -1)
+  check("cursor at the end of the last hidden line", cursor(), "7:6")
+
+  -- Vim's cursor is hidden (a beam in the line's colour) while the caret shows
+  fold(6)
+  key("$")
+  check("caret back", drawn(), "{")
+  check("the cursor is hidden while the caret shows", vim.o.guicursor:match("n:ver1%-CreaseHiddenCursor$") ~= nil, true)
+  local hl = vim.api.nvim_get_hl(0, { name = "CreaseHiddenCursor" })
+  check("in the fold line's colour", hl.bg ~= nil and hl.bg == hl.fg, true)
+  vim.cmd("normal! k")
+  moved()
+  check("moving off the fold restores the cursor", vim.o.guicursor:find("CreaseHiddenCursor") == nil, true)
+  check("restored to the value from before", caret.hidden(), nil)
+  vim.cmd("normal! j")
+  key("$")
+  -- an edit elsewhere keeps the caret (its character still where it was);
+  -- one that moves the character drops it
+  check("caret back after the cursor-hide round trip", drawn(), "{")
+  vim.api.nvim_buf_set_lines(buf, 9, 10, false, { "}", "" })
+  check("an edit elsewhere keeps the caret", drawn(), "{")
+  vim.api.nvim_buf_set_text(buf, 7, 0, 7, 0, { " " })
+  check("an edit moving its character drops the caret", drawn(), "none")
+  vim.api.nvim_exec_autocmds("TextChanged", { buffer = buf })
+  check("and shows the cursor", vim.o.guicursor:find("CreaseHiddenCursor") == nil, true)
+
+  -- a line with two ` ... `: each opens only what it hides
+  -- (the edits undone; gopls answers again)
+  vim.api.nvim_buf_set_lines(buf, 7, 11, false, { ") (int, error) {", '\treturn a + b, errors.New("x")', "}" })
+  vim.wait(10000, function()
+    for _, r in ipairs(require("crease.ranges").ranges(buf) or {}) do
+      if r[1] == 5 and r[2] == 10 then
+        return true
+      end
+    end
+    return false
+  end, 50)
+  t.wait(300)
+  --- The whole function folded: `func h( ... ) (int, error) { ... }`.
+  local function whole()
+    vim.cmd("normal! zR")
+    fold(6) -- parameters
+    fold(9) -- body, over the folded parameters: the whole function
+  end
+  whole()
+  check("the whole function is folded", s.span(5) .. " " .. s.text(5), "5..10 func h( ... ) (int, error) { ... }")
+  vim.api.nvim_win_set_cursor(win, { 5, 6 }) -- `(`
+  key("l")
+  check("onto the first dots: the parameters open", vim.fn.foldclosed(6), -1)
+  check("the body stays folded", s.span(9), "8..10")
+  check("cursor on the first parameter", cursor(), "6:1")
+  whole()
+  vim.api.nvim_win_set_cursor(win, { 8, 15 }) -- `{`
+  key("l")
+  check("onto the second dots: the body opens", vim.fn.foldclosed(9), -1)
+  check("the parameters stay folded", s.span(6), "5..8")
+  check("cursor on the first body line", cursor(), "9:1")
+  whole()
+  vim.api.nvim_win_set_cursor(win, { 10, 0 }) -- the `}` after the second dots
+  key("h")
+  check(
+    "back onto the second dots: the body opens, parameters folded",
+    vim.fn.foldclosed(9) .. " " .. s.span(6),
+    "-1 5..8"
+  )
+  check("cursor at the end of the last body line", cursor(), "9:29")
+
+  -- `,d` closing a fold around the cursor gives it the caret
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(win, { 8, 5 })
+  fold(8) -- the body, from its `) (int, error) {` line
+  check(",d puts the caret where the cursor was", s.span(8) .. " " .. cursor() .. " " .. drawn(), "8..10 8:5 t")
+  -- $ / Shift-L into hidden text: the fold line ends in a ` ... ` or the
+  -- dim closer behind it, so the end is inside: that last run opens
+  whole()
+  vim.api.nvim_win_set_cursor(win, { 5, 0 })
+  key("<S-l>")
+  check("Shift-L on a line ending `{ ... }`: the body opens", vim.fn.foldclosed(9) .. " " .. s.span(6), "-1 5..8")
+  check("cursor at the start of the body's content", cursor(), "9:1")
+  vim.cmd("normal! zR")
+  fold(15)
+  vim.api.nvim_win_set_cursor(win, { 14, 0 })
+  key("$")
+  check(
+    "$ on a line ending in dots: the fold opens, cursor at its content",
+    vim.fn.foldclosed(14) .. " " .. cursor(),
+    "-1 15:0"
+  )
+  vim.cmd("normal! zR")
+  fold(6)
+  vim.api.nvim_win_set_cursor(win, { 5, 0 })
+  key("$")
+  check("$ on a line ending in a real character: the caret", cursor() .. " " .. drawn(), "8:15 {")
+
+  -- a long line scrolls the window sideways ('nowrap'): the fold line
+  -- scrolls with it instead of sitting at column one, and the caret
+  -- landing on it scrolls the view back so the caret is in view
+  vim.wo.wrap = false -- (Vim's own default wraps, and nothing scrolls)
+  vim.cmd("normal! zR")
+  fold(6)
+  vim.api.nvim_buf_set_lines(buf, 3, 4, false, { "// " .. ("x"):rep(300) })
+  vim.api.nvim_win_set_cursor(win, { 4, 280 })
+  moved()
+  vim.cmd("redraw")
+  check("the long line scrolled the window", { vim.wo.wrap, vim.fn.winsaveview().leftcol > 0 }, { false, true })
+  check("the fold line scrolled with it", s.text(5), "")
+  vim.cmd("normal! j") -- onto the fold
+  moved()
+  local leftcol = vim.fn.winsaveview().leftcol
+  check("the caret is in view: the window scrolled back (minimally, like Vim)", leftcol <= 27 and leftcol > 0, true)
+  check(
+    "the fold line is scrolled by that much",
+    s.text(5),
+    vim.fn.strcharpart("func h( ... ) (int, error) {", leftcol)
+  )
+  key("<S-h>") -- the caret to the first cell
+  check("the caret at the start brings the view fully back", vim.fn.winsaveview().leftcol, 0)
+  vim.wo.wrap = true
+  vim.api.nvim_buf_set_lines(buf, 3, 4, false, { "" })
+  assert(s.ranges(), "sig.go: no folds from gopls")
+
+  -- Shift-L into a fold whose content starts with a closed fold: the caret
+  -- lands on that fold line's first non-blank, not on column one
+  vim.fn.writefile({
+    "package main",
+    "",
+    "func outer() {",
+    "\tif true {",
+    '\t\tprintln("a")',
+    "\t}",
+    "}",
+  }, "nest.go")
+  vim.cmd.edit("nest.go")
+  assert(s.ranges(), "nest.go: no folds from gopls")
+  local nested = vim.api.nvim_get_current_buf()
+  vim.cmd("normal! zR")
+  fold(5) -- the if
+  fold(3) -- the function, the if closed inside it
+  check("the function is folded with the if closed inside", s.span(3) .. " " .. s.text(3), "3..7 func outer() { ... }")
+  key("<S-l>")
+  check("Shift-L opens the function", vim.fn.foldclosed(3), -1)
+  check("the if stays folded", s.span(4), "4..6")
+  check("the caret sits on the if line's first non-blank", cursor() .. " " .. drawn(), "4:1 i")
+  vim.cmd("normal! zR")
+  vim.cmd("buffer sig.go")
+  vim.api.nvim_buf_delete(nested, { force = true })
+  vim.fn.delete("nest.go")
+
+  -- Off either end of the fold line: with Vim's own 'whichwrap' h and l
+  -- stay where they are, as they do at the ends of any line;
+  local whichwrap = vim.o.whichwrap
+  check("Vim's own 'whichwrap' has neither h nor l", whichwrap:find("[hl]"), nil)
+  vim.cmd("normal! zR")
+  fold(6)
+  vim.api.nvim_win_set_cursor(win, { 5, 0 })
+  key("$")
+  key("l")
+  check("l at the end: the caret stays", cursor() .. " " .. drawn(), "8:15 {")
+  key("<S-h>")
+  key("h")
+  check("h at the start: the caret stays", cursor() .. " " .. drawn(), "5:0 f")
+  -- with h and l in it they go to the line above or below, and from
+  -- those lines back onto the fold's last or first drawn character
+  vim.opt.whichwrap:append("h,l")
+  key("$")
+  key("l")
+  check("l off the end: the line below", cursor() .. " " .. drawn(), "9:0 none")
+  key("h")
+  check("h from there: back onto the fold's last cell", cursor() .. " " .. drawn(), "8:15 {")
+  key("<S-h>")
+  key("h")
+  check("h off the start: the line above", cursor() .. " " .. drawn(), "4:0 none")
+  key("l")
+  check("l from there: onto the fold's first cell", cursor() .. " " .. drawn(), "5:0 f")
+  key("3h")
+  check("a count past the start wraps too", cursor(), "4:0")
+  -- and from below a line that ends `{ ... }`, onto its dots: the body opens
+  whole()
+  vim.api.nvim_win_set_cursor(win, { 11, 0 })
+  key("h")
+  check(
+    "h from below a `{ ... }` line: the body opens",
+    vim.fn.foldclosed(9) .. " " .. s.span(6) .. " " .. cursor(),
+    "-1 5..8 10:0"
+  )
+
+  -- a fold line ending in dots (a comment run): h from below opens it
+  vim.cmd("normal! zR")
+  fold(15)
+  check("the comment run is folded", s.span(14) .. " " .. s.text(14), "14..15 // one ...")
+  vim.api.nvim_win_set_cursor(win, { 16, 0 })
+  key("h")
+  check("h from below onto the dots opens the fold", vim.fn.foldclosed(14), -1)
+  check("at the end of its last line", cursor(), "15:5")
+  vim.o.whichwrap = whichwrap
+
+  -- arriving from another line, the caret takes the column the cursor
+  -- was heading for, and keeps it for the next vertical move
+  whole()
+  vim.api.nvim_win_set_cursor(win, { 3, 12 })
+  moved()
+  vim.cmd("normal! jj") -- onto the fold
+  moved()
+  check("arriving on the fold: the caret at that column", cursor() .. " " .. drawn(), "8:0 )")
+  check("curswant kept at the drawn column", vim.fn.winsaveview().curswant, 12)
+  vim.cmd("normal! j")
+  moved()
+  check("j off the fold keeps the column", cursor(), "11:0")
+  vim.cmd("normal! k")
+  moved()
+  check("k back: the same caret", cursor() .. " " .. drawn(), "8:0 )")
+  vim.api.nvim_win_set_cursor(win, { 12, 0 })
+  vim.cmd("normal! $")
+  moved()
+  vim.cmd("normal! kk")
+  moved()
+  check("arriving after $: the last cell", cursor() .. " " .. drawn(), "10:0 }")
+  vim.api.nvim_win_set_cursor(win, { 3, 9 }) -- column 10 is in the ` ... `
+  moved()
+  vim.cmd("normal! jj")
+  moved()
+  check(
+    "a column in the dots: the cell before them, nothing opens",
+    cursor() .. " " .. drawn() .. " " .. vim.fn.foldclosed(5),
+    "5:6 ( 5"
+  )
+  -- off a fold the steps are Vim's own
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(win, { 9, 10 })
+  key("$")
+  check("$ on an open line", cursor(), "9:29")
+  vim.cmd("buffer main.go")
+  vim.api.nvim_buf_delete(buf, { force = true })
+  vim.fn.delete("sig.go")
 end)
