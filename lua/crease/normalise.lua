@@ -118,6 +118,14 @@ local function code(text, syn)
   return table.concat(out)
 end
 
+--- The same, of a line in a file of the filetype: for the fold line, which
+--- asks of a line's code what it leaves open.
+---@param text string
+---@param filetype? string
+function M.code(text, filetype)
+  return code(text, languages.syntax(filetype))
+end
+
 --- The word a line starts with, when it is one.
 local function leading_word(text)
   return text:match("^%s*(%a+)%f[%A]")

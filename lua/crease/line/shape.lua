@@ -11,8 +11,11 @@ local pairs_of = { [")"] = "(", ["]"] = "[", ["}"] = "{", ['"'] = '"', ["'"] = "
 local OPENERS = "[%({%[\"'`]"
 
 --- Columns of the first line's openers still unmatched at its end, bottom
---- to top. The fold's closers on the last line pop these in order.
-local function unmatched_openers(line)
+--- to top. The fold's closers on the last line pop these in order. Asked
+--- of the line's code: a comment on it and the text of a string open
+--- nothing, whatever they hold, and what those are is the filetype's.
+local function unmatched_openers(line, filetype)
+  line = normalise.code(line, filetype) -- (column for column)
   local stack = {}
   for col = 1, #line do
     local ch = line:sub(col, col)
@@ -65,7 +68,7 @@ local function closer(last, filetype)
 end
 
 --- Columns of the trailing opening brackets on a line (`func h(`, `x := {`).
-local function trailing_openers(line)
+local function trailing_openers(line, filetype)
   local cols, from = {}, line:find(OPENERS .. "+%s*$")
   if from then
     for col = from, #line do
@@ -75,7 +78,7 @@ local function trailing_openers(line)
     end
     -- a quote that ends a string on this line opens nothing (`from 'a'`)
     local open = false
-    for _, col in ipairs(unmatched_openers(line)) do
+    for _, col in ipairs(unmatched_openers(line, filetype)) do
       open = open or cols[col] == true
     end
     if not open then
@@ -88,8 +91,8 @@ end
 --- Columns of a continuation line drawn dim: its trailing openers (the
 --- bracket the fold hides behind) and, when asked, its leading closers
 --- (`) -> R {` after a hidden parameter list).
-local function hidden_brackets(raw, with_leading)
-  local dim = trailing_openers(raw)
+local function hidden_brackets(raw, with_leading, filetype)
+  local dim = trailing_openers(raw, filetype)
   if with_leading then
     local indent = #raw:match("^%s*")
     local lead = #(raw:sub(indent + 1):match("^[%)%]}\"'`#]*") or "")
@@ -120,7 +123,7 @@ end
 --- section of prose that ends in a quotation, a code fence or a `>` reads
 --- as if it were closed by it. (A bracket is taken at its word: what it
 --- closes may have been opened on a line in between.)
-local function closes(line, closers)
+local function closes(line, closers, filetype)
   local first = closers:sub(1, 1)
   if first == "#" then
     return normalise.closing_directive(closers) ~= nil and normalise.opens_conditional(line)
@@ -140,7 +143,7 @@ local function closes(line, closers)
     if closers:match("^```+$") and line:match("^%s*```") then
       return true
     end
-    for _, col in ipairs(unmatched_openers(line)) do
+    for _, col in ipairs(unmatched_openers(line, filetype)) do
       if line:sub(col, col) == first then
         return true
       end

@@ -626,6 +626,67 @@ lib.run(function(t)
     "```lua ... ```",
     "## Notes ...",
   })
+  -- what a line leaves open is asked of its code: a comment on it and
+  -- the text of a string leave nothing open
+  file("txt", { "int a[2][2] = {", "  {1, 2},", "  {3, 4}}; // don't" })
+  check(
+    "an apostrophe in a comment leaves nothing open: that last line opens no body",
+    reads(1, 3),
+    "int a[2][2] = { ..."
+  )
+  file("txt", { "x = 1 // don't", "y", "'z'" })
+  check("nor is it a quote for the last line to close", reads(1, 3), "x = 1 // don't ...")
+  file("txt", { "call(a) // see (", "  b", "  c" })
+  check("a bracket in a comment at a line's end hides nothing: the line is drawn whole", chunks(1, 3)[1], {
+    "call(a) // see (",
+    "CreaseText",
+    1,
+    0,
+    "call(a) // see (",
+  })
+  file("txt", { 'x = f("(", [', "  1", "])" })
+  check("a bracket in a string is none: the closers pair with the brackets of the code", {
+    reads(1, 3),
+    piece(chunks(1, 3), "]"),
+    piece(chunks(1, 3), ")"),
+  }, { 'x = f("(", [ ... ])', { "CreaseEllipsis", 3, 0 }, { "CreaseText", 3, 1 } })
+  -- and what a comment is, is the language's
+  file("py", { "t = (", "  (1, 2),", "  (3, 4))  # it's" })
+  check("python: an apostrophe in a comment leaves nothing open", { vim.bo.filetype, reads(1, 3) }, {
+    "python",
+    "t = ( ...",
+  })
+  file("py", { "x = 1  # don't", "y", "'z'", "call(a)  # see (", "  b", "  c" })
+  -- (the comment is a piece of its own by its colour, and one piece: its
+  -- bracket is not cut off it and drawn dim)
+  check("python: nor is it a quote for the last line to close, nor a bracket there one that hides anything", {
+    reads(1, 3),
+    piece(chunks(4, 6), "# see (") ~= nil,
+    piece(chunks(4, 6), "("),
+  }, { "x = 1  # don't ...", true })
+  file("lua", { "t = {", "  {1, 2},", "  {3, 4}} -- it's" })
+  check("lua: an apostrophe in a comment leaves nothing open", reads(1, 3), "t = { ...")
+  file("sh", { "a=(", "  (1 2)", "  (3 4)) # it's" })
+  check("sh: an apostrophe in a comment leaves nothing open", { vim.bo.filetype, reads(1, 3) }, { "sh", "a=( ..." })
+  file("lua", { "if a then -- see (", "  x()", "else", "  y()", "end" })
+  check(
+    "lua: a bracket in a comment hides nothing, and the line goes on through its branches",
+    reads(1, 5),
+    "if a then -- see ( ... else ... end"
+  )
+  -- (with a server's folds and no tree: a statement inside a fold that
+  -- nothing closes is no part of the first line, whatever that line's
+  -- comment holds)
+  local held, let_go = served(
+    { "when x:  # don't", "  a()", "  if y {", "    b()", "  }" },
+    { { 0, 4 }, { 2, 3 } },
+    "py"
+  )
+  check("python: an apostrophe in a comment is no bracket for the last line's to be inside", { held, reads(1, 5) }, {
+    "1..5 3..5",
+    "when x:  # don't ...",
+  })
+  let_go()
   -- a quote that ends a string on the first line opens nothing
   file("txt", { "import a from 'a'", "import b from 'b'", "x = 'a'", "  .y", "  .z" })
   check("imports that end in a quote are a run of imports", reads(1, 2), "import ...")

@@ -247,6 +247,36 @@ lib.run(function(t)
   check("c: a condition wrapped before its brace", reads(10, 14), "if (a && ... { ... }")
   check("c: the brace it goes on to is dim", piece(chunks(10, 14), "{"), { "CreaseEllipsis", 12, 0 })
   check("c: arguments wrapped before the brace", reads(15, 18), "void g(int a, ... int b) { ... }")
+  -- a closer has the colour of the bracket it closes, whatever a comment
+  -- or a string on that line holds: an apostrophe, a bracket
+  file("c", {
+    "if (x) { // don't", --           1
+    "    y();", --                    2
+    "}", --                           3
+    "if (x) { // do not", --          4
+    "    y();", --                    5
+    "}", --                           6
+    'f("(", a, (', --                 7
+    "    1", --                       8
+    "));", --                         9
+    'f("x", a, (', --                10
+    "    1", --                      11
+    "));", --                        12
+  }, true)
+  check("c: a closer after a comment with an apostrophe in it is coloured as after one with none", {
+    piece(chunks(1, 3), "}")[1],
+    piece(chunks(1, 3), "}")[1] == piece(chunks(4, 6), "}")[1],
+  }, { "@punctuation.bracket.c", true })
+  check("c: a closer after a string with a bracket in it is coloured as after one with none", {
+    piece(chunks(7, 9), ")", 2)[1],
+    piece(chunks(7, 9), ")", 2)[1] == piece(chunks(10, 12), ")", 2)[1],
+  }, { "@punctuation.bracket.c", true })
+  -- and what a comment is, is the language's: Lua's, coloured by its tree
+  file("lua", { "local t = { -- it's", "  1,", "}", "local u = { -- it is", "  1,", "}" })
+  check("lua: a closer after a comment with an apostrophe in it is coloured as after one with none", {
+    piece(chunks(1, 3), "}")[1] ~= "CreaseText",
+    piece(chunks(1, 3), "}")[1] == piece(chunks(4, 6), "}")[1],
+  }, { true, true })
   -- a comment that starts in mid-line and ends on the next: each of its
   -- lines is a comment from where the comment is to where it stops
   file("c", { "int x = 1; /* a long note", " */", "int y;" }, true)

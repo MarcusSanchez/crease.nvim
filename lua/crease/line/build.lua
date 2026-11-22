@@ -68,7 +68,7 @@ local function imports(f)
   end
   -- (a first line that ends in a bracket: one import that wraps, or a
   -- block of them, unless a later line begins as this one does)
-  if select(2, trailing_openers(f.head)) then
+  if select(2, trailing_openers(f.head, f.filetype)) then
     local indent, again = f.head:match("^%s*"), false
     for lnum = f.first + 1, f.last do
       local line = f.line(lnum)
@@ -153,9 +153,9 @@ end
 ---@param f crease.line.Fold
 local function walk(f)
   local lnum, line = f.first, f.head
-  vim.list_extend(f.chunks, (highlighted(f.buf, lnum, line, (trailing_openers(line)))))
+  vim.list_extend(f.chunks, (highlighted(f.buf, lnum, line, (trailing_openers(line, f.filetype)))))
   for _ = 1, 6 do
-    local hides = select(2, trailing_openers(line)) ~= nil
+    local hides = select(2, trailing_openers(line, f.filetype)) ~= nil
     local goes_on, dim
     -- The folds inside the fold say where this stretch of it ends: the
     -- parameters on the line the body starts on, a branch on the line
@@ -171,7 +171,7 @@ local function walk(f)
     if wrapped then
       goes_on, dim = wrapped, {}
     elseif inside and continues(f.line(inside), f.filetype) then
-      goes_on, dim = inside, hidden_brackets(f.line(inside), hides)
+      goes_on, dim = inside, hidden_brackets(f.line(inside), hides, f.filetype)
     elseif not hides then
       -- an opening tag whose attributes wrap: elide them up to its `>`, so
       -- `<a`, `>`, `</a>` reads `<a ... > ... </a>`
@@ -189,7 +189,7 @@ local function walk(f)
       -- no fold says: the syntax tree, for where the bracket closes
       local closes_on = closing_line(f.buf, lnum, #line:gsub("%s+$", ""))
       if closes_on and closes_on < f.last and closes_on > lnum then
-        goes_on, dim = closes_on, hidden_brackets(f.line(closes_on), true)
+        goes_on, dim = closes_on, hidden_brackets(f.line(closes_on), true, f.filetype)
       end
     end
     if not goes_on then
@@ -210,7 +210,7 @@ end
 ---@return string? closers, string? rest, integer lnum, string line
 local function closing(f, lnum, line)
   local closers, rest = closer(f.foot, f.filetype)
-  if closers and not closes(line, closers) then
+  if closers and not closes(line, closers, f.filetype) then
     closers, rest = nil, nil
   end
 
@@ -227,7 +227,7 @@ local function closing(f, lnum, line)
   --  - Else it is a statement inside a fold that nothing closes (a case
   --    clause that ends in an if): the bracket is that statement's, and
   --    the fold reads `case x: ...`, as its neighbours do.
-  local open = unmatched_openers(line)
+  local open = unmatched_openers(line, f.filetype)
   local innermost = open[#open] and line:sub(open[#open], open[#open])
   local ccol = f.foot:find("[%)%]}]")
   if closers and ccol and innermost ~= pairs_of[f.foot:sub(ccol, ccol)] then
@@ -245,7 +245,7 @@ local function closing(f, lnum, line)
     end
     if opener and opener > lnum and opener < f.last then
       if innermost or is_rest then
-        continue_with(f, opener, hidden_brackets(f.line(opener), false))
+        continue_with(f, opener, hidden_brackets(f.line(opener), false, f.filetype))
         lnum, line = opener, f.line(opener)
       else
         closers, rest = nil, nil
@@ -265,8 +265,8 @@ end
 local function closers_in_colour(f, lnum, line, closers)
   local chunks = f.chunks
   local _, hl = highlighted(f.buf, lnum, line)
-  local dim_from = select(2, trailing_openers(line))
-  local openers = unmatched_openers(line)
+  local dim_from = select(2, trailing_openers(line, f.filetype))
+  local openers = unmatched_openers(line, f.filetype)
   local indent = #f.foot:match("^%s*")
   for i = 1, #closers do
     local ch = closers:sub(i, i)
@@ -325,7 +325,7 @@ local function tail(f, lnum, line)
   -- wrapped condition): show it, so `if self`, `{` reads `if self ... {`.
   -- (The line leaves that bracket open. One that begins with a bracket
   -- and closes it is the end of the last statement inside: `{3, 4}};`.)
-  if not closers and f.foot:match("^%s*[%({%[]") and #unmatched_openers(f.foot) > 0 and f.last > lnum then
+  if not closers and f.foot:match("^%s*[%({%[]") and #unmatched_openers(f.foot, f.filetype) > 0 and f.last > lnum then
     continue_with(f, f.last, {})
     return chunks
   end
