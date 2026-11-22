@@ -617,6 +617,188 @@ lib.run(function(t)
   press("2X")
   check("2X from the third: the two before it", { vim.fn.getline(2), cursor() }, { "\t\232\170\158 x", "2:1" })
   vim.cmd("silent! bwipeout!")
+  -- The other keys a stock user moves along a line with: 0, | and Home,
+  -- End, the arrows, Backspace and Space, ge and gE. Mapped the same way.
+  local others = { "0", "<Bar>", "<Home>", "<End>", "<Left>", "<Right>", "<BS>", "<Space>", "ge", "gE" }
+  for _, key in ipairs(others) do
+    vim.keymap.set("n", key, function()
+      caret.motion(key)
+    end)
+  end
+  vim.cmd.edit("sig.sfx")
+  vim.wait(2000, function()
+    return require("crease.ranges").has(0)
+  end, 5)
+  t.wait(30)
+  from(4, 8)
+  press("0")
+  check("0 from beyond the dots: the fold line's first character, the fold closed", at(), { 1, "1:0" })
+  from(4, 8)
+  press("<Home>")
+  check("Home: the same", at(), { 1, "1:0" })
+  press("<End>")
+  check("End: the fold line's last character, as $", at(), { 1, "4:15" })
+  from(1, 0)
+  press("22|")
+  check("22|: the 22nd column of the fold line", at(), { 1, "4:9" })
+  press("|")
+  check("| alone: the first", at(), { 1, "1:0" })
+  press("99|")
+  check("99|: no further than the last", at(), { 1, "4:15" })
+  from(1, 0)
+  press("10|")
+  check("10|, a column of the dots: the fold opens where the hidden text begins", at(), { -1, "2:1" })
+  from(1, 3)
+  press("<Right>")
+  press("2<Right>")
+  check("the right arrow, and with a count: three characters on", at(), { 1, "1:6" })
+  press("<Left>")
+  check("the left arrow: one back", at(), { 1, "1:5" })
+  from(1, 0)
+  press("<Left>")
+  check("the left arrow at the start: stays ('whichwrap' has no <)", at(), { 1, "1:0" })
+  from(4, 15)
+  press("<Right>")
+  check("the right arrow at the end: stays ('whichwrap' has no >)", at(), { 1, "4:15" })
+  vim.o.whichwrap = "b,s,<,>"
+  press("<Right>")
+  check("with > in 'whichwrap': onto the line below", at(), { 1, "5:0" })
+  vim.o.whichwrap = "b,s"
+  from(1, 0)
+  press("<Space>")
+  check("Space: one character on", at(), { 1, "1:1" })
+  press("<BS>")
+  check("Backspace: one back", at(), { 1, "1:0" })
+  press("<BS>")
+  check("Backspace on the buffer's first character: stays", at(), { 1, "1:0" })
+  from(4, 15)
+  press("<Space>")
+  check("Space at the end: onto the line below ('whichwrap' has s)", at(), { 1, "5:0" })
+  press("<BS>")
+  check("Backspace from there: back onto the fold line's last character ('whichwrap' has b)", at(), { 1, "4:15" })
+  from(4, 3)
+  press("ge")
+  check("ge from `int`: the end of the word before, the `(`", at(), { 1, "4:2" })
+  press("ge")
+  check("ge again: the `)`", at(), { 1, "4:0" })
+  press("ge")
+  check("ge again: across the dots, the fold opens onto the last word's end inside", at(), { -1, "3:6" })
+  from(4, 8)
+  press("gE")
+  check("gE from `error`: the end of `(int,`", at(), { 1, "4:6" })
+  press("gE")
+  check("gE again: the `)`", at(), { 1, "4:0" })
+  -- off a fold they are Vim's own
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 4, 8 })
+  local own = {}
+  for _, keys in ipairs({ "0", "5|", "<End>", "<Left>", "<Home>", "<Space>", "<BS>", "<Right>" }) do
+    press(keys)
+    own[#own + 1] = cursor()
+  end
+  check("off a fold: Vim's own 0, 5|, End, the left arrow, Home, Space, Backspace, the right arrow", own, {
+    "4:0",
+    "4:4",
+    "4:15",
+    "4:14",
+    "4:0",
+    "4:1",
+    "4:0",
+    "4:1",
+  })
+  -- A change Vim's own key makes on a caret (p, P, ~) leaves the cursor
+  -- where that key leaves it, and the caret arrives there: not at the
+  -- wanted column, which is 0 to Vim for a cursor in a closed fold.
+  --- What follows such a key when it is typed: the text is said to have
+  --- changed, the screen is drawn (a Neovim with no interface draws
+  --- nothing until it is told to), and the cursor is said to have moved.
+  local function after_change()
+    vim.api.nvim_exec_autocmds("TextChanged", { buffer = 0 })
+    vim.cmd("redraw")
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+  end
+  vim.fn.setreg('"', "QQ")
+  from(1, 3)
+  press("p")
+  after_change()
+  check("p on a caret: the text after it, the caret on its last character", { vim.fn.getline(1), at() }, {
+    "funcQQ h(",
+    { 1, "1:5" },
+  })
+  press("P")
+  after_change()
+  check("P on a caret: the text before it, the caret on its last character", { vim.fn.getline(1), at() }, {
+    "funcQQQQ h(",
+    { 1, "1:6" },
+  })
+  put(1, "func h(")
+  from(1, 0)
+  press("~")
+  after_change()
+  check("~ on a caret: the other case, the caret a character on", { vim.fn.getline(1), at() }, {
+    "Func h(",
+    { 1, "1:1" },
+  })
+  put(1, "func h(")
+  -- A move of Vim's own along the fold's first line with no change of
+  -- text (f, which is not the caret's): the caret arrives as it ever did,
+  -- by the column Vim heads for, the first for a cursor in a closed fold.
+  from(1, 0)
+  press("f(")
+  vim.cmd("redraw")
+  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+  check("Vim's own f on a caret, no change of text: the caret by the column Vim heads for", at(), { 1, "1:0" })
+  -- arriving by a line move is by the column kept as ever, also where
+  -- the text has changed elsewhere since the caret left
+  from(4, 8)
+  vim.cmd("normal! j")
+  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+  check("the cursor off the fold: the caret's record is gone", caret.state(vim.api.nvim_get_current_win()), nil)
+  vim.api.nvim_buf_set_text(0, 4, 8, 4, 9, { "b" })
+  vim.cmd("normal! k")
+  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+  check("back onto the fold after a change elsewhere: the column kept", at(), { 1, "4:8" })
+  put(5, "\treturn a")
+  vim.cmd("silent! bwipeout!")
+  -- on a fold with a line above it, whose line ends inside the fold
+  -- (`b x ...`, by indentation)
+  vim.cmd.edit("tab.txt")
+  local function indented(col)
+    vim.cmd("normal! zR")
+    vim.cmd("normal! 2Gzc")
+    assert(vim.fn.foldclosed(2) == 2, "no fold of the indented lines")
+    vim.api.nvim_win_set_cursor(0, { 2, col })
+    caret.refresh()
+  end
+  local function on_it()
+    return { vim.fn.foldclosed(2), cursor() }
+  end
+  indented(1)
+  press("9<BS>")
+  check("Backspace past a fold line's start: the end of the line above ('whichwrap' has b)", on_it(), { 2, "1:0" })
+  indented(1)
+  press("9<Left>")
+  check("the left arrow past it: stays on the first character", on_it(), { 2, "2:0" })
+  vim.o.whichwrap = "b,s,<,>"
+  press("9<Left>")
+  check("with < in 'whichwrap': the end of the line above", on_it(), { 2, "1:0" })
+  vim.o.whichwrap = "b,s"
+  indented(1)
+  press("<End>")
+  check("End on a fold line that ends inside its fold: the fold opens where its content begins", on_it(), {
+    -1,
+    "3:1",
+  })
+  indented(1)
+  press("$")
+  check("as $ does", on_it(), { -1, "3:1" })
+  indented(3)
+  press("0")
+  check("0 on it: its first character", on_it(), { 2, "2:0" })
+  vim.cmd("silent! bwipeout!")
+  for _, key in ipairs(others) do
+    vim.keymap.del("n", key)
+  end
   for _, key in ipairs({ "h", "l", "^", "_", "$", "w", "b", "e", "x", "X", "r" }) do
     vim.keymap.del("n", key)
   end

@@ -26,6 +26,10 @@ local config = require("crease.config")
 
 local states = {} ---@type table<integer, crease.caret.State>
 
+--- A record dropped with the cursor still inside its fold: a key of Vim's
+--- own moved the cursor along the fold line. Until the caret arrives.
+local left = {} ---@type table<integer, crease.caret.State>
+
 --- Set to a function to see the caret's decisions (tests/probing).
 ---@type fun(msg: string)?
 M.trace = nil
@@ -57,6 +61,7 @@ function M.cell_at(win, buf, start)
   local cur = api.nvim_win_get_cursor(win)
   if cur[1] ~= st.lnum or cur[2] ~= st.col then
     trace(("cell_at: dropped (cursor %d:%d vs %d:%d)"):format(cur[1], cur[2], st.lnum, st.col))
+    left[win] = cur[1] >= st.start and cur[1] <= st.stop and st or nil
     states[win] = nil
     return
   end
@@ -443,6 +448,21 @@ local function wraps(key)
   return vim.o.whichwrap:find(key, 1, true) ~= nil
 end
 
+--- The keys that step a character at a time, by the name Neovim gives
+--- each: which way, and the letter 'whichwrap' has for it.
+local steps = {
+  h = { -1, "h" },
+  ["<Left>"] = { -1, "<" },
+  ["<BS>"] = { -1, "b" },
+  l = { 1, "l" },
+  ["<Right>"] = { 1, ">" },
+  ["<Space>"] = { 1, "s" },
+}
+
+--- The keys that go to a place of the line, and never by way of a word.
+local places =
+  { ["$"] = true, ["<End>"] = true, ["^"] = true, ["_"] = true, ["0"] = true, ["<Home>"] = true, ["|"] = true }
+
 --- `h`/`l` wrapping onto buffer line `lnum` ('whichwrap'): onto a closed
 --- fold, the caret on its last (`edge` -1) or first (1) drawn character;
 --- onto an open line, its last or first character.
@@ -562,11 +582,12 @@ local function word(win, buf, start, stop, cells, at, run, cross, depth)
 end
 
 --- Run a motion with the pending count: as it is unless the cursor is on
---- a closed fold, where it walks the fold line. `h` `l` `^` `_` `$` step
---- the line's cells; any other key is a word motion, run by `run` (Vim's
---- own `normal!` motion without one) over the drawn line: crossing a
---- ` ... ` opens it with `cross`, skips over it without.
----@param key string
+--- a closed fold, where it walks the fold line. `h` `l`, the arrows,
+--- Backspace and Space step the line's cells; `^` `_` `0` `|` `$`, Home
+--- and End go to a place of it; any other key is a word motion, run by
+--- `run` (Vim's own `normal!` motion without one) over the drawn line:
+--- crossing a ` ... ` opens it with `cross`, skips over it without.
+---@param key string as typed, or by its name (`"<Left>"`)
 ---@param run? fun() performs the motion in the current window
 ---@param cross? boolean a ` ... ` the motion passes opens, the motion going on inside
 function M.motion(key, run, cross)
@@ -574,21 +595,26 @@ function M.motion(key, run, cross)
     cross = config.options.caret.cross
   end
   local count = vim.v.count
-  run = run or function()
-    vim.cmd("normal! " .. (count > 0 and count or "") .. key)
-  end
+  local typed = api.nvim_replace_termcodes(key, true, false, true)
+  local name = vim.fn.keytrans(typed)
+  run = run
+    or function()
+      -- (Space gets its count of one said: an Ex command drops a blank
+      -- that leads its argument)
+      vim.cmd("normal! " .. (count > 0 and count or typed == " " and 1 or "") .. typed)
+    end
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   local lnum = api.nvim_win_get_cursor(win)[1]
   local start = vim.fn.foldclosed(lnum)
-  local stepping = key == "h" or key == "l" or key == "$" or key == "^" or key == "_"
+  local step = steps[name]
   if start == -1 then
-    if stepping then
+    if step or places[name] then
       run()
-      -- h/l wrapped onto a closed fold ('whichwrap'): its last or first
+      -- a step wrapped onto a closed fold ('whichwrap'): its last or first
       -- drawn character, not a hidden line
       local c = api.nvim_win_get_cursor(win)
-      if (key == "h" or key == "l") and vim.fn.foldclosed(c[1]) ~= -1 then
-        land(win, buf, c[1], key == "h" and -1 or 1)
+      if step and vim.fn.foldclosed(c[1]) ~= -1 then
+        land(win, buf, c[1], step[1])
       end
     else
       word(win, buf, nil, nil, nil, nil, run, cross)
@@ -603,27 +629,31 @@ function M.motion(key, run, cross)
   end
   local at = current_cell(win, buf, start, cells)
   local target ---@type integer? cell to land on
-  if key == "l" then
-    if at + count > #cells and wraps("l") and stop < vim.fn.line("$") then
+  if step and step[1] > 0 then
+    if at + count > #cells and wraps(step[2]) and stop < vim.fn.line("$") then
       return land(win, buf, stop + 1, 1) -- off the end: the line below
     end
     target = math.min(at + count, #cells)
-  elseif key == "h" then
-    if at - count < 1 and wraps("h") and start > 1 then
+  elseif step then
+    if at - count < 1 and wraps(step[2]) and start > 1 then
       return land(win, buf, start - 1, -1) -- off the start: the line above
     end
     target = math.max(at - count, 1)
-  elseif key == "$" then
+  elseif name == "$" or name == "<End>" then
     if dim(cells[#cells]) then
       return open_end(win, buf, start, stop, cells, 1) -- the end is in the fold: into its content
     end
     target = #cells
-  elseif key == "^" or key == "_" then
+  elseif name == "^" or name == "_" then
     target = 1
     while cells[target] and cells[target].ch:match("^%s$") do
       target = target + 1
     end
     target = nearest(cells, target, 1)
+  elseif name == "0" or name == "<Home>" then
+    target = nearest(cells, 1, 1)
+  elseif name == "|" then
+    target = cell_in(cells, count - 1) -- (the column counted on the fold line as drawn)
   else
     word(win, buf, start, stop, cells, at, run, cross)
     return
@@ -657,6 +687,19 @@ local function arrive()
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   local cur = api.nvim_win_get_cursor(win)
   local start = vim.fn.foldclosed(cur[1])
+  local st = states[win]
+  if st and not (st.buf == buf and st.start == start) then
+    -- the cursor has left the caret's fold: the record goes with it (no
+    -- one draws that fold line again to ask for it), and the line is
+    -- drawn without the caret
+    states[win] = nil
+    pcall(api.nvim__redraw, { win = win, range = { st.start - 1, st.stop }, valid = false })
+    st = nil
+  end
+  -- (the record cell_at() is about to drop, or dropped when the screen
+  -- was drawn or the text was said to have changed)
+  local was = st or left[win]
+  left[win] = nil
   if start == -1 or M.cell_at(win, buf, start) then
     return
   end
@@ -665,7 +708,11 @@ local function arrive()
   if #cells == 0 then
     return
   end
-  if cur[1] > start then
+  -- the text was changed under a caret here by a key of Vim's own (p, ~):
+  -- the cursor is where that key left it. (The column it is heading for
+  -- is 0 to Vim, for a cursor in a closed fold.)
+  local changed = was ~= nil and was.buf == buf and was.start == start and was.tick ~= api.nvim_buf_get_changedtick(buf)
+  if cur[1] > start or changed then
     -- below the fold's first line only the caret's own placements put the
     -- cursor (Esc moving it back a column after an insert there): the
     -- cell standing for that position, when there is one
@@ -1041,6 +1088,7 @@ function M.setup()
     group = group,
     callback = function(ev)
       states[tonumber(ev.match)] = nil
+      left[tonumber(ev.match)] = nil
     end,
   })
   -- the cursor comes back as soon as the caret is gone: moved off, the

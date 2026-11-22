@@ -441,12 +441,25 @@ along the fold line yet: the plugin maps none so far. A configuration can
 map them to the function they will call: >lua
 
     local caret = require("crease.caret")
-    for _, key in ipairs({ "h", "l", "^", "_", "$", "w", "b", "e" }) do
+    for _, key in ipairs({
+      "h", "l", "<Left>", "<Right>", "<BS>", "<Space>",
+      "0", "^", "_", "<Bar>", "$", "<Home>", "<End>",
+      "w", "b", "e", "ge",
+    }) do
       vim.keymap.set("n", key, function()
         caret.motion(key)
       end)
     end
 <
+`h`, `l`, the arrows, Backspace and Space step along the fold line a
+character at a time, and go on to the next line where 'whichwrap' lets them.
+`0`, `^`, `_`, `|`, `$`, Home and End go to a place of the fold line; `|`
+counts its columns as it is drawn. Any other key is taken for a word motion
+(`w`, `W`, `ge`). A key is given as it is typed, or by its name.
+
+A change made on a caret by a key of Vim's own (`p`, `~`) leaves the caret
+where that key leaves the cursor.
+
 `require("crease.caret").edit(key)` is `x`, `X` or `r` on the character
 the caret is on, with the fold closed, and Vim's own off a fold; counts are
 as in Vim, and no further than the character's own line. `r` with Enter,
