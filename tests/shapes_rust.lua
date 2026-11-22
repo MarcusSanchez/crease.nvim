@@ -284,4 +284,32 @@ lib.suite({ server = "rust_analyzer", dir = "rust", file = "src/lib.rs", timeout
   vim.cmd("normal! zR")
   vim.cmd("buffer src/lib.rs")
   vim.fn.delete("src/real.rs")
+
+  -- a chain through a branch whose condition wraps before its brace (a
+  -- shape of the cc crate's lib.rs)
+  vim.fn.writefile({
+    "pub fn pick(a: bool, b: bool, c: bool) -> i32 {", -- 1
+    "    let x = if a {", --                              2
+    "        1", --                                       3
+    "    } else if b", --                                 4
+    "        || c", --                                    5
+    "    {", --                                           6
+    "        2", --                                       7
+    "    } else {", --                                    8
+    "        3", --                                       9
+    "    };", --                                         10
+    "    x", --                                          11
+    "}", --                                              12
+  }, "src/chain.rs")
+  vim.cmd.edit("src/chain.rs")
+  check("the chain's file is folded by rust-analyzer", s.ranges(30000), true)
+  s.shape(
+    "a chain through a branch whose condition wraps before its brace",
+    5,
+    "4..10",
+    "    } else if b ... { ... } else { ... };"
+  )
+  vim.cmd("normal! zR")
+  vim.cmd("buffer src/lib.rs")
+  vim.fn.delete("src/chain.rs")
 end)

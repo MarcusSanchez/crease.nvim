@@ -687,6 +687,50 @@ lib.run(function(t)
     "when x:  # don't ...",
   })
   let_go()
+  -- a branch whose condition wraps before its brace: the walk goes on
+  -- with the brace's line, the first below at the branch's indent, and
+  -- through the rest of the chain (rust-analyzer's kind of rows)
+  local chained, unchain = served(
+    { "x = if a {", "  1", "} else if b", "  || c", "{", "  2", "} else {", "  3", "};" },
+    { { 0, 8 }, { 0, 1 }, { 2, 8 }, { 4, 5 }, { 6, 7 } }
+  )
+  check("a branch whose condition wraps before its brace does not stop the walk through its chain", {
+    reads(1, 9),
+    reads(3, 9),
+  }, { "x = if a { ... } else if b ... { ... } else { ... };", "} else if b ... { ... } else { ... };" })
+  unchain()
+  chained, unchain = served(
+    { "x = if a {", "  1", "} else if b", "{", "  2", "};" },
+    { { 0, 5 }, { 0, 1 }, { 2, 5 }, { 3, 4 } }
+  )
+  check("nor one whose brace is on the very next line", reads(1, 6), "x = if a { ... } else if b { ... };")
+  unchain()
+  file("txt", { "## Notes", "[a link](x) begins the next line", "(and a bracket this one)", "text" })
+  check("a line of prose that begins with a bracket is no brace of a wrapped head", reads(1, 4), "## Notes ...")
+  -- with no tree, a bracket on a line of its own under a statement is the
+  -- rest of that statement, a body's brace. Not where it stands deeper
+  -- than the statement with lines at its own indent before it: then it is
+  -- one of several things inside (the set a `let` ends in, after `in`)
+  chained, unchain = served(
+    { "f = a:", "  let", "    x = 1;", "  in", "  {", "    y = x;", "  };" },
+    { { 0, 6 }, { 1, 6 }, { 4, 6 } }
+  )
+  check(
+    "a set after `in`, one of the lines of a lambda's body, is no part of the lambda's line",
+    reads(1, 7),
+    "f = a: ..."
+  )
+  unchain()
+  chained, unchain = served({ "if (a)", "  {", "    x;", "  }", "y;" }, { { 0, 2 }, { 1, 2 } })
+  check("a brace set deeper right under its statement is that statement's still", reads(1, 4), "if (a) { ... }")
+  unchain()
+  chained, unchain = served({ "fn f<T>(a: T) -> R", "where", "    T: X,", "{", "    a", "}" }, { { 0, 4 }, { 3, 4 } })
+  check(
+    "and so is a brace at its statement's indent, whatever lines stand between",
+    reads(1, 6),
+    "fn f<T>(a: T) -> R ... { ... }"
+  )
+  unchain()
   -- dots stand for lines that are hidden. Where the line a fold line goes
   -- on with is the very next one, nothing is hidden between the two: a
   -- blank stands for the line break, and nothing after an opening bracket

@@ -10,7 +10,6 @@ vim.lsp.enable("nixd")
 lib.suite({ server = "nixd", dir = "nix", file = "pkgs.nix", timeout = 90000 }, function(t)
   local check = t.check
   local s = dofile(here .. "/shapes.lua")(t)
-  local parsed = vim.treesitter.language.add("nix")
   check("folds come from nixd", s.ranges(60000), true)
   check("the fold expression is the plugin's", vim.wo.foldexpr, "v:lua.require'crease'.foldexpr()")
 
@@ -23,24 +22,9 @@ lib.suite({ server = "nixd", dir = "nix", file = "pkgs.nix", timeout = 90000 }, 
   s.shape("an if that wraps", 23, "22..24", "        if x > 1 ...")
   s.shape("the attribute set a let ends in", 27, "26..29", "    { ... };")
   s.shape("the whole file", 2, "1..30", "{ ... }")
-  if parsed then
-    s.shape(
-      "a lambda over a let, from its own line: nothing closes it",
-      8,
-      "8..29",
-      "  outputs = { self, nixpkgs }: ..."
-    )
-  else
-    -- (known limit: only the tree says the set the `let` ends in is the
-    -- last thing inside the lambda. By the text it is a brace on a line of
-    -- its own, as a body's may be, and the fold line goes on with it)
-    s.shape(
-      "known limit, with no parser: a lambda over a let reads on through the set the let ends in",
-      8,
-      "8..29",
-      "  outputs = { self, nixpkgs }: ... { ... };"
-    )
-  end
+  -- (with a parser for Nix or with none: with none, the set the `let` ends
+  -- in is told from a body's brace by where it stands)
+  s.shape("a lambda over a let, from its own line: nothing closes it", 8, "8..29", "  outputs = { self, nixpkgs }: ...")
   -- the let has a head of its own, down to the set it ends in
   s.shape("the let, down to the set it ends in", 9, "9..26", "    let ... {")
   vim.cmd("normal! zR")

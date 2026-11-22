@@ -157,6 +157,40 @@ local function keyword_head_line(f, l, text)
   end
 end
 
+--- The line on which the statement that line `l` begins goes on to open
+--- its block, where its head wrapped before the bracket: a condition over
+--- several lines, then `{` on a line of its own. It is the first line
+--- below at the same indent, and a bracket is all it holds (a line of
+--- prose may begin with one).
+local function bracket_head_line(f, l, text)
+  local indent = text:match("^%s*")
+  for n = l + 1, f.last - 1 do
+    local candidate = f.line(n)
+    if candidate:match("%S") and #candidate:match("^%s*") <= #indent then
+      return candidate:match("^%s*") == indent and candidate:match("^%s*[%({%[]%s*$") and n or nil
+    end
+  end
+end
+
+--- Whether a line that begins with a bracket is one of several things
+--- inside the statement that line `l` begins, and no rest of that
+--- statement: it stands deeper than `l`, and so does a line before it,
+--- at its own indent (the set a `let` ends in, after `in`; a block among
+--- the statements of a case clause). A body's brace stands at its
+--- statement's indent, or deeper with nothing of its own depth before it.
+local function among(f, l, opener)
+  local indent = f.line(opener):match("^%s*")
+  if not f.line(opener):match("^%s*[%({%[]") or #indent <= #f.line(l):match("^%s*") then
+    return false
+  end
+  for n = l + 1, opener - 1 do
+    if f.line(n):match("%S") and f.line(n):match("^%s*") == indent then
+      return true
+    end
+  end
+  return false
+end
+
 --- Walk the fold: the first line, then each line whose opener closes
 --- *before* the fold's last line (a wrapped parameter list, a call
 --- spanning lines, an if branch up to its `elseif`) followed by ` ... `
@@ -199,6 +233,13 @@ local function walk(f)
       -- on with the line that closes it, so a Lua if reads
       -- `if x then ... elseif y then ... else ... end`
       goes_on, dim = keyword_closing_line(f, lnum, line), {}
+      -- or a head that wrapped before its bracket: the fold line goes on
+      -- with the bracket's line, and from there through what follows
+      -- (`} else if a`, `|| b`, `{` reads `} else if a ... { ... }`)
+      if not goes_on then
+        goes_on = bracket_head_line(f, lnum, line)
+        dim = goes_on and hidden_brackets(f.line(goes_on), false, f.filetype) or dim
+      end
     else
       -- no fold says: the syntax tree, for where the bracket closes
       local closes_on = closing_line(f.buf, lnum, #line:gsub("%s+$", ""))
@@ -253,10 +294,11 @@ local function closing(f, lnum, line)
     if not opener then
       opener = select(2, ranges.inside(f.buf, lnum, f.last))
       -- (no tree to ask: a line that begins with a word begins a statement
-      -- of its own, unless this line ends in what carries a statement on)
+      -- of its own, and so does a bracket that is one of several things
+      -- inside, unless this line ends in what carries a statement on)
       is_rest = opener ~= nil
         and (
-          not f.line(opener):match("^%s*[%w_]")
+          (not f.line(opener):match("^%s*[%w_]") and not among(f, lnum, opener))
           or line:match("[&|,+%-*/=.\\]%s*$") ~= nil
           or line:match("=>%s*$") ~= nil
         )
