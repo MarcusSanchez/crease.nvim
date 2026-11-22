@@ -55,7 +55,7 @@ end
 ---@class tests.Child
 ---@field lua fun(code: string, ...): any run Lua in it, with the arguments as `...`; what the code returns
 ---@field messages fun(): string what it has to say for itself: `:messages`
----@field stop fun(): integer quit it; its exit status
+---@field stop fun(failing?: string[]): integer quit it; its exit status. `failing`: what the plugin in it is expected to have caught an error in (see below), if anything
 
 local children = {} ---@type tests.Child[]
 
@@ -107,20 +107,27 @@ function M.child(opts)
   function child.messages()
     return vim.trim(child.lua("return vim.fn.execute('messages')"))
   end
-  function child.stop()
+  function child.stop(failing)
     if not status then
       local said = child.messages()
       -- An error in an exit autocommand is said nowhere and stops the exit
       -- autocommands after it: the last one leaves a mark, as the suite's
-      -- own Neovim does. And what the child started is listed, to end
-      -- whatever does not end with it.
+      -- own Neovim does. With the mark goes what the plugin caught an
+      -- error in and kept (crease.guard): it says so later, and as Neovim
+      -- leaves there is no later. And what the child started is listed, to
+      -- end whatever does not end with it.
       local left = dir .. "/left"
       local started = child.lua(
         [[
           local left = ...
           vim.api.nvim_create_autocmd("VimLeave", {
             callback = function()
-              vim.fn.writefile({ "left" }, left)
+              local lines = { "left" }
+              local guard = package.loaded["crease.guard"]
+              for what in pairs(guard and guard.errors or {}) do
+                lines[#lines + 1] = what
+              end
+              vim.fn.writefile(lines, left)
             end,
           })
           return vim.api.nvim_get_proc_children(vim.fn.getpid())
@@ -151,6 +158,19 @@ function M.child(opts)
         error("a child Neovim left with status " .. status, 0)
       elseif vim.fn.filereadable(left) == 0 then
         error("a child Neovim did not quit cleanly: an error in an exit autocommand stops the ones after it", 0)
+      end
+      local failed = vim.list_slice(vim.fn.readfile(left), 2)
+      local expected = vim.deepcopy(failing or {})
+      table.sort(failed)
+      table.sort(expected)
+      if not vim.deep_equal(failed, expected) then
+        error(
+          ("the plugin in a child Neovim caught an error in [%s], and was expected to in [%s]"):format(
+            table.concat(failed, ", "),
+            table.concat(expected, ", ")
+          ),
+          0
+        )
       end
     end
     return status
