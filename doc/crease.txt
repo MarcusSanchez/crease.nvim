@@ -457,8 +457,12 @@ character at a time, and go on to the next line where 'whichwrap' lets them.
 counts its columns as it is drawn. Any other key is taken for a word motion
 (`w`, `W`, `ge`). A key is given as it is typed, or by its name.
 
-A change made on a caret by a key of Vim's own (`p`, `~`) leaves the caret
-where that key leaves the cursor.
+A key of Vim's own that moves the cursor within the caret's fold takes the
+caret with it: `p` and `~`, which change the text, and `f`, `F`, `t`, `T`,
+`;` and `,`. These six are not the caret's. They look along the line of the
+buffer the cursor is on (the fold's first line, or its last where the caret
+stands there), not along the fold line as it is drawn: a character the fold
+line shows from another line is not found.
 
 `require("crease.caret").edit(key)` is `x`, `X` or `r` on the character
 the caret is on, with the fold closed, and Vim's own off a fold; counts are

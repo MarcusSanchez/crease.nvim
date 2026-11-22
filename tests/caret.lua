@@ -740,14 +740,37 @@ lib.run(function(t)
     { 1, "1:1" },
   })
   put(1, "func h(")
-  -- A move of Vim's own along the fold's first line with no change of
-  -- text (f, which is not the caret's): the caret arrives as it ever did,
-  -- by the column Vim heads for, the first for a cursor in a closed fold.
+  -- f, F, t, T, ; and , are Vim's own on a fold line. They look along
+  -- the buffer line the cursor is on, not along the fold line as drawn,
+  -- and the caret goes where they put the cursor.
+  local function typed(keys)
+    press(keys)
+    vim.cmd("redraw")
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+  end
+  local found = {}
   from(1, 0)
-  press("f(")
-  vim.cmd("redraw")
-  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
-  check("Vim's own f on a caret, no change of text: the caret by the column Vim heads for", at(), { 1, "1:0" })
+  for _, keys in ipairs({ "fn", "f(", "Fu", "th" }) do
+    typed(keys)
+    found[#found + 1] = cursor()
+  end
+  check("fn, f(, Fu and th from the fold line's first character: the caret on each place found", {
+    vim.fn.foldclosed(1),
+    found,
+  }, { 1, { "1:2", "1:6", "1:1", "1:4" } })
+  from(1, 0)
+  typed("f)")
+  check("f and a character the fold line shows from another line: not found, the caret stays", at(), { 1, "1:0" })
+  found = {}
+  from(4, 3)
+  for _, keys in ipairs({ "fr", ";", ",", "T(" }) do
+    typed(keys)
+    found[#found + 1] = cursor()
+  end
+  check("fr, ;, a comma and T( with the caret on the fold's last line: along that line", {
+    vim.fn.foldclosed(1),
+    found,
+  }, { 1, { "4:9", "4:10", "4:9", "4:3" } })
   -- arriving by a line move is by the column kept as ever, also where
   -- the text has changed elsewhere since the caret left
   from(4, 8)

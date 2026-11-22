@@ -708,11 +708,12 @@ local function arrive()
   if #cells == 0 then
     return
   end
-  -- the text was changed under a caret here by a key of Vim's own (p, ~):
-  -- the cursor is where that key left it. (The column it is heading for
-  -- is 0 to Vim, for a cursor in a closed fold.)
-  local changed = was ~= nil and was.buf == buf and was.start == start and was.tick ~= api.nvim_buf_get_changedtick(buf)
-  if cur[1] > start or changed then
+  -- a key of Vim's own moved the cursor within the caret's fold (f, ;,
+  -- or p and ~ which change the text): the cursor is where that key left
+  -- it. (The column it is heading for is 0 to Vim, for a cursor in a
+  -- closed fold.)
+  local within = was ~= nil and was.buf == buf and was.start == start
+  if cur[1] > start or within then
     -- below the fold's first line only the caret's own placements put the
     -- cursor (Esc moving it back a column after an insert there): the
     -- cell standing for that position, when there is one
