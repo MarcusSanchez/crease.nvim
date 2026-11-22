@@ -342,6 +342,17 @@ when Neovim is left. They are closed again when the file is shown in a
 window, as soon as the window has folds to close. If setup() runs after
 files are shown (a plugin loaded late), their windows are taken up then.
 
+Where a language server folds a file, some folds are the server's alone,
+and the server answers a while after the file is shown. A fold kept that
+has nothing to close until then is closed when the server answers. If the
+file is left before that, the fold stays kept.
+
+For two seconds after a file's folds are closed again they are watched.
+Treesitter builds its folds in passes, and each rebuild opens every fold:
+after one, the folds kept are closed again. A fold opened by hand in those
+two seconds cannot be told from that, and a rebuild closes it too. An edit
+ends the watch.
+
 `persist.dir` is where they are kept, one file for each path. A `~` or a
 variable in it (`$XDG_STATE_HOME/folds`) is read. `persist.enabled = false`
 keeps nothing and closes nothing; what was kept before stays as it is.

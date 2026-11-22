@@ -198,15 +198,38 @@ function M.save(buf, win)
   end
   -- leaving while still watching: if treesitter rebuilt the folds since the
   -- restore, put the saved ones back before reading the window's state:
-  -- never after an edit, whose own fold changes are the user's
+  -- never after an edit, whose own fold changes are the user's. (And once
+  -- for each rebuild: what is opened after this is the user's too.)
   if
     w.signature
     and w.tick == vim.api.nvim_buf_get_changedtick(buf)
     and signature(buf, win, w.folds) ~= w.signature
   then
     apply(buf, win, w.folds, w.applied)
+    w.signature = signature(buf, win, w.folds)
   end
   local closed = closed_folds(win)
+  -- A fold kept that has found no fold to close yet (its folds are the
+  -- server's, and the server has not answered) stays kept, where its text
+  -- is now: leaving early does not forget it. One that is closed after
+  -- all, by hand, is a closed fold like any other from here on.
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local waiting = {}
+  for i, fold in ipairs(w.folds) do
+    local at = not w.applied[i] and locate(fold, lines)
+    if at then
+      local stop = at + fold.stop - fold.start
+      for _, c in ipairs(closed) do
+        w.applied[i] = w.applied[i] or (c.start == at and c.stop == stop)
+      end
+      if not w.applied[i] then
+        waiting[#waiting + 1] = { start = at, stop = stop, head = fold.head, hash = fold.hash }
+      end
+    end
+  end
+  -- (the ones waiting first: one of them may lie inside a closed fold,
+  -- and is to be closed before that one is)
+  closed = vim.list_extend(waiting, closed)
   local file = state_file(buf)
   if #closed == 0 then
     vim.fn.delete(file)
