@@ -114,6 +114,25 @@ lib.run(function(t)
     shapes({ { 0, 4 }, { 1, 2 }, { 1, 2 } }, first),
     "1..6 1..4 2..4 4..6"
   )
+  -- (a list whose first attribute opens a bracket closes it again inside
+  -- the list: it is the list still, and what the attribute holds has its
+  -- own range, of other rows)
+  check(
+    "a list that begins with a callback and goes on with more attributes is the list",
+    shapes({ { 0, 8 }, { 1, 6 }, { 1, 2 }, { 5, 6 } }, {
+      "<button",
+      "  onClick={() => {",
+      "    go();",
+      "  }}",
+      '  className="b"',
+      "  style={{",
+      "    a: 1,",
+      "  }}>",
+      "  text",
+      "</button>",
+    }),
+    "1..10 1..8 2..4 6..8 8..10"
+  )
   check(
     "closers and a `>` that the line goes on after end no tag: a type's braces are a type's",
     shapes({ { 1, 2 }, { 1, 3 } }, { "<Foo", "  render={(): Promise<{", "    a: number;", "  }> => x}", "/>" }),

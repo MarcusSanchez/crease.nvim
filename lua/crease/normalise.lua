@@ -425,14 +425,15 @@ local function grow(list, lines, kw, syn)
       -- the tag instead, from `<Hero` through its `/>` or `>`. Where the
       -- `>` stands behind the last attribute's closers (`}}>`), what ends
       -- above that line may be the list or what its last attribute holds,
-      -- a callback say, which keeps its fold. The list begins with an
-      -- attribute that is whole on its line. A range that begins by
-      -- opening a bracket is what the bracket holds, unless the server
-      -- gave those rows twice: then the first is the list
+      -- a callback say, which keeps its fold. The list closes what its
+      -- first line opens, on that line or on one inside it. A range that
+      -- never does is what the bracket holds, unless the server gave
+      -- those rows twice: then the first is the list
       local above, rows = lines[r.s] or "", r.s .. ":" .. r.e
-      local attributes = tag_end(text)
-        or balance(lines, r.s, r.s, kw, syn) == 0
-        or (given[rows] > 1 and not lists[rows])
+      local attributes = tag_end(text) or (given[rows] > 1 and not lists[rows])
+      for row = r.s, attributes and -1 or r.e do
+        attributes = attributes or balance(lines, r.s, row, kw, syn) == 0
+      end
       if opening_tag(above) and not above:find(">", 1, true) and attributes then
         lists[rows] = true
         r.s = r.s - 1
