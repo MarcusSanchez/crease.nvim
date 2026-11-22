@@ -720,6 +720,10 @@ function M.edit(key)
     vim.cmd("normal! " .. count .. key .. (ch or ""))
     return
   end
+  -- (r and Enter breaks the line in Vim: not on a closed fold's line)
+  if ch == "\r" or ch == "\n" then
+    return
+  end
   local stop = vim.fn.foldclosedend(lnum)
   local cells = cells_of(buf, start, stop)
   local at = current_cell(win, buf, start, cells)
@@ -730,25 +734,45 @@ function M.edit(key)
   local function same_line(i)
     return cells[i] and visible(cells[i]) and cells[i].lnum == cell.lnum
   end
-  local first, last = at, at
-  if key == "x" then
-    while last - first + 1 < count and same_line(last + 1) do
-      last = last + 1
+  --- The cells of the character that the cell at index i is one of: a
+  --- tab is one character, and as many cells as it is drawn wide.
+  local function character(i)
+    local lo, hi = i, i
+    while same_line(lo - 1) and cells[lo - 1].col == cells[i].col do
+      lo = lo - 1
     end
-  elseif key == "X" then
-    if not same_line(at - 1) then
+    while same_line(hi + 1) and cells[hi + 1].col == cells[i].col do
+      hi = hi + 1
+    end
+    return lo, hi
+  end
+  -- the characters to change, as Vim counts them: `count` from the
+  -- caret's on (x, r), or before it (X), and no further than their line
+  local first, last = character(at)
+  local n = 1
+  if key == "X" then
+    if not same_line(first - 1) then
       return
     end
-    first, last = at - 1, at - 1
-    while last - first + 1 < count and same_line(first - 1) do
-      first = first - 1
+    first, last = character(first - 1)
+    while n < count and same_line(first - 1) do
+      first, n = character(first - 1), n + 1
+    end
+  else
+    while n < count and same_line(last + 1) do
+      local _, hi = character(last + 1)
+      last, n = hi, n + 1
+    end
+    if key == "r" and n < count then
+      return -- fewer characters than the count: Vim replaces none
     end
   end
   local from, to = cells[first].col, cells[last].col + #cells[last].ch
   local row = cell.lnum - 1
-  api.nvim_buf_set_text(buf, row, from, row, to, { key == "r" and ch:rep(last - first + 1) or "" })
+  api.nvim_buf_set_text(buf, row, from, row, to, { key == "r" and ch:rep(n) or "" })
   cells = cells_of(buf, start, stop)
-  local target = nearest(cells, math.min(first, #cells), -1)
+  -- (after r, on the last character replaced, as Vim's cursor is)
+  local target = nearest(cells, math.min(first + (key == "r" and n - 1 or 0), #cells), -1)
   if target then
     place(win, buf, start, stop, cells, target)
   end

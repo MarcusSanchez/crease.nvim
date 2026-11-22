@@ -509,6 +509,14 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   moved()
   check("insert on a chain fold: folded again", s.span(5) .. " " .. vim.fn.getline(8), "5..10 ) (int, Xerror) {")
   check("caret after the inserted character", drawn(), "e")
+  -- (innermost first: with the outer one closed first, the ones inside
+  -- it could not be reached)
+  vim.cmd("normal! 5Gzo")
+  check(
+    "and inside the chain the parameters are closed and the body open, as they were",
+    s.span(6) .. " " .. s.span(9),
+    "5..8 -1..-1"
+  )
   restored()
 
   -- off a fold the steps are Vim's own

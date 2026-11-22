@@ -211,7 +211,121 @@ lib.run(function(t)
   check("w from the last character of the fold line: the next word in the buffer", at(), { 1, "5:1" })
   press("b")
   check("b from there: back onto the fold line's last word, the fold closed", at(), { 1, "4:15" })
-  for _, key in ipairs({ "h", "l", "^", "_", "$", "w", "b", "e" }) do
+  -- x, X and r through the caret, with the counts Vim gives them, and
+  -- insert mode left by Vim's own Esc (a column back)
+  for _, key in ipairs({ "x", "X", "r" }) do
+    vim.keymap.set("n", key, function()
+      caret.edit(key)
+    end)
+  end
+  local signature = ") (int, error) {"
+  local function line4()
+    return vim.fn.getline(4)
+  end
+  local function fresh()
+    vim.api.nvim_buf_set_lines(0, 3, 4, false, { signature })
+    vim.wait(2000, function()
+      return require("crease.ranges").has(0)
+    end, 5)
+    t.wait(30)
+  end
+  from(4, 8)
+  press("2r_")
+  check("2r_ on `error`: two characters replaced, the caret on the second", { line4(), at() }, {
+    ") (int, __ror) {",
+    { 1, "4:9" },
+  })
+  fresh()
+  from(4, 15)
+  press("9r_")
+  check("9r_ with one character left: nothing is replaced, as in Vim", { line4(), at() }, { signature, { 1, "4:15" } })
+  press("r<CR>")
+  check(
+    "r and Enter: nothing is put into the line",
+    { line4(), vim.fn.line("$"), at() },
+    { signature, 6, { 1, "4:15" } }
+  )
+  from(4, 0)
+  press("X")
+  check("X on the first character of its line: nothing before it there", { line4(), at() }, { signature, { 1, "4:0" } })
+  from(4, 8)
+  press("3x")
+  check("3x: three characters, the fold closed", { line4(), at() }, { ") (int, or) {", { 1, "4:8" } })
+  vim.cmd("silent undo")
+  check("and one undo brings them back", line4(), signature)
+  fresh()
+  from(4, 8)
+  press("2X")
+  check("2X before `error`: the two characters before it, the caret on it still", { line4(), at() }, {
+    ") (interror) {",
+    { 1, "4:6" },
+  })
+  fresh()
+  from(4, 8)
+  press("iX<Esc>")
+  vim.api.nvim_exec_autocmds("SafeState", {})
+  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+  check("insert, and Vim's own Esc: the fold closed again, the caret on the character put in", {
+    line4(),
+    at(),
+    caret.cell_at(vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf(), 1) ~= nil,
+  }, { ") (int, Xerror) {", { 1, "4:8" }, true })
+  fresh()
+  -- a tab is one character, however many cells it is drawn as
+  vim.cmd("silent! bwipeout!")
+  vim.fn.writefile({ "a", "\tb x", "\tc", "d" }, "tab.txt")
+  vim.cmd.edit("tab.txt")
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 2Gzc")
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  caret.refresh()
+  press("2x")
+  check("2x on a tab: the tab and the character after it", vim.fn.getline(2), " x")
+  vim.cmd("silent undo")
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 2Gzc")
+  vim.api.nvim_win_set_cursor(0, { 2, 1 })
+  caret.refresh()
+  press("X")
+  check("X from the character after a tab: the tab", vim.fn.getline(2), "b x")
+  vim.cmd("silent! bwipeout!")
+  vim.fn.writefile({ "a", "\tx\ty z", "\tc", "d" }, "tabs.txt")
+  vim.cmd.edit("tabs.txt")
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 2Gzc")
+  vim.api.nvim_win_set_cursor(0, { 2, 1 })
+  caret.refresh()
+  press("3x")
+  check("3x from before a tab in the line: three characters, the tab one of them", vim.fn.getline(2), "\t z")
+  vim.cmd("silent! bwipeout!")
+  -- a count stops at the end of the caret's own line, also where the fold
+  -- line runs straight on with the next line (`foo` and `.bar`)
+  server.ranges = standin.ranges({ { 0, 3 }, { 1, 2 } })
+  vim.fn.writefile({ "x = foo", "  .bar(() => {", "    y", "  });" }, "chain.sfx")
+  vim.cmd.edit("chain.sfx")
+  vim.wait(2000, function()
+    return require("crease.ranges").has(0)
+  end, 5)
+  t.wait(30)
+  vim.cmd("normal! zR")
+  assert(require("crease.folds").close_exact(1, 4), "no fold of the chain")
+  assert(vim.trim(vim.fn.foldtextresult(1)) == "x = foo.bar(() => { ... });", vim.fn.foldtextresult(1))
+  vim.api.nvim_win_set_cursor(0, { 1, 6 })
+  caret.refresh()
+  press("3x")
+  check("3x on the last character of the fold's first line: that one, and nothing of the next line", {
+    vim.fn.getline(1),
+    vim.fn.getline(2),
+    vim.fn.foldclosed(1),
+  }, { "x = fo", "  .bar(() => {", 1 })
+  -- off a fold the keys are Vim's own
+  vim.cmd("silent undo")
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 3, 4 })
+  press("x")
+  check("x on an open line: Vim's own", vim.fn.getline(3), "    ")
+  vim.cmd("silent! bwipeout!")
+  for _, key in ipairs({ "h", "l", "^", "_", "$", "w", "b", "e", "x", "X", "r" }) do
     vim.keymap.del("n", key)
   end
 
