@@ -4,6 +4,7 @@ local config = require("crease.config")
 local guard = require("crease.guard")
 local line = require("crease.line")
 local options = require("crease.options")
+local persist = require("crease.persist")
 local ranges = require("crease.ranges")
 
 --- Configure the plugin and switch it on. Every option is optional; see
@@ -13,6 +14,7 @@ function M.setup(opts)
   config.set(opts)
   options.setup()
   ranges.setup()
+  persist.setup()
   line.setup()
 end
 

@@ -1,0 +1,281 @@
+-- Folds persist across sessions, like IntelliJ, but only when they'd still
+-- cover the same code. Each closed fold is saved with a fingerprint of the
+-- text it hides; on reopen it's closed again only if that exact text is
+-- still there, at the same lines or wherever it moved to. Edited or gone,
+-- the fold stays open rather than hiding the wrong lines.
+--
+-- Restoring has to outlast two rebuilds of the window's folds: treesitter's
+-- first passes (levels arrive asynchronously and can reopen everything),
+-- and the language server's ranges replacing treesitter's structure a bit
+-- later (`rebuilt` is for that one).
+--
+-- State lives in the `persist.dir` option's directory, one JSON file per
+-- path.
+local M = {}
+
+local config = require("crease.config")
+local folds = require("crease.folds")
+local toggle = require("crease.toggle")
+
+local function real_file(buf)
+  local name = vim.api.nvim_buf_get_name(buf)
+  return vim.bo[buf].buftype == "" and name ~= "" and vim.fn.filereadable(name) == 1
+end
+
+--- A window whose fold state is the user's: not a float, not a snacks
+--- picker preview (snacks loads the real file buffer into its preview, so
+--- browsing past a file in a picker must never count as "no folds closed").
+local function real_window(win)
+  return vim.api.nvim_win_is_valid(win)
+    and vim.api.nvim_win_get_config(win).relative == ""
+    and vim.w[win].snacks_win == nil
+    and vim.wo[win].foldenable
+end
+
+---@class crease.persist.Window a window's restore, from BufWinEnter to the next
+---@field token table this restore cycle; a new BufWinEnter starts another and the old one's timers stop
+---@field ready boolean saved folds applied (or none to apply): the window's state is the user's and may be saved
+---@field folds crease.persist.Fold[] the folds being restored
+---@field applied table<integer, boolean> which of them found a fold to close; the rest wait for the server's folds
+---@field signature string? set while watching for treesitter rebuilding the folds (which reopens everything):
+--- a rebuild changes the fold *levels*, which a user's zo never does, so that's the signal to re-apply on
+---@field tick integer? changedtick at the restore; an edit ends the watching
+local windows = {} ---@type table<integer, crease.persist.Window>
+
+local function state_file(buf)
+  return config.options.persist.dir .. "/" .. vim.api.nvim_buf_get_name(buf):gsub("[/\\:]", "%%") .. ".json"
+end
+
+---@class crease.persist.Fold
+---@field start integer 1-based first line
+---@field stop integer 1-based last line
+---@field head string first line's text (for relocation)
+---@field hash string sha256 of the folded lines
+
+---@return crease.persist.Fold
+local function fold_entry(start, stop)
+  local lines = vim.api.nvim_buf_get_lines(0, start - 1, stop, false)
+  return { start = start, stop = stop, head = lines[1], hash = vim.fn.sha256(table.concat(lines, "\n")) }
+end
+
+--- Closed folds in the window, outermost first, counting a fold a search
+--- has opened for the moment as closed.
+---@return crease.persist.Fold[]
+local function closed_folds(win)
+  local entries = {}
+  vim.api.nvim_win_call(win, function()
+    for _, fold in ipairs(folds.closed(win)) do
+      entries[#entries + 1] = fold_entry(fold.start, fold.stop)
+    end
+  end)
+  return entries
+end
+
+--- Where the fold's text now lives: its saved lines if unchanged, else the
+--- first place the same text occurs, else nil.
+---@param fold crease.persist.Fold
+---@return integer? start
+local function locate(fold, lines)
+  local span = fold.stop - fold.start
+  local function matches(at)
+    if at < 1 or at + span > #lines then
+      return false
+    end
+    return vim.fn.sha256(table.concat(lines, "\n", at, at + span)) == fold.hash
+  end
+  if matches(fold.start) then
+    return fold.start
+  end
+  for at, text in ipairs(lines) do
+    if text == fold.head and matches(at) then
+      return at
+    end
+  end
+end
+
+--- Apply the saved folds that can be applied now; `applied[i]` records the
+--- ones that found their fold. With `only_pending`, skip those already
+--- applied once (the user may have opened them since).
+---@param saved crease.persist.Fold[]
+---@param applied? table<integer, boolean>
+local function apply(buf, win, saved, applied, only_pending)
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  applied = applied or {}
+  vim.api.nvim_win_call(win, function()
+    for i, fold in ipairs(saved) do
+      if not (only_pending and applied[i]) then
+        local at = locate(fold, lines)
+        if at then
+          local start, stop = at, at + fold.stop - fold.start
+          -- a server fold first claims the rows it shares with a neighbour
+          local s, e = toggle.fold(buf, win, start - 1, stop - 1)
+          if s then
+            start, stop = s, e
+          end
+          if vim.fn.foldlevel(start) > 0 and folds.close_exact(start, stop) then
+            applied[i] = true
+          end
+        end
+      end
+    end
+  end)
+end
+
+--- The fold levels over every line a saved fold would cover, as one string.
+--- Changes only when the window's fold structure is (re)built.
+---@param saved crease.persist.Fold[]
+local function signature(buf, win, saved)
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local parts = {}
+  vim.api.nvim_win_call(win, function()
+    for _, fold in ipairs(saved) do
+      local at = locate(fold, lines)
+      if at then
+        for l = at, math.min(at + fold.stop - fold.start, #lines) do
+          parts[#parts + 1] = vim.fn.foldlevel(l)
+        end
+      end
+      parts[#parts + 1] = "|"
+    end
+  end)
+  return table.concat(parts, ",")
+end
+
+function M.save(buf, win)
+  win = win or vim.api.nvim_get_current_win()
+  local w = windows[win]
+  if not real_file(buf) or not real_window(win) or not (w and w.ready) then
+    return
+  end
+  -- leaving while still watching: if treesitter rebuilt the folds since the
+  -- restore, put the saved ones back before reading the window's state:
+  -- never after an edit, whose own fold changes are the user's
+  if
+    w.signature
+    and w.tick == vim.api.nvim_buf_get_changedtick(buf)
+    and signature(buf, win, w.folds) ~= w.signature
+  then
+    apply(buf, win, w.folds, w.applied)
+  end
+  local closed = closed_folds(win)
+  local file = state_file(buf)
+  if #closed == 0 then
+    vim.fn.delete(file)
+    return
+  end
+  vim.fn.mkdir(config.options.persist.dir, "p")
+  vim.fn.writefile({ vim.json.encode(closed) }, file)
+end
+
+function M.load(buf, win)
+  win = win or vim.api.nvim_get_current_win()
+  local w = { token = {}, ready = false, folds = {}, applied = {} }
+  windows[win] = w
+  if not real_file(buf) or not real_window(win) then
+    return
+  end
+  local file = state_file(buf)
+  if vim.fn.filereadable(file) == 1 then
+    local ok, saved = pcall(vim.json.decode, table.concat(vim.fn.readfile(file), "\n"))
+    w.folds = ok and type(saved) == "table" and saved or {}
+  end
+  if #w.folds == 0 then
+    w.ready = true -- nothing to restore; the window's state is the user's from the start
+    return
+  end
+  -- Treesitter fold levels arrive asynchronously after the buffer opens
+  -- (indent folds are there at once), and its first passes can rebuild the
+  -- window's folds, reopening anything closed in between. So: wait until
+  -- the fold structure where the saved folds go exists, apply, then watch a
+  -- little longer and re-apply only if the structure changes again. A fold
+  -- the user opens meanwhile leaves the structure alone and so is left alone.
+  local deadline = vim.uv.now() + 10000
+  local checks = { 500, 1000, 2000 } -- after applying: watch at these offsets
+  local function alive()
+    return windows[win] == w and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf
+  end
+  local function watch(i)
+    vim.defer_fn(function()
+      if not alive() or not w.signature then
+        return
+      end
+      if w.tick ~= vim.api.nvim_buf_get_changedtick(buf) then
+        w.signature = nil -- edited since the restore: the user's folds rule
+        return
+      end
+      if signature(buf, win, w.folds) ~= w.signature then
+        apply(buf, win, w.folds, w.applied) -- rebuilt: put them back, keep watching
+        w.signature = signature(buf, win, w.folds)
+        return watch(1)
+      end
+      if checks[i + 1] then
+        return watch(i + 1)
+      end
+      w.signature = nil
+    end, i == 1 and checks[1] or checks[i] - checks[i - 1])
+  end
+  local function settle()
+    if not alive() then
+      return
+    end
+    if signature(buf, win, w.folds):find("[1-9]") then
+      apply(buf, win, w.folds, w.applied)
+      w.ready = true
+      w.signature = signature(buf, win, w.folds)
+      w.tick = vim.api.nvim_buf_get_changedtick(buf)
+      return watch(1)
+    end
+    if vim.uv.now() < deadline then
+      vim.defer_fn(settle, 250)
+    else
+      w.ready = true -- fold structure never came; the user's state rules
+    end
+  end
+  settle()
+end
+
+--- The buffer's folds were rebuilt from a new source: apply the saved
+--- folds that found nothing to close before (a parameter list, a struct
+--- literal: regions only the language server folds).
+function M.rebuilt(buf)
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+    local w = windows[win]
+    if w and real_window(win) then
+      apply(buf, win, w.folds, w.applied, true)
+    end
+  end
+end
+
+function M.setup()
+  local group = vim.api.nvim_create_augroup("crease_persist", { clear = true })
+  if not config.options.persist.enabled then
+    return
+  end
+  vim.api.nvim_create_autocmd({ "BufWinLeave", "BufWritePost" }, {
+    group = group,
+    callback = function(ev)
+      M.save(ev.buf, vim.fn.bufwinid(ev.buf))
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufWinEnter", {
+    group = group,
+    callback = function(ev)
+      M.load(ev.buf)
+    end,
+  })
+  vim.api.nvim_create_autocmd("WinClosed", {
+    group = group,
+    callback = function(ev)
+      windows[tonumber(ev.match)] = nil
+    end,
+  })
+  vim.api.nvim_create_autocmd("User", {
+    group = group,
+    pattern = "CreaseRebuilt",
+    callback = function(ev)
+      M.rebuilt(ev.data.buf)
+    end,
+  })
+end
+
+return M
