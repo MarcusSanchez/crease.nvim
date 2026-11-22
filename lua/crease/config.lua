@@ -14,6 +14,7 @@ local M = {}
 ---@class crease.Persist
 ---@field enabled boolean closed folds survive closing the file
 ---@field dir string where they are kept, one file per path
+---@field skip_window fun(win: integer): boolean the windows that are not the user's view of a file: what is closed in one is not kept, and nothing is closed again in it
 
 ---@class crease.Line
 ---@field enabled boolean draw closed folds as a line of code; off leaves 'foldtext' alone
@@ -55,7 +56,13 @@ M.defaults = {
   sources = { lsp = true, treesitter = true, indent = true },
   options = { foldexpr = true, foldlevel = true, foldtext = true },
   close_imports = true,
-  persist = { enabled = true, dir = vim.fn.stdpath("state") .. "/crease" },
+  persist = {
+    enabled = true,
+    dir = vim.fn.stdpath("state") .. "/crease",
+    skip_window = function(win)
+      return vim.api.nvim_win_get_config(win).relative ~= ""
+    end,
+  },
   line = { enabled = true, go_error_check = true },
   languages = {},
   caret = { enabled = true, hide_cursor = true },

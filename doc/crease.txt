@@ -8,6 +8,8 @@ CONTENTS                                                              *crease*
     Options ............................. |crease-options|
     Vim options ......................... |crease-vim-options|
     The fold line ....................... |crease-line|
+    Languages ........................... |crease-languages|
+    Remembered folds .................... |crease-persist|
     Functions ........................... |crease-functions|
 
 ==============================================================================
@@ -52,6 +54,16 @@ Every option is optional. The defaults: >lua
       -- languages beside those built in, or one of those said anew, by
       -- filetype (|crease-languages|)
       languages = {},
+      -- keep what is closed in a file for the next time it is opened, in
+      -- one file for each path under `dir`; `skip_window` says which
+      -- windows are not your view of a file (|crease-persist|)
+      persist = {
+        enabled = true,
+        dir = vim.fn.stdpath("state") .. "/crease",
+        skip_window = function(win)
+          return vim.api.nvim_win_get_config(win).relative ~= ""
+        end,
+      },
     })
 <
 A name that is no option, or a value of the wrong kind, is an error, and
@@ -61,10 +73,6 @@ of its switches at once.
 These belong to parts of the plugin that are not written yet. They are
 accepted and do nothing: >lua
 
-      persist = {
-        enabled = true,
-        dir = vim.fn.stdpath("state") .. "/crease",
-      },
       caret = { enabled = true, hide_cursor = true },
       search = { visit = true },
       integrations = { flash = "auto" }, -- "auto" | true | false
@@ -319,6 +327,52 @@ text.
 Not a language's own, and so not in these tables: the preprocessor's
 conditionals (`#if` to `#endif`) and tags (`<div>` to `</div>`) are told
 by the text of a line, in any filetype.
+
+==============================================================================
+REMEMBERED FOLDS                                              *crease-persist*
+
+What is closed in a file is closed again when the file is next opened, in
+this Neovim or another. Each closed fold is kept with a fingerprint of the
+text it hides, and is closed again only where that exact text still is: on
+the lines it had, or wherever it has moved to. A fold whose text has
+changed stays open. No other lines are hidden in its place.
+
+A file's folds are kept when it leaves its window, when it is written and
+when Neovim is left. They are closed again when the file is shown in a
+window, as soon as the window has folds to close. If setup() runs after
+files are shown (a plugin loaded late), their windows are taken up then.
+
+`persist.dir` is where they are kept, one file for each path. A `~` or a
+variable in it (`$XDG_STATE_HOME/folds`) is read. `persist.enabled = false`
+keeps nothing and closes nothing; what was kept before stays as it is.
+
+`persist.skip_window` names the windows that are not your view of a file:
+what is closed in one is not kept, and nothing is closed again in it. A
+picker that previews a file shows the file's own buffer in its preview, and
+moving past a file in a picker is not opening all its folds. By default
+these are the floating windows. A function of your own replaces the
+default, so name those too if you still mean them: >lua
+
+    require("crease").setup({
+      persist = {
+        skip_window = function(win)
+          return vim.api.nvim_win_get_config(win).relative ~= ""
+            or vim.w[win].snacks_win ~= nil
+        end,
+      },
+    })
+<
+Things to know:
+
+- A file is known by the path it was opened by. Reached by another path (a
+  link), it has folds of its own.
+- In a window with folding switched off ('nofoldenable') the folds kept
+  are closed all the same, and show when folding is switched on.
+- If keeping a file's folds fails (a directory that cannot be written),
+  it is said once, and |:checkhealth| crease shows the error.
+- An error in another plugin's exit autocommand can stop the exit
+  autocommands after it. Folds are kept as soon as Neovim says it is being
+  left (|ExitPre|), so only an error before that can cost them.
 
 ==============================================================================
 FUNCTIONS                                                   *crease-functions*

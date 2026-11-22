@@ -15,6 +15,7 @@ local M = {}
 
 local config = require("crease.config")
 local folds = require("crease.folds")
+local guard = require("crease.guard")
 local toggle = require("crease.toggle")
 
 local function real_file(buf)
@@ -22,14 +23,22 @@ local function real_file(buf)
   return vim.bo[buf].buftype == "" and name ~= "" and vim.fn.filereadable(name) == 1
 end
 
---- A window whose fold state is the user's: not a float, not a snacks
---- picker preview (snacks loads the real file buffer into its preview, so
---- browsing past a file in a picker must never count as "no folds closed").
+--- A window whose fold state is the user's: not one the options say to
+--- skip (a floating window, unless they say otherwise; a picker's preview
+--- loads the real file's buffer, and browsing past a file in a picker must
+--- never count as "no folds closed"). One with folding switched off is the
+--- user's too: Vim keeps which of its folds are closed, and they are read
+--- and closed there all the same.
 local function real_window(win)
-  return vim.api.nvim_win_is_valid(win)
-    and vim.api.nvim_win_get_config(win).relative == ""
-    and vim.w[win].snacks_win == nil
-    and vim.wo[win].foldenable
+  return vim.api.nvim_win_is_valid(win) and not config.options.persist.skip_window(win)
+end
+
+--- Call `fn` in the window, its folds and their levels to be seen whether
+--- or not folding is switched on there.
+local function in_window(win, fn)
+  return vim.api.nvim_win_call(win, function()
+    return folds.seeing(fn)
+  end)
 end
 
 ---@class crease.persist.Window a window's restore, from BufWinEnter to the next
@@ -42,8 +51,20 @@ end
 ---@field tick integer? changedtick at the restore; an edit ends the watching
 local windows = {} ---@type table<integer, crease.persist.Window>
 
+--- The directory of the options, a `~` or a variable in it read.
+local function dir()
+  return vim.fs.normalize(config.options.persist.dir)
+end
+
+--- The file a buffer's folds are kept in: named by the buffer's path, or
+--- by a hash of it where the path is longer than a file's name may be (255
+--- bytes on most systems).
 local function state_file(buf)
-  return config.options.persist.dir .. "/" .. vim.api.nvim_buf_get_name(buf):gsub("[/\\:]", "%%") .. ".json"
+  local name = vim.api.nvim_buf_get_name(buf):gsub("[/\\:]", "%%")
+  if #name > 200 then
+    name = vim.fn.sha256(name)
+  end
+  return dir() .. "/" .. name .. ".json"
 end
 
 ---@class crease.persist.Fold
@@ -51,6 +72,29 @@ end
 ---@field stop integer 1-based last line
 ---@field head string first line's text (for relocation)
 ---@field hash string sha256 of the folded lines
+
+--- What of a state file's contents is an entry. The rest (another
+--- program's, half a write) is passed over.
+---@return crease.persist.Fold[]
+local function entries(saved)
+  local whole = {}
+  for _, fold in ipairs(type(saved) == "table" and saved or {}) do
+    if
+      type(fold) == "table"
+      and type(fold.start) == "number"
+      and type(fold.stop) == "number"
+      and fold.start % 1 == 0
+      and fold.stop % 1 == 0
+      and fold.start >= 1
+      and fold.stop >= fold.start
+      and type(fold.head) == "string"
+      and type(fold.hash) == "string"
+    then
+      whole[#whole + 1] = fold
+    end
+  end
+  return whole
+end
 
 ---@return crease.persist.Fold
 local function fold_entry(start, stop)
@@ -101,7 +145,7 @@ end
 local function apply(buf, win, saved, applied, only_pending)
   local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
   applied = applied or {}
-  vim.api.nvim_win_call(win, function()
+  in_window(win, function()
     for i, fold in ipairs(saved) do
       if not (only_pending and applied[i]) then
         local at = locate(fold, lines)
@@ -127,7 +171,7 @@ end
 local function signature(buf, win, saved)
   local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
   local parts = {}
-  vim.api.nvim_win_call(win, function()
+  in_window(win, function()
     for _, fold in ipairs(saved) do
       local at = locate(fold, lines)
       if at then
@@ -141,7 +185,12 @@ local function signature(buf, win, saved)
   return table.concat(parts, ",")
 end
 
+--- Keep what is closed in the window (the current one if none is given)
+--- for its buffer's file, or forget the file if nothing is.
+---@param buf integer 0 for the current one
+---@param win? integer
 function M.save(buf, win)
+  buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
   win = win or vim.api.nvim_get_current_win()
   local w = windows[win]
   if not real_file(buf) or not real_window(win) or not (w and w.ready) then
@@ -163,11 +212,16 @@ function M.save(buf, win)
     vim.fn.delete(file)
     return
   end
-  vim.fn.mkdir(config.options.persist.dir, "p")
+  vim.fn.mkdir(dir(), "p")
   vim.fn.writefile({ vim.json.encode(closed) }, file)
 end
 
+--- Close in the window (the current one if none is given) the folds kept
+--- for its buffer's file, as soon as the window has folds to close.
+---@param buf integer 0 for the current one
+---@param win? integer
 function M.load(buf, win)
+  buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
   win = win or vim.api.nvim_get_current_win()
   local w = { token = {}, ready = false, folds = {}, applied = {} }
   windows[win] = w
@@ -177,7 +231,7 @@ function M.load(buf, win)
   local file = state_file(buf)
   if vim.fn.filereadable(file) == 1 then
     local ok, saved = pcall(vim.json.decode, table.concat(vim.fn.readfile(file), "\n"))
-    w.folds = ok and type(saved) == "table" and saved or {}
+    w.folds = ok and entries(saved) or {}
   end
   if #w.folds == 0 then
     w.ready = true -- nothing to restore; the window's state is the user's from the start
@@ -251,16 +305,36 @@ function M.setup()
   if not config.options.persist.enabled then
     return
   end
+  -- (an error in an autocommand as Neovim is left can stop every exit
+  -- autocommand after it, anyone's)
+  local function save(buf, win)
+    guard.try("keeping the closed folds", M.save, buf, win)
+  end
+  local function load(buf, win)
+    guard.try("closing the folds kept", M.load, buf, win)
+  end
   vim.api.nvim_create_autocmd({ "BufWinLeave", "BufWritePost" }, {
     group = group,
     callback = function(ev)
-      M.save(ev.buf, vim.fn.bufwinid(ev.buf))
+      save(ev.buf, vim.fn.bufwinid(ev.buf))
+    end,
+  })
+  -- Neovim is being left: every window of every tab page, before any other
+  -- exit autocommand has run. BufWinLeave comes for each buffer then as
+  -- well, but not if someone's exit autocommand has failed by then, and a
+  -- window of another tab page is not found from there.
+  vim.api.nvim_create_autocmd("ExitPre", {
+    group = group,
+    callback = function()
+      for _, win in ipairs(vim.api.nvim_list_wins()) do
+        save(vim.api.nvim_win_get_buf(win), win)
+      end
     end,
   })
   vim.api.nvim_create_autocmd("BufWinEnter", {
     group = group,
     callback = function(ev)
-      M.load(ev.buf)
+      load(ev.buf)
     end,
   })
   vim.api.nvim_create_autocmd("WinClosed", {
@@ -276,6 +350,13 @@ function M.setup()
       M.rebuilt(ev.data.buf)
     end,
   })
+  -- set up after files were shown (a plugin loaded late): their windows
+  -- are taken up now. One taken up before keeps what it has.
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    if not windows[win] then
+      load(vim.api.nvim_win_get_buf(win), win)
+    end
+  end
 end
 
 return M

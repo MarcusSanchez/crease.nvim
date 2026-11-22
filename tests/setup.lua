@@ -59,6 +59,20 @@ lib.run(function(t)
     "crease: `persist.dir` is to be a string, not a number",
     false,
   })
+  t.check("windows to skip that are no function", refused({ persist = { skip_window = true } }), {
+    false,
+    "crease: `persist.skip_window` is to be a function, not a boolean",
+    false,
+  })
+  local own = function()
+    return false
+  end
+  require("crease").setup({ persist = { skip_window = own } })
+  t.check("a function of the user's is taken as it is", config.options.persist.skip_window == own, true)
+  t.check("and the default is a function that skips no ordinary window", {
+    type(config.defaults.persist.skip_window),
+    config.defaults.persist.skip_window(vim.api.nvim_get_current_win()),
+  }, { "function", false })
   t.check('`integrations.flash` takes "auto" as well as a switch', {
     pcall(require("crease").setup, { integrations = { flash = "auto" } }),
     pcall(require("crease").setup, { integrations = { flash = false } }),

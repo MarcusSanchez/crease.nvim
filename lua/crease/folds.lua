@@ -23,8 +23,8 @@ M.reach = nil
 
 --- Call `fn` in the current window with folding switched on. With
 --- 'nofoldenable' (`zn`) Vim keeps which folds are closed and reports none
---- of them: nothing could be read, and a fold closed could not be told
---- from one that was not. The option is put back.
+--- of them, nor any line's fold level: nothing could be read, and a fold
+--- closed could not be told from one that was not. The option is put back.
 local function seeing(fn)
   if vim.wo.foldenable then
     return fn()
@@ -37,6 +37,8 @@ local function seeing(fn)
   end
   return result
 end
+
+M.seeing = seeing
 
 --- The closed folds in a window, as "start:stop" keys. (Closed as Vim
 --- keeps them: in a window with folding switched off too.)
