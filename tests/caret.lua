@@ -134,6 +134,48 @@ lib.run(function(t)
     return cursor()
   end
   check("Vim's own W from the first word of a fold line: onto the next", own(), "1:5")
+  -- (its next stop is the dots themselves: a motion that lands on them
+  -- opens the fold, whatever it says of crossing)
+  caret.motion("W", nil, false)
+  check(
+    "W again, onto the dots, saying it does not cross: the fold opens",
+    { vim.fn.foldclosed(1), cursor() },
+    { -1, "2:1" }
+  )
+
+  -- the mapping the help file gives, on Vim's own keys
+  crease.setup()
+  vim.cmd("silent! bwipeout!")
+  vim.cmd.edit("sig.sfx")
+  vim.wait(2000, function()
+    return require("crease.ranges").has(0)
+  end, 5)
+  t.wait(30)
+  for _, key in ipairs({ "h", "l", "^", "_", "$", "w", "b", "e" }) do
+    vim.keymap.set("n", key, function()
+      caret.motion(key)
+    end)
+  end
+  local function press(keys)
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(keys, true, false, true), "x", false)
+  end
+  vim.cmd("normal! zR")
+  assert(require("crease.folds").close_exact(1, 4), "no fold of the signature")
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  caret.refresh()
+  press("3l")
+  check("mapped as the help file says: 3l walks three cells of the fold line", cursor(), "1:3")
+  press("$")
+  check(
+    "and $ goes to the fold line's last character, on the fold's last line",
+    { vim.fn.foldclosed(1), cursor() },
+    { 1, "4:15" }
+  )
+  press("w")
+  check("and w from there leaves the fold for the line below", { vim.fn.foldclosed(1), cursor() }, { 1, "5:1" })
+  for _, key in ipairs({ "h", "l", "^", "_", "$", "w", "b", "e" }) do
+    vim.keymap.del("n", key)
+  end
 
   -- A fold line goes on with the very next line with a blank between, and
   -- no dots: nothing is hidden there. The blank stands in no place of the
@@ -165,6 +207,17 @@ lib.run(function(t)
   check("l from `)` over the blank: onto the `{`, the fold closed", { vim.fn.foldclosed(1), cursor() }, { 1, "2:0" })
   caret.motion("h")
   check("h back over it: onto the `)`", { vim.fn.foldclosed(1), cursor() }, { 1, "1:7" })
+  -- (with a count the blank is a column like any other: two to the right
+  -- of the `)` is the `{`)
+  vim.keymap.set("n", "l", function()
+    caret.motion("l")
+  end)
+  vim.api.nvim_feedkeys("2l", "x", false)
+  vim.keymap.del("n", "l")
+  vim.cmd("normal! m'") -- (a command with no count: the 2 is not left for the calls below)
+  check("2l from the `)`: the `{`, the blank counted", { vim.fn.foldclosed(1), cursor() }, { 1, "2:0" })
+  vim.api.nvim_win_set_cursor(0, { 1, 7 })
+  caret.refresh()
   -- (a word motion passes it as it passes any blank: it crosses no dots)
   vim.api.nvim_win_set_cursor(0, { 1, 5 })
   caret.refresh()
