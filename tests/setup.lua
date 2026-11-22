@@ -115,13 +115,17 @@ lib.run(function(t)
   t.check("comment leaders and quote marks that are none", {
     why({ fish = { comment = "#" } }),
     why({ fish = { comment = { "" } } }),
+    why({ fish = { comment = { "REM" } } }),
     why({ fish = { strings = { '"', "ab" } } }),
     why({ fish = { strings = { 1 } } }),
+    why({ fish = { strings = { "''" } } }),
   }, {
     'crease: `languages.fish.comment` is to be a list, not "#"',
-    'crease: `languages.fish.comment[1]` is to be what begins a comment, not ""',
+    'crease: `languages.fish.comment[1]` is to be what begins a comment (no letter first), not ""',
+    'crease: `languages.fish.comment[1]` is to be what begins a comment (no letter first), not "REM"',
     'crease: `languages.fish.strings[2]` is to be one quote mark, not "ab"',
     "crease: `languages.fish.strings[1]` is to be one quote mark, not a number",
+    "crease: `languages.fish.strings[1]` is to be one quote mark, not \"''\"",
   })
   t.check("comment leaders and quote marks as setup() takes them, and none of either", {
     (pcall(require("crease").setup, { languages = { fish = { comment = { "#" }, strings = { '"', "'" } } } })),

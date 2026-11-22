@@ -109,8 +109,9 @@ local function validate_languages(languages)
         wrong(at, "a list", list)
       end
       for index, item in ipairs(list or {}) do
-        local wanted = name == "comment" and "what begins a comment" or "one quote mark"
-        if type(item) ~= "string" or not item:match(name == "comment" and "^%S+$" or "^%p$") then
+        -- (a leader that begins with a letter would be found inside words)
+        local wanted = name == "comment" and "what begins a comment (no letter first)" or "one quote mark"
+        if type(item) ~= "string" or not item:match(name == "comment" and "^[^%w%s]%S*$" or "^%p$") then
           wrong(("%s[%d]"):format(at, index), wanted, item)
         end
       end

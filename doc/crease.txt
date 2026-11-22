@@ -282,9 +282,10 @@ folds, and these are not asked.
 
 `comment` and `strings` are lists:
 
-`comment`       What begins a comment that runs to the end of its line. A
-                `#` begins one only at the start of a line or after a
-                blank (a shell's `$#` does not).
+`comment`       What begins a comment that runs to the end of its line,
+                and begins with no letter itself. A `#` begins one only at
+                the start of a line or after a blank (a shell's `$#` does
+                not).
 `strings`       The quote marks a string stands between, on one line. A
                 backslash in a string escapes what follows it.
 
