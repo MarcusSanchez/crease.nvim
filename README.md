@@ -6,8 +6,9 @@ Folds for Neovim that read like the code they hide.
 (with the closing bracket inside the fold), from treesitter, or from its
 indentation, draws a closed fold as a line of code
 (`func main() { ... }`), and closes again what was closed when a file is
-next opened. The caret is not here yet, and nothing is mapped: folds are
-opened and closed with Vim's own keys.
+next opened. A caret on the fold line shows where the cursor is on a
+closed fold; nothing is mapped yet, so no key moves it, and folds are opened
+and closed with Vim's own keys.
 
 ## What it will do
 

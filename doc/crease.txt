@@ -10,6 +10,7 @@ CONTENTS                                                              *crease*
     The fold line ....................... |crease-line|
     Languages ........................... |crease-languages|
     Remembered folds .................... |crease-persist|
+    The caret ........................... |crease-caret|
     Functions ........................... |crease-functions|
 
 ==============================================================================
@@ -64,6 +65,10 @@ Every option is optional. The defaults: >lua
           return vim.api.nvim_win_get_config(win).relative ~= ""
         end,
       },
+      -- a caret that stands on the fold line as it is drawn; Vim's own
+      -- cursor hidden while it shows; a word motion that passes a fold's
+      -- dots opens the fold (|crease-caret|)
+      caret = { enabled = true, hide_cursor = true, cross = true },
     })
 <
 A name that is no option, or a value of the wrong kind, is an error, and
@@ -73,14 +78,16 @@ of its switches at once.
 These belong to parts of the plugin that are not written yet. They are
 accepted and do nothing: >lua
 
-      caret = { enabled = true, hide_cursor = true },
       search = { visit = true },
       integrations = { flash = "auto" }, -- "auto" | true | false
 <
 ==============================================================================
 VIM OPTIONS                                               *crease-vim-options*
 
-The plugin sets four options, in the windows it takes over, and no others.
+The plugin sets four options, in the windows it takes over. With the caret
+on it changes two that are no window's: `hor` is taken out of 'foldopen',
+and 'guicursor' is changed for as long as the caret shows (|crease-caret|).
+It sets no others.
 ('fillchars' is not one of them: see |crease-line|.)
 `options = false` leaves every window alone.
 
@@ -419,6 +426,41 @@ Things to know:
 - An error in another plugin's exit autocommand can stop the exit
   autocommands after it. Folds are kept as soon as Neovim says it is being
   left (|ExitPre|), so only an error before that can cost them.
+
+==============================================================================
+THE CARET                                                       *crease-caret*
+
+On a closed fold Vim's cursor sits in the first column of the fold's first
+line, whatever the fold line shows. The caret is a cursor on the fold line
+as it is drawn: it stands on one of its characters, and the real cursor is
+put on the place in the buffer that character stands for. What acts on the
+cursor (a hover, a jump to a definition) acts on what the caret is on.
+
+The caret shows when the cursor comes onto a closed fold. No key moves it
+along the fold line yet: the plugin maps none so far. A configuration can
+map them to the function they will call: >lua
+
+    local caret = require("crease.caret")
+    for _, key in ipairs({ "h", "l", "^", "_", "$", "w", "b", "e" }) do
+      vim.keymap.set("n", key, function()
+        caret.motion(key)
+      end)
+    end
+<
+`caret.enabled`         Off, there is no caret: the fold line is drawn
+                        without one and 'foldopen' is left as it is.
+`caret.hide_cursor`     While the caret shows, Vim's own cursor is made a
+                        thin bar in the fold line's colour, by 'guicursor'.
+                        Off, both show.
+`caret.cross`           A word motion that passes a fold's dots opens the
+                        fold and goes on inside it. Off, it passes the fold
+                        by. A mapping can say either for itself, as the
+                        third argument of `motion`. A motion that lands on
+                        the dots opens the fold whatever is said.
+
+With the caret on, `hor` is out of 'foldopen': a sideways motion would open
+the fold the caret walks. It is put back when the caret is switched off, if
+it was there.
 
 ==============================================================================
 FUNCTIONS                                                   *crease-functions*

@@ -13,6 +13,7 @@
 -- fold line (crease.line); Vim's own cursor stays in the first column.
 local M = {}
 local api = vim.api
+local config = require("crease.config")
 
 ---@class crease.caret.State the caret in a window
 ---@field buf integer
@@ -173,6 +174,10 @@ local function run_in_copy(buf, run, copy, lnum, col)
   api.nvim_buf_set_lines(scratch, 0, -1, false, copy)
   vim.bo[scratch].iskeyword = vim.bo[buf].iskeyword
   local c = api.nvim_buf_call(scratch, function()
+    -- (the copy is plain text. Its window may fold all the same, by the
+    -- options of the window it was made from, and a motion goes over a
+    -- closed fold as over one line.)
+    vim.cmd("noautocmd setlocal nofoldenable")
     api.nvim_win_set_cursor(0, { lnum, col })
     run()
     return api.nvim_win_get_cursor(0)
@@ -381,7 +386,9 @@ function place(win, buf, start, stop, cells, target, curswant)
     col = cell.col,
     tick = api.nvim_buf_get_changedtick(buf),
   }
-  hide_cursor(win)
+  if config.options.caret.hide_cursor then
+    hide_cursor(win)
+  end
   pcall(api.nvim__redraw, { win = win, range = { start - 1, stop }, valid = false })
 end
 
@@ -519,6 +526,9 @@ end
 ---@param run? fun() performs the motion in the current window
 ---@param cross? boolean a ` ... ` the motion passes opens, the motion going on inside
 function M.motion(key, run, cross)
+  if cross == nil then
+    cross = config.options.caret.cross
+  end
   local count = vim.v.count
   run = run or function()
     vim.cmd("normal! " .. (count > 0 and count or "") .. key)
@@ -831,10 +841,34 @@ function M.hidden()
   return shown_as
 end
 
+--- Whether `hor` was taken out of 'foldopen' here, to be given back.
+local took_hor = false
+
 function M.setup()
-  line.caret = M.cell_at -- the fold line draws the caret
-  vim.opt.foldopen:remove("hor") -- the caret walks the fold line instead
   local group = api.nvim_create_augroup("crease_caret", { clear = true })
+  if not config.options.caret.enabled then
+    -- switched off: the fold line draws no caret, Vim's cursor is its
+    -- own again, and 'foldopen' has its `hor` back if it was taken
+    line.caret = nil
+    show_cursor()
+    for win in pairs(states) do
+      states[win] = nil
+    end
+    if took_hor then
+      vim.opt.foldopen:append("hor")
+      took_hor = false
+    end
+    return
+  end
+  line.caret = M.cell_at -- the fold line draws the caret
+  if not config.options.caret.hide_cursor then
+    show_cursor() -- (hidden before this setup(), by a caret that still shows)
+  end
+  -- the caret walks the fold line instead
+  if vim.list_contains(vim.opt.foldopen:get(), "hor") then
+    vim.opt.foldopen:remove("hor")
+    took_hor = true
+  end
   api.nvim_create_autocmd("WinClosed", {
     group = group,
     callback = function(ev)

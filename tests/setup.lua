@@ -74,6 +74,11 @@ lib.run(function(t)
     'crease: `persist.dir` is to be a full path, not "folds"',
     false,
   })
+  t.check("crossing that is no switch", refused({ caret = { cross = "W" } }), {
+    false,
+    "crease: `caret.cross` is to be true or false, not a string",
+    false,
+  })
   t.check("windows to skip that are no function", refused({ persist = { skip_window = true } }), {
     false,
     "crease: `persist.skip_window` is to be a function, not a boolean",
