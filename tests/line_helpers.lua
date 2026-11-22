@@ -41,7 +41,7 @@ return function(t)
             vim.inspect(c)
           )
         end
-      elseif not (c[1] == " ... " or c[1] == " ..." or c[1]:match("^{ return .* }$")) then
+      elseif not (c[1] == " ... " or c[1] == " ..." or c[1] == " " or c[1]:match("^{ return .* }$")) then
         -- (what has no place in the buffer is the dots, or Go's error check in one piece)
         unsound[#unsound + 1] = ("%s %d..%d, chunk %d has no place: %s"):format(
           vim.fn.bufname(),

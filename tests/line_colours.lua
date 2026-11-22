@@ -246,7 +246,14 @@ lib.run(function(t)
   }, { { "CreaseEllipsis", 4, 0 }, { "CreaseEllipsis", 4, 2 } })
   check("c: a condition wrapped before its brace", reads(10, 14), "if (a && ... { ... }")
   check("c: the brace it goes on to is dim", piece(chunks(10, 14), "{"), { "CreaseEllipsis", 12, 0 })
-  check("c: arguments wrapped before the brace", reads(15, 18), "void g(int a, ... int b) { ... }")
+  check("c: arguments wrapped before the brace", reads(15, 18), "void g(int a, int b) { ... }")
+  -- (where the line gone on with is the very next, nothing is hidden: no
+  -- dots, and after an opening bracket no blank either)
+  file("c", { "int none(", ") {", "    return 1;", "}", "int one(", "    int a", ") {", "    return a;", "}" }, true)
+  check("c: a bracket closed on the very next line has no dots in it; one closed two lines down has", {
+    reads(1, 4),
+    reads(5, 9),
+  }, { "int none() { ... }", "int one( ... ) { ... }" })
   -- a closer has the colour of the bracket it closes, whatever a comment
   -- or a string on that line holds: an apostrophe, a bracket
   file("c", {

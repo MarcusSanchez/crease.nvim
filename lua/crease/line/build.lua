@@ -27,8 +27,22 @@ local opening_line, tag_end_line, closing_line = tree.opening_line, tree.tag_end
 ---@field chunks crease.line.Chunk[] the line being built
 
 --- ` ... ` and the line, indent dropped, as the fold line's next segment.
-local function continue_with(f, lnum, dim)
-  dots(f.chunks, " ... ")
+--- Dots stand for lines that are hidden: where the line is the very next
+--- after `after`, the one the fold line stands on, nothing is hidden
+--- between the two. A blank stands for the line break then (`void f()`,
+--- `{` reads `void f() {`), and nothing where the code would have none:
+--- after an opening bracket (`f(`, `) {` reads `f() {`), before a closing
+--- one (`2`, `), 3` reads `2), 3`) and before a member (`foo`, `.bar(`).
+local function continue_with(f, lnum, dim, after)
+  if after and lnum == after + 1 then
+    local last, text = f.chunks[#f.chunks], f.line(lnum):match("^%s*(.*)$")
+    local tight = (last and last[1]:match("[%({%[]%s*$")) or text:match("^[%)%]}]") or text:match("^%.[%a_]")
+    if not tight then
+      dots(f.chunks, " ")
+    end
+  else
+    dots(f.chunks, " ... ")
+  end
   vim.list_extend(f.chunks, trimmed(highlighted(f.buf, lnum, f.line(lnum), dim)))
 end
 
@@ -177,7 +191,7 @@ local function walk(f)
       -- `<a`, `>`, `</a>` reads `<a ... > ... </a>`
       local tag_end = tag_end_line(f.buf, lnum, line)
       if tag_end and tag_end > lnum and tag_end < f.last then
-        continue_with(f, tag_end, {})
+        continue_with(f, tag_end, {}, lnum)
         lnum, line = tag_end, f.line(tag_end)
         break
       end
@@ -195,7 +209,7 @@ local function walk(f)
     if not goes_on then
       break
     end
-    continue_with(f, goes_on, dim)
+    continue_with(f, goes_on, dim, lnum)
     lnum, line = goes_on, f.line(goes_on)
   end
   return lnum, line
@@ -249,7 +263,7 @@ local function closing(f, lnum, line)
     end
     if opener and opener > lnum and opener < f.last then
       if innermost or is_rest then
-        continue_with(f, opener, hidden_brackets(f.line(opener), false, f.filetype))
+        continue_with(f, opener, hidden_brackets(f.line(opener), false, f.filetype), lnum)
         lnum, line = opener, f.line(opener)
       else
         closers, rest = nil, nil
@@ -341,8 +355,11 @@ local function tail(f, lnum, line)
   if closers:match("^[</>]") then
     -- a closing tag keeps its own colours (the one closer that isn't dim:
     -- `</main>` reads as the tag it is, not as punctuation)
+    -- (and what follows it on the line is shown as after a bracket:
+    -- `</div>;`, `</>}`, `>text</a>`)
     local indent = #f.foot:match("^%s*")
     vim.list_extend(chunks, between((highlighted(f.buf, f.last, f.foot)), indent + 1, indent + #closers))
+    after_closers(f, closers, rest)
     return chunks
   end
   closers_in_colour(f, lnum, line, closers)

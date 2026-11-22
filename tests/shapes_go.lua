@@ -359,7 +359,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
       local there = c[3] and vim.api.nvim_buf_get_lines(buf, c[3] - 1, c[3], false)[1]:sub(c[4] + 1, c[4] + #c[5])
       if c[3] and there ~= c[5] then
         wrong[#wrong + 1] = ("%d..%d, piece %d is not what stands there: %s"):format(first, last, index, c[1])
-      elseif not c[3] and not (c[1] == " ... " or c[1] == " ..." or c[1]:match("^{ return .* }$")) then
+      elseif not c[3] and not (c[1] == " ... " or c[1] == " ..." or c[1] == " " or c[1]:match("^{ return .* }$")) then
         wrong[#wrong + 1] = ("%d..%d, piece %d has no place: %s"):format(first, last, index, c[1])
       end
     end

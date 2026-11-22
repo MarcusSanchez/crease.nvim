@@ -164,7 +164,7 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
       local there = c[3] and vim.api.nvim_buf_get_lines(buf, c[3] - 1, c[3], false)[1]:sub(c[4] + 1, c[4] + #c[5])
       if c[3] and there ~= c[5] then
         wrong[#wrong + 1] = ("piece %d is not what stands there: %s"):format(index, c[1])
-      elseif not c[3] and not (c[1] == " ... " or c[1] == " ...") then
+      elseif not c[3] and not (c[1] == " ... " or c[1] == " ..." or c[1] == " ") then
         wrong[#wrong + 1] = ("piece %d has no place: %s"):format(index, c[1])
       end
     end
@@ -437,20 +437,9 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
   s.shape("the content after that tag", 14, "13..15", "        }}> ... </button>")
   s.shape("an element whose child of its name closes itself, an arrow in it", 22, "21..23", "      <div> ... </div>")
   s.shape("a last argument that begins with a bracket", 27, "26..29", "        [ ... ])}")
-  -- KNOWN LIMITS, none of them the behaviour wanted, each to be turned
-  -- round. What follows a closing tag on its line is not shown:
-  s.shape(
-    "known limit: an element opened in mid-line reads without what follows its closing tag",
-    4,
-    "3..5",
-    "    return <div> ... </div>" -- (wanted: `</div>;`)
-  )
-  s.shape(
-    "known limit: and a fragment opened in braces without the closing brace",
-    17,
-    "16..20",
-    "      {open && <> ... </>" -- (wanted: `</>}`)
-  )
+  -- what follows a closing tag on its line is shown with it
+  s.shape("an element opened in mid-line, with what follows its closing tag", 4, "3..5", "    return <div> ... </div>;")
+  s.shape("a fragment opened in braces, with the closing brace", 17, "16..20", "      {open && <> ... </>}")
   -- a tag whose `>` ends its last attribute's line reads through that
   -- line, and the attribute list the server gives is the tag's fold
   s.shape("a tag whose `>` ends its last attribute's line", 9, "9..13", "      <button ... }}>")

@@ -293,7 +293,7 @@ lib.run(function(t)
   known, over = served({ "use(", "  () => {", "    x", "  }, [])" }, { { 0, 3 }, { 1, 2 } })
   check("no parser: a call left open whose last argument is a block", { known, reads(1, 4) }, {
     "1..4 2..4",
-    "use( ... () => { ... }, [])",
+    "use(() => { ... }, [])",
   })
   over()
 
@@ -314,7 +314,7 @@ lib.run(function(t)
   check("no parser: of the folds that start on a line, the one that ends soonest", { known, reads(1, 5) }, {
     -- (each bracket's rest after the one inside it: 3..4, 4..5)
     "1..5 1..4 1..3 3..4 4..5",
-    "a(b(c( ... ), 2 ... ), 3 ... )",
+    "a(b(c( ... ), 2), 3 ... )",
   })
   over()
   -- imports by the server's word, in a language whose word for them the
@@ -411,21 +411,21 @@ lib.run(function(t)
   known, over = served({ "x = foo", "  .bar(() => {", "    y", "  });" }, { { 0, 3 }, { 1, 2 } })
   check("no parser: a chain of calls that ends in a block goes on with the last call", { known, reads(1, 4) }, {
     "1..4 2..4",
-    "x = foo ... .bar(() => { ... });",
+    "x = foo.bar(() => { ... });",
   })
   over()
   -- a condition that goes on after an operator, its brace on the last line of it
   known, over = served({ "if a &&", "  b {", "  x", "}" }, { { 0, 2 }, { 1, 2 } })
   check("no parser: a line that ends in an operator is carried on by the next", { known, reads(1, 4) }, {
     "1..4 2..4",
-    "if a && ... b { ... }",
+    "if a && b { ... }",
   })
   over()
 
   known, over = served({ "None =>", "  foo(a, {", "    x", "  })," }, { { 0, 3 }, { 1, 2 } })
   check("no parser: a match arm whose value begins on the next line", { known, reads(1, 4) }, {
     "1..4 2..4",
-    "None => ... foo(a, { ... }),",
+    "None => foo(a, { ... }),",
   })
   over()
 
@@ -449,18 +449,18 @@ lib.run(function(t)
   check(
     "c: a call left open whose last argument ends on the last line goes on with it",
     reads(10, 13),
-    "r = use( ... f(a, { ... }));"
+    "r = use(f(a, { ... }));"
   )
   file("lua", { "local x = foo", "  :bar(function()", "    return 1", "  end)", "y = 1" })
   check(
     "lua: a chain of calls that ends in a block goes on with the last call",
     reads(1, 4),
-    "local x = foo ... :bar(function() ... end)"
+    "local x = foo :bar(function() ... end)"
   )
   file("c", { "if (a)", "    for (;;) {", "        f();", "    }", "g();" }, true)
   check("c: a statement under an if with no braces is no part of the if's line", reads(1, 4), "if (a) ...")
   file("c", { "if (a)", "{", "    f();", "}" }, true)
-  check("c: a brace on a line of its own is the rest of the statement above it", reads(1, 4), "if (a) ... { ... }")
+  check("c: a brace on a line of its own is the rest of the statement above it", reads(1, 4), "if (a) { ... }")
 
   -- `#endif` closes what `#if`, `#ifdef` or `#ifndef` opened, and nothing else
   file("txt", {
@@ -687,6 +687,29 @@ lib.run(function(t)
     "when x:  # don't ...",
   })
   let_go()
+  -- dots stand for lines that are hidden. Where the line a fold line goes
+  -- on with is the very next one, nothing is hidden between the two: a
+  -- blank stands for the line break, and nothing after an opening bracket
+  local braced, unbrace = served({ "void f()", "{", "  x();", "}" }, { { 0, 2 }, { 1, 2 } })
+  check("a brace on the line after its signature follows it with no dots between", { braced, reads(1, 4) }, {
+    "1..4 2..4",
+    "void f() { ... }",
+  })
+  unbrace()
+  file("txt", { "if self", "{", "  x", "}" })
+  check(
+    "a fold of two lines that ends on the line opening the body keeps its dots: it is a fold",
+    reads(1, 2),
+    "if self ... {"
+  )
+  -- what follows a closing tag on its line is shown, as what follows a
+  -- closing bracket is
+  file("txt", { "return <div>", "  text", "</div>;", "{open && <>", "  x", "</>}", "<a", "  b", ">c</a>" })
+  check("what follows a closing tag on the last line is shown with it", {
+    reads(1, 3),
+    reads(4, 6),
+    reads(7, 9),
+  }, { "return <div> ... </div>;", "{open && <> ... </>}", "<a ... >c</a>" })
   -- a tag whose `>` ends its last attribute's line: the closers before
   -- the `>` end the tag with it, whatever opened them
   local tagged, untag = served(

@@ -172,6 +172,12 @@ a closing tag, a closing keyword, a quote where the first line left one
 open, the fence that ends a fenced block (of backticks or of tildes), or
 the directive that ends a conditional of the preprocessor's or one of its
 branches (`#endif`, `#else`, `#elif`).
+What follows it on that line is shown with it: `</div>;`.
+
+Dots stand for lines that are hidden. Where the line a fold line goes on
+with is the very next one, nothing is hidden between the two and it
+follows with no dots: a brace on the line after its signature reads
+`void f() { ... }`.
 
 The line scrolls sideways with the rest of the window ('nowrap'); Vim's own
 fold line stays where it is. A tab in it is as wide as it is in the open
