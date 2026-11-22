@@ -173,6 +173,44 @@ lib.run(function(t)
   )
   press("w")
   check("and w from there leaves the fold for the line below", { vim.fn.foldclosed(1), cursor() }, { 1, "5:1" })
+  -- Vim's own word motions on those keys, over `func h( ... ) (int, error) {`
+  --- The signature folded, the caret on a place of it.
+  local function from(lnum, col)
+    vim.cmd("normal! zR")
+    assert(require("crease.folds").close_exact(1, 4), "no fold of the signature")
+    vim.api.nvim_win_set_cursor(0, { lnum, col })
+    caret.refresh()
+  end
+  local function at()
+    return { vim.fn.foldclosed(1), cursor() }
+  end
+  from(1, 0)
+  press("w")
+  check("w from `func`: the next word, `h`", at(), { 1, "1:5" })
+  press("w")
+  check("w again: the `(`, a word of its own to Vim", at(), { 1, "1:6" })
+  press("w")
+  check("w again: the dots are next, and the fold opens onto the first word inside", at(), { -1, "2:1" })
+  from(1, 0)
+  press("2w")
+  check("2w from `func`: the `(`", at(), { 1, "1:6" })
+  from(1, 0)
+  press("e")
+  check("e from `func`: its last letter", at(), { 1, "1:3" })
+  press("e")
+  check("e again: `h`", at(), { 1, "1:5" })
+  from(4, 3)
+  press("b")
+  check("b from `int`: the `(` before it", at(), { 1, "4:2" })
+  press("b")
+  check("b again: the `)`", at(), { 1, "4:0" })
+  press("b")
+  check("b again: the dots, and the fold opens onto the last word inside", at(), { -1, "3:6" })
+  from(4, 15)
+  press("w")
+  check("w from the last character of the fold line: the next word in the buffer", at(), { 1, "5:1" })
+  press("b")
+  check("b from there: back onto the fold line's last word, the fold closed", at(), { 1, "4:15" })
   for _, key in ipairs({ "h", "l", "^", "_", "$", "w", "b", "e" }) do
     vim.keymap.del("n", key)
   end
@@ -268,4 +306,20 @@ lib.run(function(t)
   vim.cmd("normal! k")
   vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
   check("arriving from below at the second one's column: the second", cursor(), "2:4")
+  -- a word motion lands by its place in the text, where a character is
+  -- three bytes and one cell
+  vim.keymap.set("n", "w", function()
+    caret.motion("w")
+  end)
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 2Gzc")
+  caret.refresh()
+  caret.motion("_")
+  vim.api.nvim_feedkeys("w", "x", false)
+  vim.keymap.del("n", "w")
+  check(
+    "w from a word of wide characters: the next word, the fold closed",
+    { vim.fn.foldclosed(2), cursor() },
+    { 2, "2:11" }
+  )
 end)
