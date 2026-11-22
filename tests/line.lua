@@ -731,6 +731,12 @@ lib.run(function(t)
     "fn f<T>(a: T) -> R ... { ... }"
   )
   unchain()
+  -- (declarations between a signature and its brace, as old C has them,
+  -- stand at the brace's indent and the brace is the body's all the same:
+  -- it stands no deeper than its statement)
+  chained, unchain = served({ "int f(a, b)", "int a;", "int b;", "{", "  return a;", "}" }, { { 0, 4 }, { 3, 4 } })
+  check("a brace after declarations at its own indent is its function's still", reads(1, 6), "int f(a, b) ... { ... }")
+  unchain()
   -- dots stand for lines that are hidden. Where the line a fold line goes
   -- on with is the very next one, nothing is hidden between the two: a
   -- blank stands for the line break, and nothing after an opening bracket
