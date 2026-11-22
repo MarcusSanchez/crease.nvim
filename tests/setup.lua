@@ -93,11 +93,15 @@ lib.run(function(t)
     why({ fish = { keywords = { open = "if" } } }),
     why({ fish = { keywords = { open = { "if", "end-if" } } } }),
     why({ fish = { keywords = { close = { 1 } } } }),
+    why({ fish = { keywords = { close = { "1end" } } } }),
+    why({ fish = { keywords = { close = { "end_if", "end2" } } } }),
   }, {
     'crease: `languages.fish.keywords` is to be a table or false, not "end"',
     'crease: `languages.fish.keywords.open` is to be a list of words, not "if"',
-    'crease: `languages.fish.keywords.open[2]` is to be a word of letters, not "end-if"',
-    "crease: `languages.fish.keywords.close[1]` is to be a word of letters, not a number",
+    'crease: `languages.fish.keywords.open[2]` is to be a name, not "end-if"',
+    "crease: `languages.fish.keywords.close[1]` is to be a name, not a number",
+    'crease: `languages.fish.keywords.close[1]` is to be a name, not "1end"',
+    "nil",
   })
   t.check("what treesitter is to add that is no query", {
     why({ c = { treesitter = true } }),

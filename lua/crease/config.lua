@@ -128,10 +128,11 @@ local function validate_languages(languages)
         if words ~= nil and not (type(words) == "table" and vim.islist(words)) then
           wrong(at, "a list of words", words)
         end
-        -- (letters only: a word is found in a line as a run of letters)
+        -- (a name, as a word is found in a line: letters, digits and `_`,
+        -- and no digit first)
         for index, word in ipairs(words or {}) do
-          if type(word) ~= "string" or not word:match("^%a+$") then
-            wrong(("%s[%d]"):format(at, index), "a word of letters", word)
+          if type(word) ~= "string" or not word:match("^[%a_][%w_]*$") then
+            wrong(("%s[%d]"):format(at, index), "a name", word)
           end
         end
       end

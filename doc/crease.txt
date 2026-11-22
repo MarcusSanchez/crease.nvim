@@ -61,7 +61,10 @@ of its switches at once.
 These belong to parts of the plugin that are not written yet. They are
 accepted and do nothing: >lua
 
-      persist = { enabled = true, dir = vim.fn.stdpath("state") .. "/crease" },
+      persist = {
+        enabled = true,
+        dir = vim.fn.stdpath("state") .. "/crease",
+      },
       caret = { enabled = true, hide_cursor = true },
       search = { visit = true },
       integrations = { flash = "auto" }, -- "auto" | true | false
@@ -253,7 +256,8 @@ filetype: >lua
       },
     })
 <
-`keywords` holds lists of words, each of letters only:
+`keywords` holds lists of words, each a name (letters, digits and `_`). A
+word counts where it stands as a whole name, not inside a longer one:
 
 `open`          Words that open a block, and
 `close`         words that close one. They are counted over a fold's lines

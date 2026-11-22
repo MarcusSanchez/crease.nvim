@@ -195,6 +195,14 @@ lib.run(function(t)
     }
   )
 
+  -- (a keyword is a name: it may hold an underscore or a digit)
+  crease.setup({ languages = { basic = { keywords = { open = { "begin_block" }, close = { "end_block2" } } } } })
+  t.check("a keyword of the user's that holds an underscore and a digit is found as a whole name", {
+    spans({ { 0, 1 } }, { "begin_block", "  x = end_block", "end_block2", "y" }, "basic"),
+    normalise.closing_keyword("end_block2", "basic"),
+    normalise.closing_keyword("end_block", "basic") == nil,
+  }, { "1..3", "end_block2", true })
+  crease.setup()
   -- what is no code in a language: what begins a comment, and the quote
   -- marks a string stands between
   local syntax = require("crease.languages").syntax
