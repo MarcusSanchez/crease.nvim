@@ -130,6 +130,7 @@ local function apply(buf, st)
   for _, r in ipairs(st.ranges) do
     local was = shown[r.s .. ":" .. r.e]
     r.fresh = (was == nil or was.fresh) and true or nil -- not there before, or not shown to Vim yet
+    r.head = lines[r.s + 1]
   end
   -- A first answer while someone types is kept, and moved with the lines,
   -- but folds nothing yet: Vim rebuilds no folds until the typing ends,

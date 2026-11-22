@@ -35,6 +35,7 @@ local windows = require("crease.windows")
 local states, state_of = state.states, state.of
 local treesitter, reach = expr.treesitter, windows.reach
 local gone, text_of, update, shift = rebuild.gone, rebuild.text_of, rebuild.update, rebuild.shift
+local reread = rebuild.reread
 local autofolded, autofold = rebuild.autofolded, rebuild.autofold
 local apply, ask, supports = server.apply, server.ask, server.supports
 
@@ -125,6 +126,9 @@ local function attach(buf, client)
       end,
       on_reload = function() -- another text altogether
         if states[buf] == st then
+          -- (Vim still has the folds of the text there was, and which of
+          -- them are closed)
+          reread[buf] = st.levels and { ranges = st.ranges, closed = folds.snapshot(buf) } or nil
           st.ranges, st.levels, st.moved, st.owners, st.answers = nil, nil, nil, {}, {}
           st.edits = st.edits + 1
         end
@@ -220,7 +224,7 @@ function M.setup()
   api.nvim_create_autocmd({ "BufUnload", "BufWipeout" }, {
     group = expression,
     callback = function(ev)
-      autofolded[ev.buf], gone[ev.buf] = nil, nil
+      autofolded[ev.buf], gone[ev.buf], reread[ev.buf] = nil, nil, nil
     end,
   })
   folds.reach = reach

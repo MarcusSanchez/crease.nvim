@@ -53,8 +53,13 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   settled()
   check("the server's folds are back, and announced as a rebuild", { known(), rebuilt }, { normalised, { buf } })
   -- (Vim itself forgets which folds were closed when a file is read again
-  -- this way, whatever folds them)
-  check("the imports close as they did when the file was opened; what was closed by hand is open", closed(), "3..6")
+  -- this way, whatever folds them: what was closed is kept as the buffer
+  -- is unloaded, and closed again)
+  check(
+    "the imports close as they did when the file was opened, and what was closed by hand is closed again",
+    closed(),
+    "3..6 10..13"
+  )
   vim.cmd("normal! zR")
 
   -- the server stopped, and started again --------------------------------------------------

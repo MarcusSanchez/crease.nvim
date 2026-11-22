@@ -337,10 +337,11 @@ text it hides, and is closed again only where that exact text still is: on
 the lines it had, or wherever it has moved to. A fold whose text has
 changed stays open. No other lines are hidden in its place.
 
-A file's folds are kept when it leaves its window, when it is written and
-when Neovim is left. They are closed again when the file is shown in a
-window, as soon as the window has folds to close. If setup() runs after
-files are shown (a plugin loaded late), their windows are taken up then.
+A file's folds are kept when it leaves its window, when it is written,
+when it is read again with `:edit!`, and when Neovim is left. They are
+closed again when the file is shown in a window, as soon as the window has
+folds to close. If setup() runs after files are shown (a plugin loaded
+late), their windows are taken up then.
 
 Where a language server folds a file, some folds are the server's alone,
 and the server answers a while after the file is shown. A fold kept that
@@ -373,8 +374,18 @@ default, so name those too if you still mean them: >lua
       },
     })
 <
+When a file changes on disk and Neovim reads it again ('autoread',
+|:checktime|), its language server is asked for the folds of the new text.
+A fold that was closed is closed again if it is found among them: a fold
+with the same first line and as many lines. Where several read alike, it
+is the one in the same place among them, if there are as many as before;
+otherwise it stays open. Imports stay closed whatever was added to them.
+None of this is kept on disk, and it holds with `persist.enabled = false`.
+
 Things to know:
 
+- In diff mode nothing is kept from a window: what is closed there is the
+  lines that are the same, not what you closed.
 - A file is known by the name its buffer has. Neovim follows a link in the
   directories that lead to a file, so the file has its folds whichever way
   it is reached. A link to the file itself is another name, with folds of

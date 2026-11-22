@@ -460,10 +460,12 @@ lib.run(function(t)
   again.release()
   settle()
   check("its answer is the buffer's folds, announced as a rebuild", { known(), rebuilt }, { makes("a", 1), { buf } })
-  -- Stock Vim keeps a closed fold through this. Here the fold is gone
-  -- while the server is being asked (the lines fold by indentation for that
-  -- moment, and the fold is not one of those), and nothing puts it back.
-  check("known limit: a fold closed by hand is open after the file changed on disk", spans(folds.closed(0)), "")
+  -- Stock Vim keeps a closed fold through this, by its place. Here the
+  -- fold is gone while the server is being asked (the lines fold by
+  -- indentation for that moment, and the fold is not one of those), and
+  -- is closed again in the server's answer, where it is now.
+  check("a fold closed by hand is closed again after the file changed on disk", spans(folds.closed(0)), "2..4")
+  vim.cmd("normal! zR")
 
   -- an answer asked for before the file was read again is for the old text
   again.ranges = sends("abi") -- nonsense for this file, and held

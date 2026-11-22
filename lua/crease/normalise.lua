@@ -39,6 +39,7 @@ local M = {}
 ---@field kind? string
 ---@field whole true? it ran through its closer as it was given (a syntax tree's node): not grown
 ---@field fresh true? Vim has not been shown this range's fold yet
+---@field head string? its first line's text when the server named it: what it is known by if the file is read again
 
 --- The line with what is no code on it blanked, column for column, so that
 --- brackets and words there do not count: the text of each string that

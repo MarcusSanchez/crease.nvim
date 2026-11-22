@@ -196,6 +196,11 @@ function M.save(buf, win)
   if not real_file(buf) or not real_window(win) or not (w and w.ready) then
     return
   end
+  -- (in diff mode what is closed is diff's doing, the lines that are the
+  -- same: what is kept for the file stays as it is)
+  if vim.wo[win].diff then
+    return
+  end
   -- leaving while still watching: if treesitter rebuilt the folds since the
   -- restore, put the saved ones back before reading the window's state:
   -- never after an edit, whose own fold changes are the user's. (And once
@@ -336,7 +341,9 @@ function M.setup()
   local function load(buf, win)
     guard.try("closing the folds kept", M.load, buf, win)
   end
-  vim.api.nvim_create_autocmd({ "BufWinLeave", "BufWritePost" }, {
+  -- (BufUnload: `:edit!` reads the file again with no BufWinLeave before,
+  -- and Vim opens every fold)
+  vim.api.nvim_create_autocmd({ "BufWinLeave", "BufWritePost", "BufUnload" }, {
     group = group,
     callback = function(ev)
       save(ev.buf, vim.fn.bufwinid(ev.buf))

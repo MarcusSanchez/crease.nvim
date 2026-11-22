@@ -328,6 +328,42 @@ lib.run(function(t)
   odd.lua([[vim.cmd("normal! zR")]])
   odd.stop()
 
+  -- `:edit!` reads the file again, and stock Vim opens every fold. What is
+  -- closed is kept as the buffer is unloaded, and closed again after.
+  local again = session(file("again.txt"))
+  again.lua(close, "two")
+  again.lua([[vim.cmd("edit!")]])
+  check(
+    "after :edit!, what was closed is closed again",
+    { restored(again, "two"), closed(again, "one") },
+    { true, false }
+  )
+  again.stop()
+
+  -- a window in diff mode: what is closed there is diff's doing (the lines
+  -- that are the same), and is not what is kept for the file
+  leave_closed(file("diff.txt"), "one")
+  local before = vim.fn.readfile(state_of("diff.txt"))
+  local other = vim.deepcopy(lines)
+  other[1] = "block ONE"
+  vim.fn.writefile(other, "other.txt")
+  local diff = session("diff.txt")
+  assert(restored(diff, "one"), "the fold kept was not closed again")
+  check(
+    "in diff mode the lines that are the same are folded away",
+    diff.lua([[
+    vim.cmd("diffsplit other.txt")
+    vim.cmd("wincmd p")
+    return { vim.fn.expand("%:t"), vim.wo.diff, vim.fn.foldclosed(vim.fn.line("$")) ~= -1 }
+  ]]),
+    { "diff.txt", true, true }
+  )
+  diff.stop()
+  check("left in diff mode: what is kept for the file is as it was", {
+    vim.deep_equal(vim.fn.readfile(state_of("diff.txt")), before),
+    kept("other.txt"),
+  }, { true, false })
+
   -- A file is known by the name its buffer has. Neovim follows a link in
   -- the directories that lead to a file, and not one to the file itself.
   vim.fn.mkdir("real", "p")

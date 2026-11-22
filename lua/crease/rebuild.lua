@@ -22,6 +22,64 @@ local function text_of(buf)
   return vim.fn.sha256(table.concat(api.nvim_buf_get_lines(buf, 0, -1, false), "\n"))
 end
 
+-- fold kinds closed when a file opens, as JetBrains collapses imports
+local autofold_kinds = { imports = true }
+
+--- What was closed in a buffer when its file was read again (changed on
+--- disk), and the server's folds of the text there was: no event comes
+--- before the text is replaced, and nothing else is left of it.
+local reread = {} ---@type table<integer, { ranges: crease.Range[], closed: table<integer, crease.Fold[]> }>
+
+--- The range among `now` that is what a fold was among `before`: one with
+--- the same first line and as many lines (or, for a kind that is closed
+--- when a file opens, one of that kind: imports stay imports, whatever was
+--- added to them). Where several are alike, the one in the same place among
+--- them, if there are as many as there were: otherwise which is which
+--- cannot be told, and there is none.
+---@param before crease.Range[]
+---@param now crease.Range[]
+---@param fold crease.Fold
+---@return crease.Range?
+local function counterpart(before, now, fold)
+  local was
+  for _, r in ipairs(before) do
+    if r.s + 1 == fold.start and r.e + 1 == fold.stop then
+      was = r
+      break
+    end
+  end
+  if not (was and was.head) then
+    return
+  end
+  local function alike(list)
+    local found = {}
+    for _, r in ipairs(list) do
+      local same
+      if was.kind and autofold_kinds[was.kind] then
+        same = r.kind == was.kind
+      else
+        same = r.head == was.head and r.e - r.s == was.e - was.s
+      end
+      if same then
+        found[#found + 1] = r
+      end
+    end
+    table.sort(found, function(a, b)
+      return a.s < b.s
+    end)
+    return found
+  end
+  local were, are = alike(before), alike(now)
+  if #were ~= #are then
+    return
+  end
+  for i, r in ipairs(were) do
+    if r == was then
+      return are[i]
+    end
+  end
+end
+
 --- Rebuild the buffer's folds. For a state's first answer (`first`), which
 --- replaces treesitter's folds with the server's: keep what is closed
 --- across the rebuild, say that it happened, for whoever has saved folds
@@ -29,7 +87,7 @@ end
 ---@param buf integer
 ---@param first? crease.State
 local function rebuild(buf, first)
-  local closed
+  local closed, read
   -- (the server may have gone, or taken its answer back, while this waited)
   if first and states[buf] == first and first.ranges then
     closed = folds.snapshot(buf)
@@ -42,6 +100,9 @@ local function rebuild(buf, first)
         closed[win] = vim.list_extend(closed[win] or {}, list)
       end
     end
+    -- the file was read again: what was closed in the text there was is
+    -- looked for in the folds of the text there is
+    read, reread[buf] = reread[buf], nil
     if not first.levels then
       relevel(first) -- an answer that came while someone typed: its levels start now
     end
@@ -53,6 +114,26 @@ local function rebuild(buf, first)
   end
   if closed then
     folds.restore(buf, closed)
+    for win, list in pairs(read and read.closed or {}) do
+      if api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == buf then
+        api.nvim_win_call(win, function()
+          -- what is closed now is closed by its place, where another
+          -- fold may be: opened, and only what is found again is closed
+          for _, carried in ipairs(folds.closed(win)) do
+            vim.cmd(("silent! %d,%dfoldopen!"):format(carried.start, carried.stop))
+          end
+          for _, fold in ipairs(list) do
+            local r = counterpart(read.ranges, first.ranges, fold)
+            if r then
+              local s, e = toggle.fold(buf, win, r.s, r.e)
+              if s then
+                folds.close_exact(s, e)
+              end
+            end
+          end
+        end)
+      end
+    end
     api.nvim_exec_autocmds("User", { pattern = "CreaseRebuilt", modeline = false, data = { buf = buf } })
     autofold(buf)
   end
@@ -150,9 +231,6 @@ local function shift(st, start_row, stays, old_rows, new_rows)
   st.ranges, st.owners, st.moved = ranges, owners, true
 end
 
--- fold kinds closed when a file opens, as JetBrains collapses imports
-local autofold_kinds = { imports = true }
-
 local autofolded = {} ---@type table<integer, true?> buffers whose imports have been closed since they were loaded
 
 --- Close the auto-folded kinds in every window showing the buffer: once
@@ -182,7 +260,7 @@ function autofold(buf)
   end
 end
 
-M.gone, M.text_of, M.update, M.shift = gone, text_of, update, shift
+M.gone, M.reread, M.text_of, M.update, M.shift = gone, reread, text_of, update, shift
 M.autofolded, M.autofold = autofolded, autofold
 
 return M
