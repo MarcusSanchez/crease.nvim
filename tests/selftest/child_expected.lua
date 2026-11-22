@@ -9,5 +9,5 @@ lib.run(function(t)
       end)
     end,
   })]])
-  t.check("stopped", child.stop({ "the staged failure" }), 0)
+  t.check("stopped", child.stop({ ["the staged failure"] = "staged" }), 0)
 end)

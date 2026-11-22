@@ -313,7 +313,7 @@ lib.run(function(t)
       clean,
       (tostring(why):gsub(":.*", "")),
     }, { false, "a child Neovim did not quit cleanly" })
-    check(("someone's failing %s: the folds are kept all the same"):format(event), kept(name), true)
+    check(("someone's failing %s: the folds are kept all the same"):format(event), spans_kept(name), "22..30")
   end
 
   -- and saving that fails stops nobody else's exit autocommand: it is
@@ -334,8 +334,13 @@ lib.run(function(t)
   own.lua([[vim.api.nvim_exec_autocmds("BufWritePost", { buffer = 0 }) vim.cmd("messages clear")]])
   t.wait(100)
   check("and not said a second time", own.messages(), "")
-  check("a session whose saving fails leaves cleanly, with that one failure", {
-    pcall(own.stop, { "keeping the closed folds" }),
+  check("the error kept is the directory's", {
+    own.lua(
+      [[return require("crease.guard").errors["keeping the closed folds"]:match("E%d+: Cannot create directory")]]
+    ),
+  }, { "E739: Cannot create directory" })
+  check("a session whose saving fails leaves cleanly, with that failure and no other", {
+    pcall(own.stop, { ["keeping the closed folds"] = "E739: Cannot create directory" }),
   }, { true, 0 })
 
   -- a state file that is not what this plugin wrote: what can be read of
@@ -354,6 +359,8 @@ lib.run(function(t)
   local head, hash = lines[12], vim.fn.sha256(table.concat(lines, "\n", 12, 20))
   vim.list_extend(junk, {
     { start = 12.5, stop = 20.5, head = head, hash = hash },
+    { start = 12.5, stop = 20, head = head, hash = hash },
+    { start = 12, stop = 20.5, head = head, hash = hash },
     { start = 0, stop = 8, head = head, hash = hash },
     { start = 12, stop = 20, head = 5, hash = hash },
   })
@@ -525,6 +532,15 @@ lib.run(function(t)
   local percent = session("pct/a%b.txt")
   check("and each keeps its own", { restored(percent, "one"), closed(percent, "two") }, { true, false })
   percent.stop()
+  -- (a `:` is a character of a name here, and a separator on Windows)
+  if vim.fn.has("win32") == 0 then
+    vim.fn.mkdir("col/a", "p")
+    leave_closed(file("col/a:b.txt"), "one")
+    local under = session(file("col/a/b.txt"))
+    t.wait(400)
+    check("a `:` where another path has a `/`: the other file has none of its folds", closed(under, "one"), false)
+    under.stop()
+  end
 
   -- a path longer than a file's name may be
   local deep = "deep"

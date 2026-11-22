@@ -55,7 +55,7 @@ end
 ---@class tests.Child
 ---@field lua fun(code: string, ...): any run Lua in it, with the arguments as `...`; what the code returns
 ---@field messages fun(): string what it has to say for itself: `:messages`
----@field stop fun(failing?: string[]): integer quit it; its exit status. `failing`: what the plugin in it is expected to have caught an error in (see below), if anything
+---@field stop fun(failing?: table<string, string>): integer quit it; its exit status. `failing`: what the plugin in it is expected to catch an error in as it leaves, each with a piece of the error's text
 
 local children = {} ---@type tests.Child[]
 
@@ -109,23 +109,34 @@ function M.child(opts)
   end
   function child.stop(failing)
     if not status then
+      failing = failing or {}
       local said = child.messages()
       -- An error in an exit autocommand is said nowhere and stops the exit
       -- autocommands after it: the last one leaves a mark, as the suite's
       -- own Neovim does. With the mark goes what the plugin caught an
-      -- error in and kept (crease.guard): it says so later, and as Neovim
-      -- leaves there is no later. And what the child started is listed, to
-      -- end whatever does not end with it.
+      -- error in as Neovim left (crease.guard): it says so later, and by
+      -- then there is no later. What it had caught before is set aside
+      -- first, since it keeps only the first error under each name. And
+      -- what the child started is listed, to end whatever does not end
+      -- with it.
       local left = dir .. "/left"
       local started = child.lua(
         [[
           local left = ...
+          local guard = package.loaded["crease.guard"]
+          local earlier = guard and guard.errors or {}
+          if guard then
+            guard.errors, guard.counts = {}, {}
+          end
           vim.api.nvim_create_autocmd("VimLeave", {
             callback = function()
               local lines = { "left" }
-              local guard = package.loaded["crease.guard"]
-              for what in pairs(guard and guard.errors or {}) do
-                lines[#lines + 1] = what
+              for what in pairs(earlier) do
+                lines[#lines + 1] = "earlier\t" .. what
+              end
+              local now = package.loaded["crease.guard"]
+              for what, err in pairs(now and now.errors or {}) do
+                lines[#lines + 1] = "leaving\t" .. what .. "\t" .. tostring(err):match("^[^\n]*")
               end
               vim.fn.writefile(lines, left)
             end,
@@ -159,15 +170,33 @@ function M.child(opts)
       elseif vim.fn.filereadable(left) == 0 then
         error("a child Neovim did not quit cleanly: an error in an exit autocommand stops the ones after it", 0)
       end
-      local failed = vim.list_slice(vim.fn.readfile(left), 2)
-      local expected = vim.deepcopy(failing or {})
-      table.sort(failed)
-      table.sort(expected)
-      if not vim.deep_equal(failed, expected) then
+      -- what it caught as it left is to be what the suite expects, by name
+      -- and by the error's text; what it had caught before, and the suite
+      -- made it unsay, is to be among those names
+      local caught, wrong = {}, false
+      for _, line in ipairs(vim.list_slice(vim.fn.readfile(left), 2)) do
+        local when, what, err = unpack(vim.split(line, "\t"))
+        if when == "leaving" then
+          caught[#caught + 1] = what .. ": " .. err
+          wrong = wrong or not (failing[what] and err:find(failing[what], 1, true))
+        elseif not failing[what] then
+          error(
+            ("the plugin in a child Neovim had caught an error in [%s] that the suite does not expect"):format(what),
+            0
+          )
+        end
+      end
+      local expected = {}
+      for what, text in pairs(failing) do
+        expected[#expected + 1] = what .. ": " .. text
+      end
+      if wrong or #caught ~= #expected then
+        table.sort(caught)
+        table.sort(expected)
         error(
-          ("the plugin in a child Neovim caught an error in [%s], and was expected to in [%s]"):format(
-            table.concat(failed, ", "),
-            table.concat(expected, ", ")
+          ("the plugin in a child Neovim caught as it left [%s], and was expected to catch [%s]"):format(
+            table.concat(caught, "; "),
+            table.concat(expected, "; ")
           ),
           0
         )
@@ -220,8 +249,18 @@ function M.run(body, deadline)
     -- An error in an exit autocommand is printed nowhere, and it stops the
     -- exit autocommands after it. This one is the last, so the line it logs
     -- says that all of them ran; the runner looks for it.
+    -- (And what the plugin catches an error in from here on, it says to
+    -- nobody: it says so later, and by then there is no later.)
+    local guard = package.loaded["crease.guard"]
+    local before = vim.deepcopy(guard and guard.counts or {})
     vim.api.nvim_create_autocmd("VimLeave", {
       callback = function()
+        local now = package.loaded["crease.guard"]
+        for what, count in pairs(now and now.counts or {}) do
+          if count ~= before[what] then
+            t.log("ERROR: the plugin caught an error as Neovim left, in " .. what)
+          end
+        end
         t.log("QUIT")
       end,
     })

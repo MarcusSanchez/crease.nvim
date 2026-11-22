@@ -74,7 +74,7 @@ lib.run(function(t)
   -- seconds is not known here. The watch that answers one is checked
   -- where a rebuild can be staged: tests/persist_live.lua.)
   t.wait(3000)
-  check("second session: still closed after treesitter settles", second.lua("return vim.fn.foldclosed(11)"), 11)
+  check("second session: still closed three seconds on", second.lua("return vim.fn.foldclosed(11)"), 11)
   check("second session: twice still open", second.lua("return vim.fn.foldclosed(1)"), -1)
   second.stop()
 

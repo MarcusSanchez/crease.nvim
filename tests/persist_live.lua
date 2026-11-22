@@ -70,8 +70,8 @@ lib.run(function(t)
     assert(kept() == spans({ closed }), "kept: " .. kept())
     vim.cmd("bwipeout!")
     server.held = true
+    shown = vim.uv.now() -- (before: the folds kept are closed again while the file is being shown)
     vim.cmd.edit(vim.fn.fnameescape(path))
-    shown = vim.uv.now()
     t.wait(pause or 400)
   end
   local function done()
