@@ -265,7 +265,10 @@ end
 ---@return string? closers, string? rest, integer lnum, string line
 local function closing(f, lnum, line)
   local closers, rest = closer(f.foot, f.filetype)
-  if closers and not closes(line, closers, f.filetype) then
+  -- (a tag's `>` closes the tag the fold's first line opened, whatever
+  -- line the fold line has gone on to by now)
+  local opened = closers and closers:match("^/?>") and f.head or line
+  if closers and not closes(opened, closers, f.filetype) then
     closers, rest = nil, nil
   end
 
@@ -386,7 +389,13 @@ local function tail(f, lnum, line)
   -- (The line leaves that bracket open. One that begins with a bracket
   -- and closes it is the end of the last statement inside: `{3, 4}};`.)
   if not closers and f.foot:match("^%s*[%({%[]") and #unmatched_openers(f.foot, f.filetype) > 0 and f.last > lnum then
-    continue_with(f, f.last, {})
+    -- (with dots, for it is a fold; unless the line has dots already and
+    -- this is the very next line: `f( ... )`, `{` reads `f( ... ) {`)
+    local dotted = false
+    for _, c in ipairs(chunks) do
+      dotted = dotted or (not c[3] and c[1]:find("...", 1, true) ~= nil)
+    end
+    continue_with(f, f.last, {}, dotted and lnum or nil)
     return chunks
   end
 
@@ -394,7 +403,7 @@ local function tail(f, lnum, line)
   if not closers then
     return chunks
   end
-  if closers:match("^[</>]") then
+  if closers:match("^</") or closers:match("^/?>$") then
     -- a closing tag keeps its own colours (the one closer that isn't dim:
     -- `</main>` reads as the tag it is, not as punctuation)
     -- (and what follows it on the line is shown as after a bracket:

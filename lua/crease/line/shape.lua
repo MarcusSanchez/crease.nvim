@@ -3,6 +3,7 @@
 -- opening something. Text alone: no buffer, no tree.
 local M = {}
 
+local languages = require("crease.languages")
 local normalise = require("crease.normalise")
 
 -- closer -> opener; quotes close themselves (multi-line strings fold too)
@@ -15,12 +16,17 @@ local OPENERS = "[%({%[\"'`]"
 --- of the line's code: a comment on it and the text of a string open
 --- nothing, whatever they hold, and what those are is the filetype's.
 local function unmatched_openers(line, filetype)
+  -- (a quote mark opens a string only where it is one of the language's:
+  -- an apostrophe in prose, a lifetime's quote, is none)
+  local strings = languages.syntax(filetype).quote
   line = normalise.code(line, filetype) -- (column for column)
   local stack = {}
   for col = 1, #line do
     local ch = line:sub(col, col)
     local top = stack[#stack] and line:sub(stack[#stack], stack[#stack])
-    if pairs_of[ch] and top == pairs_of[ch] then
+    if (ch == '"' or ch == "'" or ch == "`") and not strings[ch] then
+      -- no string's
+    elseif pairs_of[ch] and top == pairs_of[ch] then
       stack[#stack] = nil -- closes the innermost opener (a quote closes itself)
     elseif ch:match(OPENERS) then
       stack[#stack + 1] = col

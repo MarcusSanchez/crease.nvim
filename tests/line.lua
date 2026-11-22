@@ -145,6 +145,12 @@ lib.run(function(t)
   })
   check("and is drawn as the tag it is, in one piece", piece(chunks(1, 3), "</div>"), { "CreaseText", 3, 0 })
   check("`>>` closes what `<<` opened, and is no tag", reads(7, 9), "let bits = << ... >>")
+  -- (a tag's end keeps its own colour; a closer is dim, each of the two)
+  check("as a closer and no tag's end, each `>` of it is dim", {
+    piece(chunks(7, 9), ">"),
+    piece(chunks(7, 9), ">", 2),
+    piece(chunks(4, 6), "/>"),
+  }, { { "CreaseEllipsis", 9, 0 }, { "CreaseEllipsis", 9, 1 }, { "CreaseText", 6, 0 } })
 
   -- lines indented with tabs: a place in the line is not a place in what is drawn ------------------
 
@@ -605,7 +611,7 @@ lib.run(function(t)
   })
   -- (three quote marks are not two: an empty string on the first line
   -- opened nothing that Python's three would close)
-  file("txt", { "def f(x=''):", "    return '''", "text", "'''", "y = '''", "text", "'''" })
+  file("py", { "def f(x=''):", "    return '''", "text", "'''", "y = '''", "text", "'''" })
   check("three quote marks close what three opened, not what two did", { reads(1, 4), reads(5, 7) }, {
     "def f(x=''): ...",
     "y = ''' ... '''",
@@ -736,6 +742,42 @@ lib.run(function(t)
   -- it stands no deeper than its statement)
   chained, unchain = served({ "int f(a, b)", "int a;", "int b;", "{", "  return a;", "}" }, { { 0, 4 }, { 3, 4 } })
   check("a brace after declarations at its own indent is its function's still", reads(1, 6), "int f(a, b) ... { ... }")
+  unchain()
+  -- a quote mark opens a string only where it is one of the language's:
+  -- an apostrophe in prose, or a lifetime's, is none for a last line to
+  -- close
+  file("md", { "## Don't panic", "", "Some text.", "'Tis the season.", '## 12" single', "text", '"quoted" it ends' })
+  check("prose has no strings: an apostrophe or a quotation mark in a heading opens none", {
+    vim.bo.filetype,
+    reads(1, 4),
+    reads(5, 7),
+  }, { "markdown", "## Don't panic ...", '## 12" single ...' })
+  file("rs", { "fn f<'a>(x: &'a str) -> T {", "    x", "'b: loop {}" })
+  check("nor does a lifetime's quote", reads(1, 3), "fn f<'a>(x: &'a str) -> T { ...")
+  -- a tag's `>` closes the tag the fold's first line opened, whatever
+  -- line the fold line stands on by then
+  chained, unchain = served(
+    { "<Button onClick={() => {", "    go();", "  }}", '  kind="x"', ">", "  Save", "</Button>" },
+    { { 0, 5 }, { 0, 1 }, { 0, 3 }, { 0, 6 }, { 0, 4 } },
+    "tsx"
+  )
+  check(
+    "a tag's `>` is shown though the fold line has gone on past the tag's first line",
+    reads(1, 5),
+    "<Button onClick={() => { ... }} ... >"
+  )
+  unchain()
+  -- (a fold that ends on the line opening a body, with dots in it already,
+  -- has none before that line where it is the very next)
+  chained, unchain = served(
+    { "static int insert(", "    struct node **head,", "    int value", ")", "{", "    return 0;", "}" },
+    { { 0, 2 }, { 4, 5 }, { 0, 5 } }
+  )
+  check(
+    "a head with dots in it already has none before the very next line, the one that opens the body",
+    reads(1, 5),
+    "static int insert( ... ) {"
+  )
   unchain()
   -- dots stand for lines that are hidden. Where the line a fold line goes
   -- on with is the very next one, nothing is hidden between the two: a
