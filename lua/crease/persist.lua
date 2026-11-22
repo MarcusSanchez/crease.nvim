@@ -196,19 +196,15 @@ local function signature(buf, win, saved)
   return table.concat(parts, ",")
 end
 
---- The window whose folds are the file's: the current one if it shows the
---- buffer, else the one entered last of those that do, in any tab page.
+--- The window whose folds are the file's: of those that show the buffer,
+--- in any tab page, the one entered last (the current one, if it does).
 ---@return integer?
 local function window_of(buf)
-  local current, best = vim.api.nvim_get_current_win(), nil
+  local best
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     local w = windows[win]
-    if w and w.buf == buf and real_window(win) and not vim.wo[win].diff then
-      if win == current then
-        return win
-      elseif not best or w.used > windows[best].used then
-        best = win
-      end
+    if w and w.buf == buf and real_window(win) and (not best or w.used > windows[best].used) then
+      best = win
     end
   end
   return best

@@ -168,6 +168,16 @@ lib.run(function(t)
   check("a fold kept is closed again", restored(skip, "one"), true)
   skip.lua([[vim.cmd("split")]])
   check("a split starts as a copy of its window: the fold is closed in it", closed(skip, "one"), true)
+  -- (as a copy: what was opened by hand in that window is open in the
+  -- split, and is not closed from what is kept)
+  skip.lua([[
+    vim.cmd("close")
+    vim.cmd("normal! zR")
+    vim.cmd("split")
+  ]])
+  t.wait(400)
+  check("opened by hand, then split: it is open in the split too", closed(skip, "one"), false)
+  skip.lua(close, "one")
   -- named after it was taken up: what is open in it is not what is kept
   skip.lua('vim.cmd("normal! zR")\nvim.w.preview = true\n' .. save)
   check("a window the options name: what is open in it is not what is kept", kept("skip.txt"), true)
