@@ -97,6 +97,30 @@ lib.run(function(t)
     opens_block("if a then -- end", "lua"),
     opens_block("echo hi # do", "sh"),
   }, { false, false, true, false })
+  -- a keyword is a whole name: one inside a longer name is none
+  local named = {}
+  for _, case in ipairs({
+    { "lua: `end` at the end of a name", "lua", { "local function clip(range_end)", "  return 1", "end" } },
+    { "lua: `end` after an underscore, in a call", "lua", { "function f()", "  the_end()", "end" } },
+    { "lua: `end` with a digit after it", "lua", { "function f()", "  x = t.end1", "end" } },
+    { "sh: `done` at the end of a name", "sh", { "for f in *; do", "  n_done=1", "done" } },
+    { "sh: `fi` at the start of a name", "sh", { "if a; then", "  fi_count=1", "fi" } },
+  }) do
+    if not grown(case[3], case[2]) then
+      named[#named + 1] = case[1]
+    end
+  end
+  check("a keyword inside a longer name is no keyword", named, {})
+  local closing_keyword = require("crease.normalise").closing_keyword
+  check("nor does a line that starts with such a name start with a closing word, or open a block", {
+    closing_keyword("end_row = 1", "lua") == nil,
+    closing_keyword("  end1()", "lua") == nil,
+    closing_keyword("end", "lua"),
+    closing_keyword("  end)", "lua"),
+    closing_keyword("fi;", "sh"),
+    opens_block("local do_it = 1", "lua"),
+    opens_block("x = function()", "lua"),
+  }, { true, true, "end", "end", "fi", false, true })
   -- a statement whose `{` wrapped onto a later line: the head is a fold of
   -- its own, through the line the body starts on
   check(

@@ -687,6 +687,10 @@ lib.run(function(t)
     "when x:  # don't ...",
   })
   let_go()
+  -- (a last line that starts with a name which begins as a closing word
+  -- does: no closer)
+  file("lua", { "x = function()", "  y()", "end_of_it()" })
+  check("lua: a name that begins with `end` closes nothing on the fold line", reads(1, 3), "x = function() ...")
   -- a quote that ends a string on the first line opens nothing
   file("txt", { "import a from 'a'", "import b from 'b'", "x = 'a'", "  .y", "  .z" })
   check("imports that end in a quote are a run of imports", reads(1, 2), "import ...")

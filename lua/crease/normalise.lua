@@ -126,9 +126,10 @@ function M.code(text, filetype)
   return code(text, languages.syntax(filetype))
 end
 
---- The word a line starts with, when it is one.
+--- The word a line starts with, when it is one: a whole name (the `end`
+--- of `end_row` is no word of its own).
 local function leading_word(text)
-  return text:match("^%s*(%a+)%f[%A]")
+  return text:match("^%s*([%a_][%w_]*)")
 end
 
 --- The closing bracket a line starts with, if any, or the closing
@@ -315,7 +316,8 @@ local function balance(lines, first, last, kw, syn)
       net = net + ((ch == "(" or ch == "[" or ch == "{") and 1 or -1)
     end
     if kw then
-      for word in text:gmatch("%f[%a]%a+%f[%A]") do
+      -- (whole names: `range_end` and `end1` hold no `end`)
+      for word in text:gmatch("%f[%w_][%a_][%w_]*") do
         if kw.open[word] then
           net = net + 1
         elseif kw.close[word] then
