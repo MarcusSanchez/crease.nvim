@@ -63,6 +63,12 @@ lib.run(function(t)
     { "go: a raw string that ends in a backslash", "go", { "f(", "  `\\`, `)`,", ")" } },
     { "rust: a lifetime's quote opens no string", "rust", { "fn f<'a>(x: &'a str) -> Vec<(", "    i32,", ")> {" } },
     { "c: a character that is a quote, escaped", "c", { "f(", "  '\\'', ')',", ")" } },
+    { "c: a character that is a double quote, escaped", "c", { "f(", '  \'\\"\', ")",', ")" } },
+    {
+      "sh: a backslash that ends a string in single quotes escapes nothing",
+      "sh",
+      { "f() {", "  echo 'a\\' ')'", "}" },
+    },
   }) do
     if not grown(case[3], case[2]) then
       counted[#counted + 1] = case[1]
@@ -77,6 +83,11 @@ lib.run(function(t)
   check(
     "lua: a comment in long brackets that closes on its line opens nothing: a closed range does not grow",
     shapes({ { 0, 1 } }, { "x = {} --[[ a ]]", "y = 1", "}" }, "lua"),
+    "1..2"
+  )
+  check(
+    "lua: `--` in a string in long brackets begins no comment: the brackets pair on their line",
+    shapes({ { 0, 1 } }, { "x = f([[git log --oneline]])", "y = 1", "}" }, "lua"),
     "1..2"
   )
   local opens_block = require("crease.normalise").opens_block

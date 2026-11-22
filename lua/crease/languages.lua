@@ -28,7 +28,7 @@ local config = require("crease.config")
 ---@field strings string[]
 ---@field quote table<string, true> the quote marks, as a set
 ---@field raw table<string, true> the quote marks between which a backslash escapes nothing
----@field long true? a comment may open long brackets that close lines below (Lua's `--[[`)
+---@field long true? the language has Lua's long brackets: a string stands between them, and a comment may open them and close them lines below
 ---@field marks string a pattern for the first character of anything a comment or a string begins with
 
 ---@class crease.Language
@@ -72,8 +72,9 @@ languages.bash, languages.zsh = languages.sh, languages.sh
 local function syntax(comment, strings, more)
   local s = { comment = comment, strings = strings, quote = set(strings) }
   s.raw, s.long = more and more.raw or { ["`"] = true }, more and more.long or nil
-  -- (a quote mark that is no string's may still be a character's)
-  local first, class = { ["'"] = true }, {}
+  -- (a quote mark that is no string's may still be a character's; and
+  -- long brackets may hold a string)
+  local first, class = { ["'"] = true, ["["] = s.long }, {}
   for _, mark in ipairs(strings) do
     first[mark] = true
   end

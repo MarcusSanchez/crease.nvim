@@ -96,6 +96,15 @@ local function code(text, syn)
         blank(at, close)
         after = close + 1
       end
+    elseif syn.long and ch == "[" then
+      -- (Lua: a string in long brackets that close on the line. What it
+      -- holds is no code, two dashes least of all)
+      local level = text:match("^%[(=*)%[", at)
+      local close = level and text:find("]" .. level .. "]", at + 2 + #level, true)
+      if close then
+        blank(at + 1 + #level, close)
+        after = close + 2 + #level
+      end
     elseif ch == "'" then
       local close = text:match("^'\\.()'", at) or text:match("^'[^\\']()'", at)
       if close then
