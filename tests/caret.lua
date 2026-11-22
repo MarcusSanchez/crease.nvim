@@ -177,7 +177,11 @@ lib.run(function(t)
   --- The signature folded, the caret on a place of it.
   local function from(lnum, col)
     vim.cmd("normal! zR")
-    assert(require("crease.folds").close_exact(1, 4), "no fold of the signature")
+    -- (after a line was put back the folds are a moment in coming)
+    local there = vim.wait(2000, function()
+      return require("crease.folds").close_exact(1, 4)
+    end, 10)
+    assert(there, "no fold of the signature")
     vim.api.nvim_win_set_cursor(0, { lnum, col })
     caret.refresh()
   end
@@ -222,12 +226,16 @@ lib.run(function(t)
   local function line4()
     return vim.fn.getline(4)
   end
-  local function fresh()
-    vim.api.nvim_buf_set_lines(0, 3, 4, false, { signature })
+  --- A line of the file as it was, and the server's answer for it in.
+  local function put(lnum, text)
+    vim.api.nvim_buf_set_lines(0, lnum - 1, lnum, false, { text })
     vim.wait(2000, function()
       return require("crease.ranges").has(0)
     end, 5)
     t.wait(30)
+  end
+  local function fresh()
+    put(4, signature)
   end
   from(4, 8)
   press("2r_")
@@ -297,6 +305,16 @@ lib.run(function(t)
   caret.refresh()
   press("3x")
   check("3x from before a tab in the line: three characters, the tab one of them", vim.fn.getline(2), "\t z")
+  vim.cmd("silent undo")
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 2Gzc")
+  vim.api.nvim_win_set_cursor(0, { 2, 3 })
+  caret.refresh()
+  press("X")
+  check("X after a tab in the line: the tab, the caret on its character still", { vim.fn.getline(2), cursor() }, {
+    "\txy z",
+    "2:2",
+  })
   vim.cmd("silent! bwipeout!")
   -- a count stops at the end of the caret's own line, also where the fold
   -- line runs straight on with the next line (`foo` and `.bar`)
@@ -318,8 +336,18 @@ lib.run(function(t)
     vim.fn.getline(2),
     vim.fn.foldclosed(1),
   }, { "x = fo", "  .bar(() => {", 1 })
-  -- off a fold the keys are Vim's own
+  -- nor does X take what is hidden before a line's first drawn character
   vim.cmd("silent undo")
+  vim.cmd("normal! zR")
+  assert(require("crease.folds").close_exact(1, 4), "no fold of the chain")
+  vim.api.nvim_win_set_cursor(0, { 2, 2 })
+  caret.refresh()
+  press("X")
+  check("X on the first drawn character of a line: nothing of the indent hidden before it", {
+    vim.fn.getline(1),
+    vim.fn.getline(2),
+  }, { "x = foo", "  .bar(() => {" })
+  -- off a fold the keys are Vim's own
   vim.cmd("normal! zR")
   vim.api.nvim_win_set_cursor(0, { 3, 4 })
   press("x")
@@ -336,6 +364,15 @@ lib.run(function(t)
     { vim.fn.getline(4), vim.fn.getreg('"') },
     { "  ;", "ZZ" }
   )
+  vim.fn.setreg("-", "MM")
+  vim.fn.setreg("0", "YY")
+  press("x")
+  check("x on an open line: where Vim's x puts it, register 0 left alone", {
+    vim.fn.getline(4),
+    vim.fn.getreg('"'),
+    vim.fn.getreg("-"),
+    vim.fn.getreg("0"),
+  }, { "  ", ";", ";", "YY" })
   vim.cmd("silent! bwipeout!")
   server.ranges = standin.ranges({ { 0, 2 }, { 3, 4 } })
   vim.cmd.edit("sig.sfx")
@@ -371,28 +408,190 @@ lib.run(function(t)
   press("r<Tab>")
   check("r and Tab: a tab", line4(), ") (int, \trror) {")
   fresh()
-  -- KNOWN LIMIT, not the behaviour wanted. The caret's x is no change of
-  -- Vim's own: nothing is yanked, and `.` repeats the change made before
-  -- it. Where that was an x off a fold, Vim's x on a closed fold takes the
-  -- whole fold.
-  vim.fn.setreg('"', "ZZ")
+  -- The edits are changes as Vim's own are. What x and X take goes where
+  -- Vim puts it: the register named, or the small-delete register with
+  -- the unnamed one pointing at it, and register 0 left alone.
+  vim.fn.setreg("-", "MM")
+  vim.fn.setreg("0", "YY")
   from(4, 8)
   press("x")
-  check("known limit: x on the caret yanks nothing", { line4(), vim.fn.getreg('"') }, { ") (int, rror) {", "ZZ" })
+  check("x on the caret: the character goes where Vim's x puts it", {
+    line4(),
+    vim.fn.getreg('"'),
+    vim.fn.getreg("-"),
+    vim.fn.getreg("0"),
+  }, { ") (int, rror) {", "e", "e", "YY" })
+  check("and its place is the place of the last change", {
+    vim.fn.getpos("'[")[2] .. ":" .. vim.fn.getpos("'[")[3],
+    vim.fn.getpos("']")[2] .. ":" .. vim.fn.getpos("']")[3],
+  }, { "4:9", "4:9" })
   fresh()
+  from(4, 3)
+  press('"ax')
+  press(".")
+  check('"ax on the caret, then `.`: into the register named, both times', { line4(), vim.fn.getreg("a") }, {
+    ") (t, error) {",
+    "n",
+  })
+  press('"Ax')
+  check('"Ax: added to it', { line4(), vim.fn.getreg("a") }, { ") (, error) {", "nt" })
+  fresh()
+  from(4, 8)
+  press("x")
+  press("p")
+  check("x and Vim's own p on the caret: the two characters change places, the fold closed", {
+    line4(),
+    vim.fn.foldclosed(1),
+  }, { ") (int, reror) {", 1 })
+  fresh()
+  -- and `.` repeats them, with the count it is given
+  from(4, 8)
+  press("x")
+  press(".")
+  check("x on the caret, then `.`: the next character too, the fold closed", { line4(), at(), vim.fn.line("$") }, {
+    ") (int, ror) {",
+    { 1, "4:8" },
+    6,
+  })
+  press("2.")
+  check("`2.`: two characters", line4(), ") (int, r) {")
+  press(".")
+  check("and `.` after it: two again", { line4(), at() }, { ") (int,  {", { 1, "4:8" } })
+  fresh()
+  from(4, 8)
+  press("r_")
+  press("l")
+  press(".")
+  check("r on the caret, a step, then `.`: the same character put there", { line4(), at() }, {
+    ") (int, __ror) {",
+    { 1, "4:9" },
+  })
+  press("l")
+  press("3.")
+  check("`3.` after an r: three characters replaced, the caret on the last", { line4(), at() }, {
+    ") (int, _____) {",
+    { 1, "4:12" },
+  })
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 5, 1 })
+  press(".")
+  check("and `.` on an open line after it: Vim's own r there, three times", vim.fn.getline(5), "\t___urn a")
+  put(5, "\treturn a")
+  fresh()
+  from(4, 8)
+  press("X")
+  press(".")
+  check("X on the caret, then `.`: the two characters before it", { line4(), at() }, { ") (interror) {", { 1, "4:6" } })
+  fresh()
+  -- an r that puts nothing in is no edit to repeat
+  from(4, 8)
+  press("x")
+  press("r<Left>")
+  press(".")
+  check("x, an r with a key that is no character, then `.`: the x again", line4(), ") (int, ror) {")
+  fresh()
+  -- `.` on a closed fold that has no caret does nothing
+  from(4, 8)
+  press("x")
+  vim.api.nvim_win_set_cursor(0, { 2, 3 })
+  caret.cell_at(vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf(), 1) -- (as a redraw would: the caret is gone)
+  press(".")
+  check("`.` on a closed fold with no caret: nothing", { line4(), vim.fn.getline(2), vim.fn.line("$") }, {
+    ") (int, rror) {",
+    "\ta int,",
+    6,
+  })
+  fresh()
+  -- nor on another closed fold than the caret's (in a macro, say: no
+  -- caret has arrived there)
+  from(4, 8)
+  press("x")
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 5, 1 })
+  vim.cmd("normal! zc")
+  press(".")
+  local other = vim.fn.foldclosed(5)
+  check("`.` on another closed fold than the caret's: nothing", {
+    other ~= -1 and other ~= 1,
+    line4(),
+    vim.fn.getline(5),
+  }, { true, ") (int, rror) {", "\treturn a" })
+  fresh()
+  -- x with no caret is on the character the cursor's place stands for:
+  -- the fold line's first, for a cursor on a hidden line
+  vim.cmd("normal! zR")
+  assert(require("crease.folds").close_exact(1, 4), "no fold of the signature")
+  vim.api.nvim_win_set_cursor(0, { 2, 3 })
+  caret.cell_at(vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf(), 1)
+  press("x")
+  check("x with the cursor on a hidden line and no caret: the fold line's first character", {
+    vim.fn.getline(1),
+    vim.fn.getline(2),
+    at(),
+  }, { "unc h(", "\ta int,", { 1, "1:0" } })
+  -- and the fold stays closed, with its caret, when the server has
+  -- answered for the changed text
+  t.wait(300)
+  check("after the server's answer for it: the fold closed, the caret there", {
+    vim.fn.foldclosed(1),
+    caret.cell_at(vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf(), 1),
+  }, { 1, 1 })
+  put(1, "func h(")
+  -- a change Vim refuses leaves the fold closed, and is said
+  from(4, 8)
+  vim.cmd("normal! m'")
+  vim.bo.modifiable = false
+  local changed, why = pcall(caret.edit, "x")
+  vim.bo.modifiable = true
+  check("x where nothing may be changed: Vim's error, the fold closed", {
+    changed,
+    tostring(why):match("E21") ~= nil,
+    line4(),
+    vim.fn.foldclosed(1),
+  }, { false, true, signature, 1 })
+  check("the edits are what `.` repeats", vim.go.operatorfunc, "v:lua.require'crease.caret'.again")
+  -- a window scrolled sideways stays where it is
+  vim.wo.wrap = false
+  put(4, ") (int, error, " .. ("y"):rep(150) .. ") {")
+  from(4, 160)
+  local leftcol = vim.fn.winsaveview().leftcol
+  from(4, 150)
+  press("x")
+  check("x in a window scrolled sideways: the view stays", { leftcol > 0, vim.fn.winsaveview().leftcol - leftcol }, {
+    true,
+    0,
+  })
+  vim.wo.wrap = true
+  fresh()
+  -- and with the caret switched off
+  crease.setup({ caret = { enabled = false } })
+  from(4, 8)
+  press("x")
+  press(".")
+  check("the caret switched off: `.` on a closed fold does nothing", { line4(), vim.fn.line("$") }, {
+    ") (int, rror) {",
+    6,
+  })
+  crease.setup()
+  fresh()
+  -- an x off a fold, then `.` on a caret: that character, not the fold
+  -- (Vim's own x on a closed fold takes the whole fold)
   vim.cmd("normal! zR")
   vim.api.nvim_win_set_cursor(0, { 5, 1 })
   press("x")
   from(4, 8)
-  press("x")
-  local report = vim.o.report
-  vim.o.report = 9999
   press(".")
-  vim.o.report = report
-  check("known limit: `.` after x on the caret repeats an earlier x, on the whole closed fold", {
+  check("x on an open line, then `.` on the caret: the caret's character", {
+    line4(),
+    vim.fn.getline(5),
     vim.fn.line("$"),
-    vim.fn.getline(1),
-  }, { 2, "\teturn a" })
+    vim.fn.foldclosed(1),
+  }, { ") (int, rror) {", "\teturn a", 6, 1 })
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 5, 1 })
+  press(".")
+  check("and `.` on an open line after it: Vim's own x there", vim.fn.getline(5), "\tturn a")
+  put(5, "\treturn a")
   -- characters two columns wide
   vim.cmd("silent! bwipeout!")
   vim.fn.writefile({ "a", "\t\230\151\165\230\156\172\232\170\158 x", "\tc", "d" }, "wide.txt")

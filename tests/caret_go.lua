@@ -509,6 +509,15 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   moved()
   check("insert on a chain fold: folded again", s.span(5) .. " " .. vim.fn.getline(8), "5..10 ) (int, Xerror) {")
   check("caret after the inserted character", drawn(), "e")
+  -- x on a chain fold, and `.` after it: one character each, and the chain
+  -- folded as it was
+  key("x")
+  key(".")
+  check(
+    "x and `.` on a chain fold: two characters, the chain folded again",
+    s.span(5) .. " " .. vim.fn.getline(8) .. " " .. drawn(),
+    "5..10 ) (int, Xror) { r"
+  )
   -- (innermost first: with the outer one closed first, the ones inside
   -- it could not be reached)
   vim.cmd("normal! 5Gzo")

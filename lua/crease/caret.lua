@@ -698,6 +698,55 @@ local function caret_at_cursor(win, buf)
   end
 end
 
+-- opening the folds over a place, and closing them again ---------------------------
+
+---@class crease.caret.Reclose folds opened at the cursor, to close again after
+---@field buf integer
+---@field folds { [1]: integer, [2]: integer }[] outermost first, as opened
+---@field lines integer the buffer's line count then (the folds' ends move with it)
+
+--- Open the closed folds at the cursor level by level; the folds opened,
+--- outermost first, or nil when the line wasn't folded.
+---@return crease.caret.Reclose?
+local function reveal(win, buf)
+  local lnum = api.nvim_win_get_cursor(win)[1]
+  if vim.fn.foldclosed(lnum) == -1 then
+    return
+  end
+  local r = { buf = buf, folds = {}, lines = api.nvim_buf_line_count(buf) }
+  api.nvim_win_call(win, function()
+    for _ = 1, 20 do
+      local start = vim.fn.foldclosed(lnum)
+      if start == -1 then
+        break
+      end
+      r.folds[#r.folds + 1] = { start, vim.fn.foldclosedend(lnum) }
+      vim.cmd(("silent! %dfoldopen"):format(lnum))
+    end
+  end)
+  return r
+end
+
+--- Close again the folds reveal() opened, innermost first: closing the
+--- outer one alone can't be done while its inner folds are open.
+---@param r crease.caret.Reclose
+local function close_again(win, buf, r)
+  local delta = api.nvim_buf_line_count(buf) - r.lines
+  local folds = require("crease.folds")
+  api.nvim_win_call(win, function()
+    for i = #r.folds, 1, -1 do
+      local s, e = ranges.fold(buf, win, r.folds[i][1] - 1, r.folds[i][2] + delta - 1)
+      if not s and not ranges.has(buf) then
+        s, e = r.folds[i][1], r.folds[i][2] + delta -- treesitter's folds: no ownership to settle
+      end
+      trace(("re-close: %d..%d -> %s..%s"):format(r.folds[i][1], r.folds[i][2] + delta, tostring(s), tostring(e)))
+      if s then
+        folds.close_exact(s, e)
+      end
+    end
+  end)
+end
+
 -- editing -------------------------------------------------------------------------
 
 --- Whether what was typed after r is no character to put into a line: a
@@ -707,24 +756,58 @@ local function no_character(ch)
   return not byte or byte == 128 or (#ch == 1 and (byte < 32 or byte == 127) and ch ~= "\t")
 end
 
---- x / X / r on a caret: the character it stands for is deleted (the
---- count of them to the right / left, within the drawn text of that
---- line) or replaced, the fold stays closed and the caret stays. Off a
---- caret they are Vim's own.
-function M.edit(key)
-  local count = vim.v.count1
+--- The register named with the key, as the start of a Normal command:
+--- nothing for the default one. (Named, the unnamed register is another
+--- thing to Vim: `""x` writes register 0, and x alone the small-delete
+--- register.)
+local function register()
+  local clipboard = vim.opt.clipboard:get()
+  local default = vim.list_contains(clipboard, "unnamedplus") and "+"
+    or vim.list_contains(clipboard, "unnamed") and "*"
+    or '"'
+  return vim.v.register == default and "" or '"' .. vim.v.register
+end
+
+local last ---@type { key: string, ch: string? }? the last edit made here, for `.`
+local planting = false
+
+--- Make `.` come back to the edit. What `.` repeats is the last command
+--- that changed something: here Vim's own x, which on a closed fold
+--- takes the whole fold. So an operator is run after it, with a function
+--- that does nothing this once and makes the edit when `.` calls it. The
+--- operator moves the cursor on a closed fold, and sets the marks of the
+--- last change: both are put back. (It changes mode too, and the caret's
+--- record does not outlive a change of mode with the cursor elsewhere:
+--- the caret is placed after this, not before.)
+local function plant(key, ch, reg, count)
+  last = { key = key, ch = ch }
+  local view = vim.fn.winsaveview()
+  local from, to = vim.fn.getpos("'["), vim.fn.getpos("']")
+  vim.go.operatorfunc = "v:lua.require'crease.caret'.again"
+  planting = true
+  pcall(vim.cmd, "normal! " .. reg .. count .. "g@l")
+  planting = false
+  vim.fn.setpos("'[", from)
+  vim.fn.setpos("']", to)
+  vim.fn.winrestview(view)
+end
+
+--- x / X / r where the cursor is. On a caret the character it stands for
+--- is deleted (the count of them to the right / left, within the drawn
+--- text of that line) or replaced, the fold stays closed and the caret
+--- stays. Vim's own key makes the change, on the character's place in
+--- the buffer, with the folds over it opened for it and closed again (on
+--- a closed fold Vim's x takes the whole fold): what is deleted goes
+--- where Vim puts it. Off a closed fold the key is Vim's own. Either way
+--- `.` is made to repeat it.
+---@param reg string from register()
+local function apply(key, ch, count, reg)
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   local lnum = api.nvim_win_get_cursor(win)[1]
   local start = vim.fn.foldclosed(lnum)
-  local ch
-  if key == "r" then
-    ch = vim.fn.getcharstr()
-    if ch == "\27" then
-      return
-    end
-  end
   if start == -1 then
-    vim.cmd("normal! " .. '"' .. vim.v.register .. count .. key .. (ch or ""))
+    vim.cmd("normal! " .. reg .. count .. key .. (ch or ""))
+    plant(key, ch, reg, count)
     return
   end
   -- (r and Enter breaks the line in Vim: not on a closed fold's line)
@@ -761,7 +844,7 @@ function M.edit(key)
     if not same_line(first - 1) then
       return
     end
-    first, last = character(first - 1)
+    first = character(first - 1)
     while n < count and same_line(first - 1) do
       first, n = character(first - 1), n + 1
     end
@@ -774,9 +857,20 @@ function M.edit(key)
       return -- fewer characters than the count: Vim replaces none
     end
   end
-  local from, to = cells[first].col, cells[last].col + #cells[last].ch
-  local row = cell.lnum - 1
-  api.nvim_buf_set_text(buf, row, from, row, to, { key == "r" and ch:rep(n) or "" })
+  api.nvim_win_set_cursor(win, { cell.lnum, cell.col })
+  local opened = reveal(win, buf)
+  local ok, err = pcall(vim.cmd, "normal! " .. reg .. n .. key .. (ch or ""))
+  if opened then
+    close_again(win, buf, opened)
+  end
+  if not ok then
+    error(err, 0)
+  end
+  plant(key, ch, reg, count)
+  if vim.fn.foldclosed(start) ~= start then
+    return -- (the change left no fold to close there: no caret)
+  end
+  stop = vim.fn.foldclosedend(start)
   cells = cells_of(buf, start, stop)
   -- (after r, on the last character replaced, as Vim's cursor is)
   local target = nearest(cells, math.min(first + (key == "r" and n - 1 or 0), #cells), -1)
@@ -785,43 +879,48 @@ function M.edit(key)
   end
 end
 
--- insert and visual mode round trips ---------------------------------------------
+--- x / X / r on a caret, and Vim's own off a closed fold: with the count
+--- and the register typed. `.` repeats it.
+function M.edit(key)
+  local ch
+  if key == "r" then
+    ch = vim.fn.getcharstr()
+    if ch == "\27" then
+      return
+    end
+  end
+  apply(key, ch, vim.v.count1, register())
+end
 
----@class crease.caret.Reclose folds opened at the cursor for insert or visual mode, to close again after
----@field buf integer
----@field folds { [1]: integer, [2]: integer }[] outermost first, as opened
----@field lines integer the buffer's line count then (the folds' ends move with it)
+--- What `.` runs after an edit (it is the 'operatorfunc'): the edit again,
+--- with the count and the register `.` has. An operator on a closed fold
+--- starts from the fold's first line, so the caret's record says where
+--- the caret was; a closed fold with no caret is left alone.
+function M.again()
+  if planting or not last then
+    return
+  end
+  local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
+  local start = vim.fn.foldclosed(api.nvim_win_get_cursor(win)[1])
+  if start ~= -1 then
+    local st = states[win]
+    if not (config.options.caret.enabled and st and st.buf == buf and st.start == start) then
+      return
+    end
+    api.nvim_win_set_cursor(win, { st.lnum, st.col })
+  end
+  apply(last.key, last.ch, vim.v.count1, register())
+end
+
+-- insert and visual mode round trips ---------------------------------------------
 
 -- Insert mode opens the folds under the cursor (Vim does, on entering
 -- it), and v opens them to show the selection; what the caret was on
 -- closes again when that mode ends, with the caret back where the
 -- cursor is. The folds are opened one level at a time so each is known
--- and can be put back exactly, innermost first: closing the outer one
--- alone can't be done while its inner folds are open.
+-- and can be put back exactly, innermost first.
 local reclose = {} ---@type table<integer, crease.caret.Reclose> after insert mode
 local reclose_visual = {} ---@type table<integer, crease.caret.Reclose> after visual mode
-
---- Open the closed folds at the cursor level by level; the folds opened,
---- outermost first, or nil when the line wasn't folded.
----@return crease.caret.Reclose?
-local function reveal(win, buf)
-  local lnum = api.nvim_win_get_cursor(win)[1]
-  if vim.fn.foldclosed(lnum) == -1 then
-    return
-  end
-  local r = { buf = buf, folds = {}, lines = api.nvim_buf_line_count(buf) }
-  api.nvim_win_call(win, function()
-    for _ = 1, 20 do
-      local start = vim.fn.foldclosed(lnum)
-      if start == -1 then
-        break
-      end
-      r.folds[#r.folds + 1] = { start, vim.fn.foldclosedend(lnum) }
-      vim.cmd(("silent! %dfoldopen"):format(lnum))
-    end
-  end)
-  return r
-end
 
 --- Close the folds again once Vim is idle: the keys a mapping still has
 --- queued (an Esc mapped to stay where it is jumps to the `^ mark, and
@@ -833,20 +932,7 @@ local function reclose_later(win, buf, r)
       if not (api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == buf) then
         return
       end
-      local delta = api.nvim_buf_line_count(buf) - r.lines
-      local folds = require("crease.folds")
-      api.nvim_win_call(win, function()
-        for i = #r.folds, 1, -1 do
-          local s, e = ranges.fold(buf, win, r.folds[i][1] - 1, r.folds[i][2] + delta - 1)
-          if not s and not ranges.has(buf) then
-            s, e = r.folds[i][1], r.folds[i][2] + delta -- treesitter's folds: no ownership to settle
-          end
-          trace(("re-close: %d..%d -> %s..%s"):format(r.folds[i][1], r.folds[i][2] + delta, tostring(s), tostring(e)))
-          if s then
-            folds.close_exact(s, e)
-          end
-        end
-      end)
+      close_again(win, buf, r)
       caret_at_cursor(win, buf)
     end,
   })
