@@ -27,7 +27,9 @@ local autofold_kinds = { imports = true }
 
 --- What was closed in a buffer when its file was read again (changed on
 --- disk), and the server's folds of the text there was: no event comes
---- before the text is replaced, and nothing else is left of it.
+--- before the text is replaced, and nothing else is left of it. (It was
+--- opened there and then: Vim would have carried it across by its place,
+--- where other lines may be now.)
 local reread = {} ---@type table<integer, { ranges: crease.Range[], closed: table<integer, crease.Fold[]> }>
 
 --- The range among `now` that is what a fold was among `before`: one with
@@ -90,6 +92,9 @@ local function rebuild(buf, first)
   local closed, read
   -- (the server may have gone, or taken its answer back, while this waited)
   if first and states[buf] == first and first.ranges then
+    -- (a word before what is closed is read, for whoever closes folds of
+    -- its own accord and may have some to put back first)
+    api.nvim_exec_autocmds("User", { pattern = "CreaseRebuilding", modeline = false, data = { buf = buf } })
     closed = folds.snapshot(buf)
     -- a server that went and is back (restarted) with the text as it was:
     -- what was closed when it went is closed again
@@ -117,11 +122,6 @@ local function rebuild(buf, first)
     for win, list in pairs(read and read.closed or {}) do
       if api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == buf then
         api.nvim_win_call(win, function()
-          -- what is closed now is closed by its place, where another
-          -- fold may be: opened, and only what is found again is closed
-          for _, carried in ipairs(folds.closed(win)) do
-            vim.cmd(("silent! %d,%dfoldopen!"):format(carried.start, carried.stop))
-          end
           for _, fold in ipairs(list) do
             local r = counterpart(read.ranges, first.ranges, fold)
             if r then

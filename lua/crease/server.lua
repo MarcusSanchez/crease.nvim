@@ -116,6 +116,7 @@ local function apply(buf, st)
     -- nothing from any server (taplo answers so): treesitter's folds
     -- stay, or come back if a server had folded the buffer until now
     st.ranges, st.levels, st.moved, st.owners = nil, nil, nil, {}
+    rebuild.reread[buf] = nil -- (nor are folds of an earlier text looked for in a later answer)
     if not first then
       update(buf)
     end

@@ -106,6 +106,22 @@ lib.run(function(t)
   local function kept(name, dir)
     return vim.fn.filereadable(state_of(name, dir)) == 1
   end
+  --- What is kept for a file, as "2..10 12..20", by the lines.
+  local function spans_kept(name)
+    if not kept(name) then
+      return "nothing"
+    end
+    local list = vim.json.decode(table.concat(vim.fn.readfile(state_of(name)), "\n"))
+    table.sort(list, function(a, b)
+      return a.start < b.start
+    end)
+    return table.concat(
+      vim.tbl_map(function(fold)
+        return fold.start .. ".." .. fold.stop
+      end, list),
+      " "
+    )
+  end
   --- A session on the file that closes the block named and leaves.
   local function leave_closed(name, block_name, init)
     local child = lib.child({ init = init or 'require("crease").setup()', args = { name } })
@@ -135,9 +151,13 @@ lib.run(function(t)
   check("switched off, what was kept stays as it was", { restored(on, "one"), closed(on, "two") }, { true, false })
   on.stop()
 
-  -- a window that is not the user's view of the file: what is closed in
-  -- it is not what is kept. Which windows those are is for the options to
-  -- say; a floating window by default.
+  -- A window that is not the user's view of the file: what is closed in
+  -- it is not what is kept, and nothing kept is closed in it. Which
+  -- windows those are is for the options to say; a floating window by
+  -- default. (A window made on a file that is shown already starts as a
+  -- copy of the one that shows it, and is taken up as it is made.)
+  local load = [[require("crease.persist").load(0, vim.api.nvim_get_current_win())]]
+  local save = [[require("crease.persist").save(0, vim.api.nvim_get_current_win())]]
   leave_closed(file("skip.txt"), "one")
   local skip = lib.child({
     init = [[require("crease").setup({ persist = { skip_window = function(win)
@@ -146,48 +166,55 @@ lib.run(function(t)
     args = { "skip.txt" },
   })
   check("a fold kept is closed again", restored(skip, "one"), true)
-  -- (a split starts with the folds of the window it was split from)
-  local load = [[require("crease.persist").load(0, vim.api.nvim_get_current_win())]]
-  local save = [[require("crease.persist").save(0, vim.api.nvim_get_current_win())]]
-  skip.lua([[vim.cmd("split | normal! zR") vim.w.preview = true
-]] .. load)
-  t.wait(400)
-  check("a window the options name: nothing is closed in it", closed(skip, "one"), false)
-  skip.lua(save)
+  skip.lua([[vim.cmd("split")]])
+  check("a split starts as a copy of its window: the fold is closed in it", closed(skip, "one"), true)
+  -- named after it was taken up: what is open in it is not what is kept
+  skip.lua('vim.cmd("normal! zR")\nvim.w.preview = true\n' .. save)
   check("a window the options name: what is open in it is not what is kept", kept("skip.txt"), true)
-  skip.lua("vim.w.preview = nil\n" .. load)
-  check("the same window, no longer named: the fold is closed in it", restored(skip, "one"), true)
-  skip.lua('vim.cmd("normal! zR")\n' .. save)
+  -- no longer named, it is a window on the file like any other
+  skip.lua("vim.w.preview = nil\n" .. save)
   check("the same window, no longer named: nothing closed in it, nothing kept", kept("skip.txt"), false)
   skip.lua([[vim.cmd("close")]])
-  local float = [[vim.api.nvim_open_win(0, true, { relative = "editor", row = 1, col = 1, width = 40, height = 10 })
-    vim.cmd("normal! zR")
-  ]]
-  skip.lua(save)
-  assert(kept("skip.txt"), "the first window's fold was not kept")
-  skip.lua(float .. load)
-  check(
-    "a floating window counts where the options do not name it: the fold is closed in it",
-    restored(skip, "one"),
-    true
-  )
-  skip.lua('vim.cmd("normal! zR")\n' .. save)
-  check("and with nothing closed in it, nothing is kept", kept("skip.txt"), false)
-  skip.lua([[vim.cmd("close")]])
   skip.stop()
+
+  -- a picker's preview: a file that is shown nowhere else, in a floating
+  -- window, for a moment
+  local preview = [[
+    local buf = vim.fn.bufadd(...)
+    vim.fn.bufload(buf)
+    vim.api.nvim_open_win(buf, true, { relative = "editor", row = 1, col = 1, width = 40, height = 10 })
+    return vim.fn.expand("%:t")
+  ]]
   leave_closed(file("float.txt"), "one")
-  local default = session("float.txt")
-  check("a fold kept is closed again (default options)", restored(default, "one"), true)
-  default.lua(float .. load)
+  local default = session(file("front.txt"))
+  check("a file shown in a floating window", default.lua(preview, "float.txt"), "float.txt")
   t.wait(400)
-  default.lua(save)
   check(
-    "a floating window is not the user's view by default",
-    { closed(default, "one"), kept("float.txt") },
-    { false, true }
+    "a floating window is not the user's view by default: nothing kept is closed in it",
+    closed(default, "one"),
+    false
   )
   default.lua([[vim.cmd("close")]])
+  check("and its leaving, with nothing closed in it, leaves what is kept", kept("float.txt"), true)
   default.stop()
+  local counted = lib.child({
+    init = [[require("crease").setup({ persist = { skip_window = function()
+      return false
+    end } })]],
+    args = { "front.txt" },
+  })
+  counted.lua(preview, "float.txt")
+  check(
+    "a floating window counts where the options do not name it: the fold is closed in it",
+    restored(counted, "one"),
+    true
+  )
+  counted.lua([[
+    vim.cmd("normal! zR")
+    vim.cmd("close")
+  ]])
+  check("and with nothing closed in it as it leaves, nothing is kept", kept("float.txt"), false)
+  counted.stop()
 
   -- A window with folding switched off: Vim keeps which folds are closed
   -- and shows none of them. The folds kept are closed in it all the same,
@@ -297,7 +324,9 @@ lib.run(function(t)
   own.lua([[vim.api.nvim_exec_autocmds("BufWritePost", { buffer = 0 }) vim.cmd("messages clear")]])
   t.wait(100)
   check("and not said a second time", own.messages(), "")
-  check("a session whose saving fails leaves cleanly", (pcall(own.stop)), true)
+  check("a session whose saving fails leaves cleanly, with that one failure", {
+    pcall(own.stop, { "keeping the closed folds" }),
+  }, { true, 0 })
 
   -- a state file that is not what this plugin wrote: what can be read of
   -- it is used, the rest is passed over without a word
@@ -310,12 +339,22 @@ lib.run(function(t)
     { { start = 5, stop = 2, head = "h", hash = "x" }, { start = 2.5, stop = 4, head = "h", hash = "x" } }
   )
   vim.list_extend(junk, { { start = 2, stop = 4 }, { start = 0, stop = 4, head = "h", hash = "x" }, good[1] })
+  -- (and three that would close block two, were they taken for entries:
+  -- its first line and its hash are right)
+  local head, hash = lines[12], vim.fn.sha256(table.concat(lines, "\n", 12, 20))
+  vim.list_extend(junk, {
+    { start = 12.5, stop = 20.5, head = head, hash = hash },
+    { start = 0, stop = 8, head = head, hash = hash },
+    { start = 12, stop = 20, head = 5, hash = hash },
+  })
   vim.fn.writefile({ vim.json.encode(junk) }, state_of("junk.txt"))
   local odd = session("junk.txt")
+  t.wait(300)
   check("entries that are none are passed over, the one that is one is used", {
     restored(odd, "one"),
+    closed(odd, "two"),
     odd.messages(),
-  }, { true, "" })
+  }, { true, false, "" })
   for _, text in ipairs({ "not json", "3", "null", '{"a":1}', '"folds"', "" }) do
     vim.fn.writefile({ text }, state_of("junk.txt"))
     odd.lua('vim.cmd("normal! zR")\n' .. load)
@@ -381,6 +420,101 @@ lib.run(function(t)
   }, { false, "by_file.txt" })
   by_file.stop()
   check("and what is kept for the file itself stays", kept("real/linked.txt"), true)
+
+  -- A window made by a split is a window on the file like the first: when
+  -- that one is gone, its folds are the file's.
+  local parted = session(file("split.txt"))
+  parted.lua([[vim.cmd("split | wincmd j | close")]])
+  parted.lua(close, "two")
+  parted.stop()
+  check("closed in a split whose first window was closed: kept", spans_kept("split.txt"), "12..20")
+  parted = session("split.txt")
+  check("and closed again", restored(parted, "two"), true)
+  parted.lua([[
+    vim.cmd("split | wincmd j | close")
+    vim.cmd("normal! zR")
+  ]])
+  parted.stop()
+  check("opened in such a split: no longer kept", spans_kept("split.txt"), "nothing")
+
+  -- a tab page closed from another one
+  local tabbed = session(file("tabonly.txt"))
+  tabbed.lua(close, "two")
+  tabbed.lua([[vim.cmd("tabnew | tabonly")]])
+  check("a tab page closed from another: its file's folds are kept as it goes", spans_kept("tabonly.txt"), "12..20")
+  tabbed.stop()
+
+  -- two windows on a file, each with folds of its own closed: the file's
+  -- are those of the window it is written from, or left from
+  local per_window = [[
+    local out = {}
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      local spans = {}
+      for _, fold in ipairs(require("crease.folds").closed(win)) do
+        spans[#spans + 1] = fold.start .. ".." .. fold.stop
+      end
+      out[#out + 1] = table.concat(spans, " ")
+    end
+    return out
+  ]]
+  local two = session(file("two.txt"))
+  two.lua([[vim.cmd("split")]])
+  two.lua(close, "one")
+  two.lua([[vim.cmd("wincmd j")]])
+  two.lua(close, "two")
+  check("two windows on the file, a fold closed in each", two.lua(per_window), { "2..10", "12..20" })
+  two.lua([[vim.cmd("silent write")]])
+  check("written from the lower one: its folds are the file's", spans_kept("two.txt"), "12..20")
+  -- `:edit!` in one of them: Vim opens every fold in both
+  two.lua([[vim.cmd("edit!")]])
+  vim.wait(5000, function()
+    return vim.deep_equal(two.lua(per_window), { "2..10", "12..20" })
+  end, 20)
+  check("after :edit! each of the two windows has its own closed again", two.lua(per_window), { "2..10", "12..20" })
+  two.lua([[vim.cmd("wincmd k")]])
+  two.stop()
+  check("left from the upper one: its folds are the file's", spans_kept("two.txt"), "2..10")
+
+  -- a state file none of whose folds is in the text any more (the file
+  -- was changed elsewhere): nothing waits for them
+  vim.fn.writefile(
+    { vim.json.encode({ { start = 1, stop = 2, head = "nope", hash = "abc" } }) },
+    state_of(file("stale.txt"))
+  )
+  local stale = session("stale.txt")
+  stale.lua(close, "one")
+  stale.lua([[vim.cmd("silent write")]])
+  check("folds kept that are nowhere in the text: what is closed now is kept at once", spans_kept("stale.txt"), "2..10")
+  stale.stop()
+
+  -- switched off while a fold kept was still waiting for folds to come
+  leave_closed(file("waited.txt"), "one")
+  local stopping = lib.child({
+    init = 'require("crease").setup({ sources = { indent = false } })',
+    args = { "waited.txt" },
+  })
+  stopping.lua([[
+    require("crease").setup({ persist = { enabled = false } })
+    vim.cmd("normal! zx")
+  ]])
+  t.wait(700)
+  check("switched off while a fold kept waited for folds: they come, and it is not closed", {
+    stopping.lua("return vim.fn.foldlevel(2)"),
+    closed(stopping, "one"),
+  }, { 1, false })
+  stopping.stop()
+
+  -- two paths that the plain name of a state file would not tell apart
+  vim.fn.mkdir("pct/a", "p")
+  leave_closed(file("pct/a%b.txt"), "one")
+  local slashed = session(file("pct/a/b.txt"))
+  t.wait(400)
+  check("a `%` where another path has a `/`: the other file has none of its folds", closed(slashed, "one"), false)
+  slashed.lua(close, "two")
+  slashed.stop()
+  local percent = session("pct/a%b.txt")
+  check("and each keeps its own", { restored(percent, "one"), closed(percent, "two") }, { true, false })
+  percent.stop()
 
   -- a path longer than a file's name may be
   local deep = "deep"

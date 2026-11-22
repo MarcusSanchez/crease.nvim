@@ -337,11 +337,11 @@ text it hides, and is closed again only where that exact text still is: on
 the lines it had, or wherever it has moved to. A fold whose text has
 changed stays open. No other lines are hidden in its place.
 
-A file's folds are kept when it leaves its window, when it is written,
-when it is read again with `:edit!`, and when Neovim is left. They are
-closed again when the file is shown in a window, as soon as the window has
-folds to close. If setup() runs after files are shown (a plugin loaded
-late), their windows are taken up then.
+A file's folds are kept when it leaves its window or the window is closed,
+when it is written, when it is read again with `:edit!`, and when Neovim
+is left. They are closed again when the file is shown in a window, as soon
+as the window has folds to close. If setup() runs after files are shown (a
+plugin loaded late), their windows are taken up then.
 
 Where a language server folds a file, some folds are the server's alone,
 and the server answers a while after the file is shown. A fold kept that
@@ -351,12 +351,16 @@ file is left before that, the fold stays kept.
 For two seconds after a file's folds are closed again they are watched.
 Treesitter builds its folds in passes, and each rebuild opens every fold:
 after one, the folds kept are closed again. A fold opened by hand in those
-two seconds cannot be told from that, and a rebuild closes it too. An edit
-ends the watch.
+two seconds cannot be told from that, and such a rebuild closes it too. The
+language server's answer is no such rebuild: what is closed is carried
+across it, and what you opened before it stays open. An edit ends the
+watch.
 
 `persist.dir` is where they are kept, one file for each path. A `~` or a
-variable in it (`$XDG_STATE_HOME/folds`) is read. `persist.enabled = false`
-keeps nothing and closes nothing; what was kept before stays as it is.
+variable in it (`$HOME/.cache/folds`) is read. A variable that is not set,
+or a path that is not a full one, is refused: the directory would be made
+wherever Neovim happens to be. `persist.enabled = false` keeps nothing and
+closes nothing; what was kept before stays as it is.
 
 `persist.skip_window` names the windows that are not your view of a file:
 what is closed in one is not kept, and nothing is closed again in it. A
@@ -376,7 +380,9 @@ default, so name those too if you still mean them: >lua
 <
 When a file changes on disk and Neovim reads it again ('autoread',
 |:checktime|), its language server is asked for the folds of the new text.
-A fold that was closed is closed again if it is found among them: a fold
+Until it answers, what was closed is open: Vim would keep it closed by its
+place, over whatever lines are there now. When it answers, a fold that was
+closed is closed again if it is found among its folds: a fold
 with the same first line and as many lines. Where several read alike, it
 is the one in the same place among them, if there are as many as before;
 otherwise it stays open. Imports stay closed whatever was added to them.
@@ -396,6 +402,10 @@ about one.
 
 Things to know:
 
+- With several windows on a file, the file's folds are those of the window
+  it is written from or left from: the current one if it shows the file,
+  else the one you were in last. A new window on a file that is shown
+  already (`:split`) starts with the folds of the window it was made from.
 - In diff mode nothing is kept from a window: what is closed there is the
   lines that are the same, not what you closed.
 - A file is known by the name its buffer has. Neovim follows a link in the

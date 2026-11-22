@@ -41,28 +41,39 @@ local function in_window(win, fn)
   end)
 end
 
----@class crease.persist.Window a window's restore, from BufWinEnter to the next
----@field token table this restore cycle; a new BufWinEnter starts another and the old one's timers stop
----@field ready boolean saved folds applied (or none to apply): the window's state is the user's and may be saved
----@field folds crease.persist.Fold[] the folds being restored
+---@class crease.persist.Window a window taken up for a buffer: by BufWinEnter, or as a copy of another when it was made
+---@field buf integer the buffer it was taken up for
+---@field folds crease.persist.Fold[] the folds kept for the buffer then
 ---@field applied table<integer, boolean> which of them found a fold to close; the rest wait for the server's folds
+---@field used integer when the window was last entered, as a count: of two windows on a file, the one entered last has the file's folds
 ---@field signature string? set while watching for treesitter rebuilding the folds (which reopens everything):
 --- a rebuild changes the fold *levels*, which a user's zo never does, so that's the signal to re-apply on
 ---@field tick integer? changedtick at the restore; an edit ends the watching
 local windows = {} ---@type table<integer, crease.persist.Window>
+
+--- How many times a window has been entered or taken up as the current one.
+local entered = 0
+
+--- What was closed in each window of a buffer as it was unloaded to be read
+--- again (`:edit!`): Vim opens every fold then, in every window.
+local reloading = {} ---@type table<integer, { buf: integer, folds: crease.persist.Fold[] }>
 
 --- The directory of the options, a `~` or a variable in it read.
 local function dir()
   return vim.fs.normalize(config.options.persist.dir)
 end
 
---- The file a buffer's folds are kept in: named by the buffer's path, or
---- by a hash of it where the path is longer than a file's name may be (255
---- bytes on most systems).
+--- The file a buffer's folds are kept in: named by the buffer's path, its
+--- separators made `%`. By a hash of the path where that name would not do:
+--- longer than a file's name may be (255 bytes on most systems), or not
+--- telling two paths apart (a `%` in the path; off Windows a `:` or a `\`
+--- too, which are separators there and characters of a name elsewhere).
 local function state_file(buf)
-  local name = vim.api.nvim_buf_get_name(buf):gsub("[/\\:]", "%%")
-  if #name > 200 then
-    name = vim.fn.sha256(name)
+  local path = vim.api.nvim_buf_get_name(buf)
+  local name = path:gsub("[/\\:]", "%%")
+  local mixed = path:find("%", 1, true) or (vim.fn.has("win32") == 0 and path:find("[\\:]"))
+  if mixed or #name > 200 then
+    name = vim.fn.sha256(path)
   end
   return dir() .. "/" .. name .. ".json"
 end
@@ -185,23 +196,30 @@ local function signature(buf, win, saved)
   return table.concat(parts, ",")
 end
 
---- Keep what is closed in the window (the current one if none is given)
---- for its buffer's file, or forget the file if nothing is.
----@param buf integer 0 for the current one
----@param win? integer
-function M.save(buf, win)
-  buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
-  win = win or vim.api.nvim_get_current_win()
-  local w = windows[win]
-  if not real_file(buf) or not real_window(win) or not (w and w.ready) then
-    return
+--- The window whose folds are the file's: the current one if it shows the
+--- buffer, else the one entered last of those that do, in any tab page.
+---@return integer?
+local function window_of(buf)
+  local current, best = vim.api.nvim_get_current_win(), nil
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+    local w = windows[win]
+    if w and w.buf == buf and real_window(win) and not vim.wo[win].diff then
+      if win == current then
+        return win
+      elseif not best or w.used > windows[best].used then
+        best = win
+      end
+    end
   end
-  -- (in diff mode what is closed is diff's doing, the lines that are the
-  -- same: what is kept for the file stays as it is)
-  if vim.wo[win].diff then
-    return
-  end
-  -- leaving while still watching: if treesitter rebuilt the folds since the
+  return best
+end
+
+--- What is to be kept of a window: what is closed in it, and before that
+--- the folds kept that still wait for a fold to close.
+---@param w crease.persist.Window
+---@return crease.persist.Fold[]
+local function kept(buf, win, w)
+  -- while still watching: if treesitter rebuilt the folds since the
   -- restore, put the saved ones back before reading the window's state:
   -- never after an edit, whose own fold changes are the user's. (And once
   -- for each rebuild: what is opened after this is the user's too.)
@@ -232,38 +250,71 @@ function M.save(buf, win)
       end
     end
   end
-  -- (the ones waiting first: one of them may lie inside a closed fold,
-  -- and is to be closed before that one is)
-  closed = vim.list_extend(waiting, closed)
+  -- (the ones waiting first: at the next load one of them may lie inside
+  -- a closed fold, and is to be closed before that one is)
+  return vim.list_extend(waiting, closed)
+end
+
+--- Keep what is closed in the window (the current one if none is given)
+--- for its buffer's file, or forget the file if nothing is. Nothing is
+--- done for a window that was not taken up for the buffer, one the options
+--- say to skip, or one in diff mode (what is closed there is diff's doing,
+--- the lines that are the same).
+---@param buf integer 0 for the current one
+---@param win? integer
+function M.save(buf, win)
+  buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
+  win = win or vim.api.nvim_get_current_win()
+  local w = windows[win]
+  if not (w and w.buf == buf) or not real_file(buf) or not real_window(win) or vim.wo[win].diff then
+    return
+  end
+  local folds_kept = kept(buf, win, w)
   local file = state_file(buf)
-  if #closed == 0 then
+  if #folds_kept == 0 then
     vim.fn.delete(file)
     return
   end
   vim.fn.mkdir(dir(), "p")
-  vim.fn.writefile({ vim.json.encode(closed) }, file)
+  vim.fn.writefile({ vim.json.encode(folds_kept) }, file)
 end
 
---- Close in the window (the current one if none is given) the folds kept
---- for its buffer's file, as soon as the window has folds to close.
+--- Take the window (the current one if none is given) up for its buffer,
+--- and close in it the folds kept for the buffer's file, as soon as the
+--- window has folds to close. With `from`, the folds are not read from
+--- the file: the window is a copy of another (`from.applied`: what was
+--- closed there already, and came across closed or was opened since), or
+--- its buffer has been read again and these were closed in it before.
 ---@param buf integer 0 for the current one
 ---@param win? integer
-function M.load(buf, win)
+---@param from? { folds: crease.persist.Fold[], applied?: table<integer, boolean> }
+function M.load(buf, win, from)
   buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
   win = win or vim.api.nvim_get_current_win()
-  local w = { token = {}, ready = false, folds = {}, applied = {} }
+  local w = { buf = buf, folds = {}, applied = {}, used = 0 }
+  if win == vim.api.nvim_get_current_win() then
+    entered = entered + 1
+    w.used = entered
+  end
   windows[win] = w
   if not real_file(buf) or not real_window(win) then
     return
   end
-  local file = state_file(buf)
-  if vim.fn.filereadable(file) == 1 then
-    local ok, saved = pcall(vim.json.decode, table.concat(vim.fn.readfile(file), "\n"))
-    w.folds = ok and entries(saved) or {}
+  if from then
+    w.folds, w.applied = from.folds, vim.deepcopy(from.applied or {})
+  else
+    local file = state_file(buf)
+    if vim.fn.filereadable(file) == 1 then
+      local ok, saved = pcall(vim.json.decode, table.concat(vim.fn.readfile(file), "\n"))
+      w.folds = ok and entries(saved) or {}
+    end
   end
-  if #w.folds == 0 then
-    w.ready = true -- nothing to restore; the window's state is the user's from the start
-    return
+  local pending = false
+  for i in ipairs(w.folds) do
+    pending = pending or not w.applied[i]
+  end
+  if not pending then
+    return -- nothing to close: the window's state is the user's from the start
   end
   -- Treesitter fold levels arrive asynchronously after the buffer opens
   -- (indent folds are there at once), and its first passes can rebuild the
@@ -271,13 +322,22 @@ function M.load(buf, win)
   -- the fold structure where the saved folds go exists, apply, then watch a
   -- little longer and re-apply only if the structure changes again. A fold
   -- the user opens meanwhile leaves the structure alone and so is left alone.
+  -- (The window may be saved from all the while: a fold kept that has not
+  -- been closed yet stays kept.)
   local deadline = vim.uv.now() + 10000
   local checks = { 500, 1000, 2000 } -- after applying: watch at these offsets
   local function alive()
     return windows[win] == w and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf
   end
-  local function watch(i)
+  --- Later, and with an error kept for :checkhealth and not thrown at
+  --- whatever Neovim is doing by then.
+  local function later(ms, fn)
     vim.defer_fn(function()
+      guard.try("closing the folds kept", fn)
+    end, ms)
+  end
+  local function watch(i)
+    later(i == 1 and checks[1] or checks[i] - checks[i - 1], function()
       if not alive() or not w.signature then
         return
       end
@@ -294,36 +354,63 @@ function M.load(buf, win)
         return watch(i + 1)
       end
       w.signature = nil
-    end, i == 1 and checks[1] or checks[i] - checks[i - 1])
+    end)
   end
   local function settle()
     if not alive() then
       return
     end
-    if signature(buf, win, w.folds):find("[1-9]") then
-      apply(buf, win, w.folds, w.applied)
-      w.ready = true
+    local levels = signature(buf, win, w.folds)
+    if levels:find("[1-9]") then
+      -- (a copy of another window: only what has yet to be closed. The
+      -- rest came across as it was there, closed or opened since.)
+      apply(buf, win, w.folds, w.applied, from ~= nil and from.applied ~= nil)
       w.signature = signature(buf, win, w.folds)
       w.tick = vim.api.nvim_buf_get_changedtick(buf)
       return watch(1)
     end
-    if vim.uv.now() < deadline then
-      vim.defer_fn(settle, 250)
-    else
-      w.ready = true -- fold structure never came; the user's state rules
+    -- (no fold kept is to be found in the text: nothing to wait for)
+    if levels:find("%d") and vim.uv.now() < deadline then
+      later(250, settle)
     end
   end
   settle()
 end
 
+--- The buffer's folds are about to be rebuilt from a new source (its
+--- server's first answer), and what is closed carried across. While the
+--- folds are watched this is the moment to look: if treesitter has rebuilt
+--- them since the last look, what was closed is open, and would be
+--- carried across open.
+function M.rebuilding(buf)
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+    local w = windows[win]
+    if
+      w
+      and w.buf == buf
+      and real_window(win)
+      and w.signature
+      and w.tick == vim.api.nvim_buf_get_changedtick(buf)
+      and signature(buf, win, w.folds) ~= w.signature
+    then
+      apply(buf, win, w.folds, w.applied)
+    end
+  end
+end
+
 --- The buffer's folds were rebuilt from a new source: apply the saved
 --- folds that found nothing to close before (a parameter list, a struct
---- literal: regions only the language server folds).
+--- literal: regions only the language server folds). The fold levels are
+--- the new source's now: that is no rebuild of treesitter's for the watch
+--- to answer, and what was opened by hand before it stays open.
 function M.rebuilt(buf)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     local w = windows[win]
-    if w and real_window(win) then
+    if w and w.buf == buf and real_window(win) then
       apply(buf, win, w.folds, w.applied, true)
+      if w.signature then
+        w.signature = signature(buf, win, w.folds)
+      end
     end
   end
 end
@@ -331,40 +418,109 @@ end
 function M.setup()
   local group = vim.api.nvim_create_augroup("crease_persist", { clear = true })
   if not config.options.persist.enabled then
+    -- (switched off after it was on: nothing still waiting is closed, and
+    -- nothing known of a window now is used when it is switched on again)
+    for win in pairs(windows) do
+      windows[win] = nil
+    end
     return
   end
   -- (an error in an autocommand as Neovim is left can stop every exit
   -- autocommand after it, anyone's)
-  local function save(buf, win)
-    guard.try("keeping the closed folds", M.save, buf, win)
+  local function guarded(what, fn)
+    return function(ev)
+      guard.try(what, fn, ev)
+    end
   end
-  local function load(buf, win)
-    guard.try("closing the folds kept", M.load, buf, win)
+  local keeping, closing = "keeping the closed folds", "closing the folds kept"
+  local function save(buf)
+    local win = window_of(buf)
+    if win then
+      M.save(buf, win)
+    end
   end
-  -- (BufUnload: `:edit!` reads the file again with no BufWinLeave before,
-  -- and Vim opens every fold)
+  -- A file's folds are those of the window its buffer is leaving, or was
+  -- written from (`window_of`). BufUnload: `:edit!` reads the file again
+  -- with no BufWinLeave before, and Vim opens every fold in every window
+  -- that shows it: what each has closed is kept here for that window.
   vim.api.nvim_create_autocmd({ "BufWinLeave", "BufWritePost", "BufUnload" }, {
     group = group,
-    callback = function(ev)
-      save(ev.buf, vim.fn.bufwinid(ev.buf))
-    end,
+    callback = guarded(keeping, function(ev)
+      save(ev.buf)
+      if ev.event == "BufUnload" then
+        for _, win in ipairs(vim.fn.win_findbuf(ev.buf)) do
+          local w = windows[win]
+          if w and w.buf == ev.buf and real_file(ev.buf) and real_window(win) and not vim.wo[win].diff then
+            reloading[win] = { buf = ev.buf, folds = kept(ev.buf, win, w) }
+          end
+        end
+      end
+    end),
   })
-  -- Neovim is being left: every window of every tab page, before any other
-  -- exit autocommand has run. BufWinLeave comes for each buffer then as
-  -- well, but not if someone's exit autocommand has failed by then, and a
-  -- window of another tab page is not found from there.
+  -- Neovim is being left: every file that is shown, in any tab page, before
+  -- any other exit autocommand has run. BufWinLeave comes for each buffer
+  -- then as well, but not if someone's exit autocommand has failed by then.
   vim.api.nvim_create_autocmd("ExitPre", {
     group = group,
     callback = function()
+      local seen = {}
       for _, win in ipairs(vim.api.nvim_list_wins()) do
-        save(vim.api.nvim_win_get_buf(win), win)
+        local buf = vim.api.nvim_win_get_buf(win)
+        if not seen[buf] then
+          seen[buf] = true
+          guard.try(keeping, save, buf)
+        end
       end
     end,
   })
   vim.api.nvim_create_autocmd("BufWinEnter", {
     group = group,
-    callback = function(ev)
-      load(ev.buf)
+    callback = guarded(closing, function(ev)
+      -- (read again: every window that shows it has its own folds back)
+      local shown = false
+      for _, win in ipairs(vim.fn.win_findbuf(ev.buf)) do
+        local was = reloading[win]
+        reloading[win] = nil
+        if was and was.buf == ev.buf then
+          shown = shown or win == vim.api.nvim_get_current_win()
+          M.load(ev.buf, win, { folds = was.folds })
+        end
+      end
+      if not shown then
+        M.load(ev.buf)
+      end
+    end),
+  })
+  -- A window made on a buffer that is shown already (`:split`, a tab page
+  -- of it, a window of some plugin's) brings no BufWinEnter. It starts as
+  -- a copy of a window that shows the buffer, closed folds and all: it is
+  -- taken up as a copy of that window's record. (If another buffer is to
+  -- be shown in it, BufWinEnter follows and takes it up for that.)
+  vim.api.nvim_create_autocmd("WinNew", {
+    group = group,
+    callback = guarded(closing, function()
+      local win = vim.api.nvim_get_current_win()
+      local buf = vim.api.nvim_win_get_buf(win)
+      local like
+      for _, other in ipairs(vim.fn.win_findbuf(buf)) do
+        local w = windows[other]
+        if other ~= win and w and w.buf == buf and (not like or w.used > like.used) then
+          like = w
+        end
+      end
+      if like then
+        M.load(buf, win, { folds = like.folds, applied = like.applied })
+      end
+    end),
+  })
+  vim.api.nvim_create_autocmd("WinEnter", {
+    group = group,
+    callback = function()
+      local w = windows[vim.api.nvim_get_current_win()]
+      if w then
+        entered = entered + 1
+        w.used = entered
+      end
     end,
   })
   -- A session saved with `folds` in 'sessionoptions' has closed folds by
@@ -376,7 +532,7 @@ function M.setup()
     group = group,
     callback = function()
       for _, win in ipairs(vim.api.nvim_list_wins()) do
-        guard.try("closing the folds kept", function()
+        guard.try(closing, function()
           local buf = vim.api.nvim_win_get_buf(win)
           if real_file(buf) and real_window(win) and not vim.wo[win].diff then
             vim.api.nvim_win_call(win, function()
@@ -388,24 +544,31 @@ function M.setup()
       end
     end,
   })
+  -- (A moment later: WinClosed comes before the BufWinLeave of the same
+  -- closing, which is to find the window as it was taken up.)
   vim.api.nvim_create_autocmd("WinClosed", {
     group = group,
     callback = function(ev)
-      windows[tonumber(ev.match)] = nil
+      local win = tonumber(ev.match)
+      vim.schedule(function()
+        if not vim.api.nvim_win_is_valid(win) then
+          windows[win], reloading[win] = nil, nil
+        end
+      end)
     end,
   })
   vim.api.nvim_create_autocmd("User", {
     group = group,
-    pattern = "CreaseRebuilt",
-    callback = function(ev)
-      M.rebuilt(ev.data.buf)
-    end,
+    pattern = { "CreaseRebuilding", "CreaseRebuilt" },
+    callback = guarded(closing, function(ev)
+      (ev.match == "CreaseRebuilding" and M.rebuilding or M.rebuilt)(ev.data.buf)
+    end),
   })
   -- set up after files were shown (a plugin loaded late): their windows
   -- are taken up now. One taken up before keeps what it has.
   for _, win in ipairs(vim.api.nvim_list_wins()) do
     if not windows[win] then
-      load(vim.api.nvim_win_get_buf(win), win)
+      guard.try(closing, M.load, vim.api.nvim_win_get_buf(win), win)
     end
   end
 end

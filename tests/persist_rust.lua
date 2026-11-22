@@ -80,11 +80,13 @@ lib.suite({ dir = "rust" }, function(t)
   -- (if it can be: on a file this small the server may be the quicker.
   -- The stand-in server's suite stages the same with a server that waits.)
   local second = session()
-  if second.lua(answered) then
-    t.log("NOTE rust-analyzer had answered already: the early leave was not one")
-  end
+  local early = not second.lua(answered)
   second.stop()
-  check("left before rust-analyzer has answered: what was kept stays kept", kept(), "1..2 17..22")
+  if early then
+    check("left before rust-analyzer has answered: what was kept stays kept", kept(), "1..2 17..22")
+  else
+    t.skip("rust-analyzer had answered already: the early leave was not one")
+  end
 
   -- the third waits for it
   local third = session()

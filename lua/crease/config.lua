@@ -179,6 +179,18 @@ local function validate(opts, defaults, path)
     end
     if default == nil then
       error(("crease: `%s` is not an option"):format(full), 0)
+    elseif full == "persist.dir" then
+      -- (a variable that is not set stays in the path as it is written, and
+      -- a directory of that name would be made wherever Neovim happens
+      -- to be; so would one of a path that starts nowhere)
+      local path = type(value) == "string" and vim.fs.normalize(value)
+      if not path then
+        wrong("a string")
+      elseif path:find("$", 1, true) then
+        error(("crease: `%s` names a variable that is not set: %s"):format(full, a(value)), 0)
+      elseif not (path:match("^/") or path:match("^%a:")) then
+        error(("crease: `%s` is to be a full path, not %s"):format(full, a(value)), 0)
+      end
     elseif full == "integrations.flash" then
       if value ~= "auto" and type(value) ~= "boolean" then
         wrong('"auto", true or false', a(value))

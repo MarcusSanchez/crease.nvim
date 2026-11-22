@@ -59,6 +59,21 @@ lib.run(function(t)
     "crease: `persist.dir` is to be a string, not a number",
     false,
   })
+  vim.env.CREASE_NOT_SET = nil
+  t.check(
+    "a directory that names a variable which is not set",
+    refused({ persist = { dir = "$CREASE_NOT_SET/folds" } }),
+    {
+      false,
+      'crease: `persist.dir` names a variable that is not set: "$CREASE_NOT_SET/folds"',
+      false,
+    }
+  )
+  t.check("a directory that is no full path", refused({ persist = { dir = "folds" } }), {
+    false,
+    'crease: `persist.dir` is to be a full path, not "folds"',
+    false,
+  })
   t.check("windows to skip that are no function", refused({ persist = { skip_window = true } }), {
     false,
     "crease: `persist.skip_window` is to be a function, not a boolean",

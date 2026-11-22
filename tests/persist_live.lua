@@ -57,7 +57,8 @@ lib.run(function(t)
   end
   --- The file shown, the server not answering: `closed` (a fold of the
   --- server's) is kept for it and still waits for the server.
-  local function waiting(closed)
+  local shown = 0 -- when the file was last shown, the server not answering
+  local function waiting(closed, pause)
     vim.fn.delete(state) -- (what an earlier case kept would be closed again here)
     vim.fn.writefile(text, path)
     vim.cmd.edit(vim.fn.fnameescape(path))
@@ -70,7 +71,8 @@ lib.run(function(t)
     vim.cmd("bwipeout!")
     server.held = true
     vim.cmd.edit(vim.fn.fnameescape(path))
-    t.wait(400)
+    shown = vim.uv.now()
+    t.wait(pause or 400)
   end
   local function done()
     answer()
@@ -119,40 +121,114 @@ lib.run(function(t)
 
   -- A fold that is among the folds there before the server answers is
   -- closed again at once. For a while after that the folds are watched:
-  -- treesitter's first passes rebuild them and open everything, so a
-  -- rebuild puts the folds kept back, and what was opened by hand in that
-  -- while cannot be told from it.
+  -- treesitter's first passes rebuild them and open everything, and after
+  -- such a rebuild the folds kept are put back. Staged here by a rebuild
+  -- of indentation's folds: another 'shiftwidth' (other levels), and `zx`.
+  local function closed()
+    return spans(folds.closed(0))
+  end
+  local function rebuilt_open()
+    vim.bo.shiftwidth = 4
+    vim.cmd("normal! zx")
+    assert(vim.fn.foldlevel(7) == 2 and closed() == "", "no rebuild that opens everything")
+  end
+  --- A check that tells something only while the watch has yet to look
+  --- (first half a second after the folds were closed again).
+  local function soon(name, got, want)
+    if vim.uv.now() - shown > 400 then
+      t.skip(name .. ": too slow to tell, the watch has looked by now")
+    else
+      check(name, got, want)
+    end
+  end
   waiting({ 6, 7 })
-  check("a fold among the folds there meanwhile is closed again at once", spans(folds.closed(0)), "6..7")
-  vim.cmd("normal! zR")
-  answer()
+  check("a fold among the folds there meanwhile is closed again at once", closed(), "6..7")
+  rebuilt_open()
   t.wait(700)
-  check("while the folds are watched, a rebuild closes it again", { known(), spans(folds.closed(0)) }, { all, "6..7" })
+  check("while the folds are watched, a rebuild that opens everything is answered: closed again", closed(), "6..7")
   done()
-  -- once the watch is over, what was opened by hand stays open
+  -- the same at a save that comes before the watch has looked, and once
+  -- only: what is opened after it is the user's
+  waiting({ 6, 7 }, 50)
+  assert(closed() == "6..7", "not closed again at once")
+  rebuilt_open()
+  persist.save(0)
+  soon("a save before the watch has looked puts it back", closed(), "6..7")
+  vim.cmd("normal! zR")
+  persist.save(0)
+  soon("and a second save does not, once it was opened by hand", { closed(), kept() }, { "", "nothing" })
+  done()
+  -- The server's answer is no such rebuild: what is closed is carried
+  -- across it. What was opened by hand before it stays open,
   waiting({ 6, 7 })
   vim.cmd("normal! zR")
-  t.wait(2500)
   answer()
   t.wait(700)
-  persist.save(0)
-  check("the watch over, a fold opened by hand stays open when the server answers, and at a save", {
+  check("opened by hand, then the server answers while the folds are watched: it stays open", {
     known(),
-    spans(folds.closed(0)),
+    closed(),
   }, { all, "" })
   done()
-  -- and an edit ends the watch: the folds are the user's from then on
-  waiting({ 6, 7 })
-  vim.cmd("normal! zR")
-  server.ranges = sends(1)
-  vim.api.nvim_buf_set_lines(0, 0, 0, false, { "// above" })
+  -- and what a rebuild opened just before it is put back first
+  waiting({ 6, 7 }, 50)
+  assert(closed() == "6..7", "not closed again at once")
+  rebuilt_open()
   answer()
-  check("after an edit the server answers for the new text", known(), "2..5 6..9 7..8")
-  persist.save(0)
-  check("after an edit, a save does not close what was opened by hand", spans(folds.closed(0)), "")
+  soon("a rebuild that opens everything, then the server's answer before the watch has looked: closed", {
+    known(),
+    closed(),
+  }, { all, "6..7" })
+  done()
+  -- once the watch is over, a rebuild is answered no more
+  waiting({ 6, 7 })
+  t.wait(2500)
+  rebuilt_open()
   t.wait(700)
-  check("and neither does the watch", spans(folds.closed(0)), "")
-  server.ranges = sends()
+  persist.save(0)
+  check("the watch over, a rebuild is not answered, by a look or at a save", closed(), "")
+  done()
+  -- and an edit ends the watch: the folds are the user's from then on
+  waiting({ 6, 7 }, 50)
+  assert(closed() == "6..7", "not closed again at once")
+  vim.cmd("normal! 6Gzo") -- (not zR: that sets 'foldlevel', and deeper folds would come closed)
+  vim.api.nvim_buf_set_lines(0, 0, 0, false, { "// above" })
+  vim.bo.shiftwidth = 4
+  vim.cmd("normal! zx")
+  persist.save(0)
+  soon("after an edit, a save answers no rebuild", closed(), "")
+  t.wait(700)
+  check("and neither does the watch", closed(), "")
+  done()
+
+  -- the options' own code failing as the server answers: caught, said
+  -- once, and kept for :checkhealth
+  local said, notify = {}, vim.notify
+  vim.notify = function(message) ---@diagnostic disable-line: duplicate-set-field
+    said[#said + 1] = message
+  end
+  require("crease").setup({
+    persist = {
+      skip_window = function()
+        if vim.g.failing then
+          error("the predicate's own")
+        end
+        return false
+      end,
+    },
+  })
+  waiting({ 5, 8 })
+  vim.g.failing = true
+  answer()
+  t.wait(50)
+  vim.g.failing = nil
+  check("the options' predicate failing as the server answers: caught and kept, and said once", {
+    vim.tbl_keys(require("crease.guard").errors),
+    #said,
+    (said[1] or ""):match("^crease: closing the folds kept failed") ~= nil,
+  }, { { "closing the folds kept" }, 1, true })
+  vim.notify = notify
+  require("crease.guard").errors, require("crease.guard").counts = {}, {}
+  require("crease").setup()
   done()
 
   -- A fold kept inside another: the outer one closed first, the inner one

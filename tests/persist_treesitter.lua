@@ -45,7 +45,6 @@ lib.run(function(t)
   local main = [[
     local main = vim.fn.search("^int main", "nw")
   ]]
-  local save = [[require("crease.persist").save(0, vim.api.nvim_get_current_win())]]
 
   -- The first session closes `main` and leaves; the second is to find it
   -- closed again.
@@ -71,30 +70,32 @@ lib.run(function(t)
   settled(second, main .. "return vim.fn.foldclosed(main) == main")
   check("second session: main is closed again", second.lua("return vim.fn.foldclosed(11)"), 11)
   -- treesitter's later fold passes open folds closed too early; closing
-  -- them again has to outlast those
+  -- them again has to outlast those. (Whether a pass came in these
+  -- seconds is not known here. The watch that answers one is checked
+  -- where a rebuild can be staged: tests/persist_live.lua.)
   t.wait(3000)
   check("second session: still closed after treesitter settles", second.lua("return vim.fn.foldclosed(11)"), 11)
   check("second session: twice still open", second.lua("return vim.fn.foldclosed(1)"), -1)
-  -- the user opening a fold that was closed again must stick: nothing
-  -- closes it a second time
-  second.lua([[vim.cmd("normal! 11Gzo")]])
+  second.stop()
+
+  -- the user opening a fold that was closed again must stick: while the
+  -- folds are watched, only a rebuild puts the folds kept back
+  local third = session()
+  settled(third, main .. "return vim.fn.foldclosed(main) == main")
+  assert(third.lua("return vim.fn.foldclosed(11)") == 11, "main was not closed again")
+  third.lua([[vim.cmd("normal! 11Gzo")]])
   local refolded = false
   for _ = 1, 25 do
     t.wait(100)
-    refolded = refolded or second.lua("return vim.fn.foldclosed(11)") ~= -1
+    refolded = refolded or third.lua("return vim.fn.foldclosed(11)") ~= -1
   end
-  check("second session: zo on a fold closed again is not undone", refolded, false)
-  -- nor is it closed by a save after an edit (the watch ends at the first
-  -- edit)
-  second.lua([[vim.cmd("normal! Ax")]] .. "\n" .. save)
-  check("second session: a save after an edit does not close it", second.lua("return vim.fn.foldclosed(11)"), -1)
-  second.lua([[vim.cmd("normal! Ax") vim.cmd("normal! 11Gzc")]])
-  -- a picker-style preview (the real buffer in a floating window, no
-  -- folds closed) coming and going must not lose what is kept
-  second.lua(save)
-  assert(vim.fn.filereadable(state) == 1, "main's fold was not kept")
-  local left = second.lua([[
-    local src = vim.api.nvim_get_current_win()
+  check("third session: zo on a fold just closed again is not undone", refolded, false)
+  -- A window on the file that closes while another shows it leaves
+  -- without a word from Neovim: no BufWinLeave. (What a preview in a
+  -- floating window does to the folds kept: tests/persist.lua.)
+  check(
+    "a second window on the file closes without BufWinLeave",
+    third.lua([[
     local left = 0
     local id = vim.api.nvim_create_autocmd("BufWinLeave", {
       callback = function()
@@ -102,25 +103,12 @@ lib.run(function(t)
       end,
     })
     local float = vim.api.nvim_open_win(0, true, { relative = "editor", row = 1, col = 1, width = 40, height = 10 })
-    vim.api.nvim_exec_autocmds("BufWinEnter", { buffer = 0 })
-    vim.cmd("normal! zR")
     vim.api.nvim_win_close(float, true)
+    vim.cmd("split | close")
     vim.api.nvim_del_autocmd(id)
-    vim.g.src = src
     return left
-  ]])
-  t.wait(200)
-  check("a preview in a floating window leaving keeps what is kept", vim.fn.filereadable(state), 1)
-  -- (Neovim says nothing of a window closing while another shows its
-  -- buffer: the float leaves without BufWinLeave)
-  check("and it leaves without a word from Neovim", left, 0)
-  -- a fresh split closed before its folds could be closed again must not
-  -- lose it either
-  second.lua([[vim.cmd("split")]] .. "\n" .. save .. "\n" .. [[
-    vim.api.nvim_win_close(0, true)
-    vim.api.nvim_set_current_win(vim.g.src)
-  ]])
-  check("a split left before it was ready keeps what is kept", vim.fn.filereadable(state), 1)
-  check("the first window's fold is still closed", second.lua("return vim.fn.foldclosed(11)"), 11)
-  second.stop()
+  ]]),
+    0
+  )
+  third.stop()
 end, 60000)

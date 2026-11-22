@@ -126,9 +126,29 @@ local function attach(buf, client)
       end,
       on_reload = function() -- another text altogether
         if states[buf] == st then
-          -- (Vim still has the folds of the text there was, and which of
-          -- them are closed)
-          reread[buf] = st.levels and { ranges = st.ranges, closed = folds.snapshot(buf) } or nil
+          -- Vim still has the folds of the text there was, and which of
+          -- them are closed. That is kept, to find them again in the
+          -- server's folds of the text there is; and they are opened,
+          -- since Vim would carry them across by their place, where
+          -- other lines may be now. (Not in a window in diff mode: its
+          -- folds are diff's. And with no folds of the server's in
+          -- force, read again before it has answered for the last text,
+          -- what was kept then stands.)
+          if st.levels then
+            local closed = folds.snapshot(buf)
+            for win, list in pairs(closed) do
+              if vim.wo[win].diff then
+                closed[win] = nil
+              else
+                api.nvim_win_call(win, function()
+                  for _, fold in ipairs(list) do
+                    vim.cmd(("silent! %d,%dfoldopen!"):format(fold.start, fold.stop))
+                  end
+                end)
+              end
+            end
+            reread[buf] = { ranges = st.ranges, closed = closed }
+          end
           st.ranges, st.levels, st.moved, st.owners, st.answers = nil, nil, nil, {}, {}
           st.edits = st.edits + 1
         end
