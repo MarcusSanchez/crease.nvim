@@ -15,6 +15,22 @@ function M.check()
       'Call require("crease").setup() from your configuration.',
     })
   end
+  -- what a session will do to the folds
+  if not vim.o.sessionoptions:find("folds", 1, true) then
+    vim.health.ok("'sessionoptions' has no `folds`: a session leaves the folds alone")
+  elseif require("crease.config").options.persist.enabled then
+    vim.health.ok(
+      "'sessionoptions' has `folds`: a session closes folds by their line numbers."
+        .. " When one is loaded, those are opened, and the folds kept are closed"
+    )
+  else
+    vim.health.warn(
+      "'sessionoptions' has `folds`, and `persist.enabled` is off: a session closes folds by their line numbers,"
+        .. " in the folds a file has as it is loaded. Before a language server has answered, or once the file has"
+        .. " changed, that can be another fold.",
+      { "Take it out: `set sessionoptions-=folds`", "Or let the plugin keep the folds: `persist.enabled = true`" }
+    )
+  end
   -- what Neovim would have swallowed
   local guard = require("crease.guard")
   local errors = guard.errors

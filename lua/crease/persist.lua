@@ -367,6 +367,27 @@ function M.setup()
       load(ev.buf)
     end,
   })
+  -- A session saved with `folds` in 'sessionoptions' has closed folds by
+  -- their line numbers, in the folds each file has at this moment (another
+  -- fold, if the text has moved or its server has yet to answer), and has
+  -- set 'foldlevel', which opened what was closed here a moment before.
+  -- What is closed now is opened, and the folds kept are closed anew.
+  vim.api.nvim_create_autocmd("SessionLoadPost", {
+    group = group,
+    callback = function()
+      for _, win in ipairs(vim.api.nvim_list_wins()) do
+        guard.try("closing the folds kept", function()
+          local buf = vim.api.nvim_win_get_buf(win)
+          if real_file(buf) and real_window(win) and not vim.wo[win].diff then
+            vim.api.nvim_win_call(win, function()
+              vim.cmd("silent! %foldopen!")
+            end)
+            M.load(buf, win)
+          end
+        end)
+      end
+    end,
+  })
   vim.api.nvim_create_autocmd("WinClosed", {
     group = group,
     callback = function(ev)

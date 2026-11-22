@@ -382,6 +382,18 @@ is the one in the same place among them, if there are as many as before;
 otherwise it stays open. Imports stay closed whatever was added to them.
 None of this is kept on disk, and it holds with `persist.enabled = false`.
 
+A session saved with `folds` in 'sessionoptions', which is Neovim's
+default, records each closed fold as a line number, and sets 'foldlevel',
+which opens every fold. Loaded, it closes whatever fold is on that line in
+the folds the file has at that moment: before a language server has
+answered, or once the file has changed, that can be another fold. So when
+a session has been loaded, what is closed is opened and the folds kept are
+closed. With `persist.enabled = false` a session's folds are left as Vim
+made them, and |:checkhealth| crease warns of it. The plugin does not
+change 'sessionoptions'; `set sessionoptions-=folds` spares the detour. A
+view (|:loadview|) records folds the same way, and the plugin does nothing
+about one.
+
 Things to know:
 
 - In diff mode nothing is kept from a window: what is closed there is the
