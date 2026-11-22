@@ -339,6 +339,87 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
     cursor() .. " " .. drawn() .. " " .. vim.fn.foldclosed(5),
     "5:6 ( 5"
   )
+  -- Word motions walk the fold line as it is drawn. The fixture's w, e and
+  -- b go by search from one word of letters and digits to the next (w
+  -- backwards) and pass the dots by; its W, E and B are Vim's own WORD
+  -- motions (B, W and E), which open a ` ... ` they cross and go on inside.
+  vim.cmd("normal! zR")
+  fold(6)
+  vim.api.nvim_win_set_cursor(win, { 8, 13 }) -- the `)` after `error`
+  key("w") -- previous word start, punctuation skipped
+  check("w: previous word start, `error`", cursor() .. " " .. drawn(), "8:8 e")
+  local position = vim.lsp.util.make_position_params(win, "utf-8").position
+  check("a hover or a diagnostic sees the caret's position", position.line .. ":" .. position.character, "7:8")
+  key("w")
+  check("w again: `int`", cursor() .. " " .. drawn(), "8:3 i")
+  key("w")
+  check("w over the ` ... `: passed by, `h` on the first line", cursor() .. " " .. drawn(), "5:5 h")
+  check("the fold stays closed", vim.fn.foldclosed(5), 5)
+  key("b") -- next word end
+  check("b: next word end, `t` of int", cursor() .. " " .. drawn(), "8:5 t")
+  vim.api.nvim_win_set_cursor(win, { 8, 0 }) -- `)`
+  key("W") -- previous WORD start: `h(` is past the dots
+  check("W across the dots opens the fold", vim.fn.foldclosed(5), -1)
+  check("and lands on the previous WORD start inside, `int,` of `b int,`", cursor(), "7:3")
+  fold(6)
+  vim.api.nvim_win_set_cursor(win, { 5, 5 }) -- `h`
+  key("E") -- next WORD start: the dots themselves
+  check("E onto the dots opens the fold", vim.fn.foldclosed(5), -1)
+  check("and lands on the next WORD start inside, `a`", cursor(), "6:1")
+  fold(6)
+  vim.api.nvim_win_set_cursor(win, { 8, 3 }) -- `int`
+  key("B") -- next WORD end
+  check("B: next WORD end, the `,` of `int,`", cursor() .. " " .. drawn(), "8:6 ,")
+  vim.api.nvim_win_set_cursor(win, { 5, 0 })
+  key("$")
+  key("e") -- next word start: none left on the line, so the line below
+  check("e past the last word: the line below the fold", cursor(), "9:1")
+  check("the fold is still closed", s.span(5), "5..8")
+  -- word motions go on past the line, into the buffer beyond the fold
+  whole()
+  vim.api.nvim_win_set_cursor(win, { 10, 0 }) -- the `}`
+  key("e") -- next word start: nothing left on the line, `func` two lines down
+  check("e past the fold's line: the next word in the buffer", cursor() .. " " .. vim.fn.foldclosed(5), "12:0 5")
+  key("w") -- previous word start: back onto the fold line, its last word
+  check("w back onto the fold: its last word", cursor() .. " " .. drawn(), "8:8 e")
+  -- and from an open line a motion never lands inside a closed fold: it
+  -- lands on the fold's line
+  vim.api.nvim_win_set_cursor(win, { 12, 5 }) -- `g`
+  key("w") -- previous word start: `func`, then `error` on the fold line
+  key("w")
+  check(
+    "w from below a closed fold: onto its line",
+    cursor() .. " " .. drawn() .. " " .. vim.fn.foldclosed(5),
+    "8:8 e 5"
+  )
+  -- a WORD motion from below crosses the body's ` ... }` into the body
+  vim.api.nvim_win_set_cursor(win, { 11, 0 }) -- the blank line after the function
+  key("W") -- previous WORD start: the `}`, then across the dots
+  check("W from below: the fold line's `}`", cursor() .. " " .. drawn(), "10:0 }")
+  key("W")
+  check(
+    "W across the body's dots: the body opens, parameters folded",
+    vim.fn.foldclosed(9) .. " " .. s.span(6),
+    "-1 5..8"
+  )
+  check("on the body's last WORD start", cursor(), "9:15")
+  whole()
+  vim.api.nvim_win_set_cursor(win, { 3, 0 })
+  key("b") -- next word end: `import`, `errors`, then the fold line's `func`
+  key("b")
+  key("b")
+  check("b from above: onto the fold line's first word", cursor() .. " " .. drawn(), "5:3 c")
+  vim.api.nvim_win_set_cursor(win, { 4, 0 })
+  key("E") -- next WORD start: the fold line's `func`, then its `h(`
+  check("E from above: the fold line's first WORD", cursor() .. " " .. drawn(), "5:0 f")
+  key("E")
+  check("E again: its second WORD", cursor() .. " " .. drawn(), "5:5 h")
+  -- off a fold the motions are as they are anywhere: the fixture's w goes backwards
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(win, { 9, 10 })
+  key("w")
+  check("w on an open line: previous word start", cursor(), "9:8")
+
   -- off a fold the steps are Vim's own
   vim.cmd("normal! zR")
   vim.api.nvim_win_set_cursor(win, { 9, 10 })
