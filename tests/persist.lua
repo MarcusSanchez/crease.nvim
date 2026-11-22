@@ -328,6 +328,24 @@ lib.run(function(t)
   odd.lua([[vim.cmd("normal! zR")]])
   odd.stop()
 
+  -- A file is known by the name its buffer has. Neovim follows a link in
+  -- the directories that lead to a file, and not one to the file itself.
+  vim.fn.mkdir("real", "p")
+  leave_closed(file("real/linked.txt"), "one")
+  assert(vim.uv.fs_symlink(vim.uv.cwd() .. "/real", vim.uv.cwd() .. "/by_dir"))
+  assert(vim.uv.fs_symlink(vim.uv.cwd() .. "/real/linked.txt", vim.uv.cwd() .. "/by_file.txt"))
+  local by_dir = session("by_dir/linked.txt")
+  check("reached through a linked directory, a file has its folds", restored(by_dir, "one"), true)
+  by_dir.stop()
+  local by_file = session("by_file.txt")
+  t.wait(400)
+  check("reached by a link to the file itself, it has folds of its own", {
+    closed(by_file, "one"),
+    by_file.lua("return vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':t')"),
+  }, { false, "by_file.txt" })
+  by_file.stop()
+  check("and what is kept for the file itself stays", kept("real/linked.txt"), true)
+
   -- a path longer than a file's name may be
   local deep = "deep"
   for _ = 1, 5 do

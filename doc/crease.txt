@@ -375,8 +375,10 @@ default, so name those too if you still mean them: >lua
 <
 Things to know:
 
-- A file is known by the path it was opened by. Reached by another path (a
-  link), it has folds of its own.
+- A file is known by the name its buffer has. Neovim follows a link in the
+  directories that lead to a file, so the file has its folds whichever way
+  it is reached. A link to the file itself is another name, with folds of
+  its own.
 - In a window with folding switched off ('nofoldenable') the folds kept
   are closed all the same, and show when folding is switched on.
 - If keeping a file's folds fails (a directory that cannot be written),
