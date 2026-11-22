@@ -278,6 +278,14 @@ local function tag_end(text)
   return text:match("^%s*/?>") ~= nil
 end
 
+--- A line that ends an opening tag whose attributes wrapped: one that
+--- begins with its `>` or `/>`, or one that ends with it behind nothing
+--- but the closers of the last attribute (`}}>`, `)}>`; not `}> => x}`,
+--- where the braces are a type's and the line goes on).
+local function ends_tag(text)
+  return tag_end(text) or text:match("^%s*[%)%]}]+/?>%s*$") ~= nil
+end
+
 --- Whether a line begins by closing or opening something: a bracket, a
 --- tag's end, a closing keyword. The body of a statement whose head wraps
 --- starts on such a line (`) -> R {`, `{`, `>`, `elseif x then`), and a
@@ -356,6 +364,11 @@ end
 --- Stage 1: a range that stops short of its closer grows onto the closer's
 --- line; the attribute list of a wrapped opening tag grows into the tag.
 local function grow(list, lines, kw, syn)
+  local lists = {} -- the attribute lists made into their tags, by the rows they were given with
+  local given = {} -- how many ranges were given with the same rows
+  for _, r in ipairs(list) do
+    given[r.s .. ":" .. r.e] = (given[r.s .. ":" .. r.e] or 0) + 1
+  end
   for _, r in ipairs(list) do
     local n = r.e + 1
     -- nil past the last line: nothing to grow onto. And nothing for a
@@ -382,11 +395,21 @@ local function grow(list, lines, kw, syn)
       -- short of the directive, as it does of a bracket)
       grows = open_conditionals(lines, r.s, r.e) > 0
     end
-    if text and tag_end(text) and not opening_tag(head) and r.s > 0 then
+    if text and ends_tag(text) and not opening_tag(head) and r.s > 0 then
       -- `<Hero` / attrs / `/>`: the server folds the attributes alone; fold
-      -- the tag instead, from `<Hero` through its `/>` or `>`
-      local above = lines[r.s] or ""
-      if opening_tag(above) and not above:find(">", 1, true) then
+      -- the tag instead, from `<Hero` through its `/>` or `>`. Where the
+      -- `>` stands behind the last attribute's closers (`}}>`), what ends
+      -- above that line may be the list or what its last attribute holds,
+      -- a callback say, which keeps its fold. The list begins with an
+      -- attribute that is whole on its line. A range that begins by
+      -- opening a bracket is what the bracket holds, unless the server
+      -- gave those rows twice: then the first is the list
+      local above, rows = lines[r.s] or "", r.s .. ":" .. r.e
+      local attributes = tag_end(text)
+        or balance(lines, r.s, r.s, kw, syn) == 0
+        or (given[rows] > 1 and not lists[rows])
+      if opening_tag(above) and not above:find(">", 1, true) and attributes then
+        lists[rows] = true
         r.s = r.s - 1
         grows = true
       end

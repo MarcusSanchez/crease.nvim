@@ -97,6 +97,28 @@ lib.run(function(t)
     opens_block("if a then -- end", "lua"),
     opens_block("echo hi # do", "sh"),
   }, { false, false, true, false })
+  -- a tag whose `>` ends its last attribute's line, behind that
+  -- attribute's closers: the attribute list the server gives is the tag,
+  -- and the element's content folds from that line (vtsls's rows)
+  local ended = { "<button", '  className="b"', "  onClick={() => {", "    go();", "  }}>", "  text", "</button>" }
+  check(
+    "a tag whose `>` ends its last attribute's line: its attributes are the tag, and its content a fold",
+    shapes({ { 0, 5 }, { 1, 3 }, { 2, 3 } }, ended),
+    "1..7 1..5 3..5 5..7"
+  )
+  -- (where that attribute is the tag's first, the server gives the same
+  -- rows twice: the list, and what the list holds)
+  local first = { "<button", "  onClick={() => {", "    go();", "  }}>", "  text", "</button>" }
+  check(
+    "the same where that attribute is the first: the list is the tag, and the callback keeps its fold",
+    shapes({ { 0, 4 }, { 1, 2 }, { 1, 2 } }, first),
+    "1..6 1..4 2..4 4..6"
+  )
+  check(
+    "closers and a `>` that the line goes on after end no tag: a type's braces are a type's",
+    shapes({ { 1, 2 }, { 1, 3 } }, { "<Foo", "  render={(): Promise<{", "    a: number;", "  }> => x}", "/>" }),
+    "1..5 2..4"
+  )
   -- a keyword is a whole name: one inside a longer name is none
   local named = {}
   for _, case in ipairs({

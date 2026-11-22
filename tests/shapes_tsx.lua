@@ -429,11 +429,10 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
     "  );", --                                                                   31
     "};", --                                                                     32
   })
-  -- (10..13 is the attribute list by itself: see the known limits below)
   check("tags as real files have them: no fold crosses another, and each closes", {
     table.concat(spans(ranges.ranges(0)), " "),
     unclosed(buf),
-  }, { "1..32 2..6 3..5 7..31 8..30 9..15 9..13 10..13 11..13 13..15 16..20 18..19 21..23 24..29 26..29", {} })
+  }, { "1..32 2..6 3..5 7..31 8..30 9..15 9..13 11..13 13..15 16..20 18..19 21..23 24..29 26..29", {} })
   s.shape("a callback that ends on the line its tag ends on", 12, "11..13", "        onClick={() => { ... }}>")
   s.shape("the content after that tag", 14, "13..15", "        }}> ... </button>")
   s.shape("an element whose child of its name closes itself, an arrow in it", 22, "21..23", "      <div> ... </div>")
@@ -452,21 +451,10 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
     "16..20",
     "      {open && <> ... </>" -- (wanted: `</>}`)
   )
-  -- and a tag whose `>` ends its last attribute's line: its fold line
-  -- stops at the dots, and the attribute list the server gives stays a
-  -- fold of its own beside the tag's
-  s.shape(
-    "known limit: a tag whose `>` ends its last attribute's line reads without it",
-    9,
-    "9..13",
-    "      <button ..." -- (wanted: through the `>`)
-  )
-  s.shape(
-    "known limit: and its attributes are a fold beside it",
-    10,
-    "10..13",
-    '        className="b" ...' -- (wanted: 9..13, the tag)
-  )
+  -- a tag whose `>` ends its last attribute's line reads through that
+  -- line, and the attribute list the server gives is the tag's fold
+  s.shape("a tag whose `>` ends its last attribute's line", 9, "9..13", "      <button ... }}>")
+  s.shape("its attributes are in the tag's fold", 10, "9..13", "      <button ... }}>")
   done(buf, "mixed.tsx")
 
   -- vtsls and no parser for TSX, as on a Neovim with nothing added but the
@@ -501,6 +489,22 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
   s.fold(4)
   check("without a parser: the whole element", s.span(4) .. " " .. s.text(3), "3..8     <a ... > ... </a>")
   s.shape("without a parser: a tag that closes itself", 10, "9..12", "    <img ... />")
-  vim.treesitter.language.register("tsx", "typescriptreact")
   done(buf, "bare.tsx")
+  -- (the same with the tag's `>` at the end of its last attribute's line,
+  -- that attribute the tag's only one)
+  buf = file("bare_end.tsx", {
+    "export const D = ({ go }: { go: () => void }) => (", -- 1
+    "  <button", --                                           2
+    "    onClick={() => {", --                                3
+    "      go();", --                                         4
+    "    }}>", --                                             5
+    "    text", --                                            6
+    "  </button>", --                                         7
+    ");", --                                                  8
+  })
+  s.shape("without a parser: a tag whose `>` ends its last attribute's line", 2, "2..5", "  <button ... }}>")
+  s.shape("without a parser: the callback in it", 4, "3..5", "    onClick={() => { ... }}>")
+  s.shape("without a parser: the content after it", 6, "5..7", "    }}> ... </button>")
+  vim.treesitter.language.register("tsx", "typescriptreact")
+  done(buf, "bare_end.tsx")
 end)

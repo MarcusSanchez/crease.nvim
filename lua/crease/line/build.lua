@@ -230,7 +230,11 @@ local function closing(f, lnum, line)
   local open = unmatched_openers(line, f.filetype)
   local innermost = open[#open] and line:sub(open[#open], open[#open])
   local ccol = f.foot:find("[%)%]}]")
-  if closers and ccol and innermost ~= pairs_of[f.foot:sub(ccol, ccol)] then
+  -- (A tag's `>` at the end of its last attribute's line, behind that
+  -- attribute's closers: `}}>`. With it they end the tag this line opens,
+  -- whatever line opened them.)
+  local ends_tag = f.foot:match("^%s*[%)%]}]+/?>%s*$") and line:match("^%s*<[%w%.%-_]") and not line:find(">", 1, true)
+  if closers and ccol and not ends_tag and innermost ~= pairs_of[f.foot:sub(ccol, ccol)] then
     local opener, is_rest = opening_line(f.buf, f.last, ccol, lnum)
     if not opener then
       opener = select(2, ranges.inside(f.buf, lnum, f.last))

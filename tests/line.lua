@@ -687,6 +687,31 @@ lib.run(function(t)
     "when x:  # don't ...",
   })
   let_go()
+  -- a tag whose `>` ends its last attribute's line: the closers before
+  -- the `>` end the tag with it, whatever opened them
+  local tagged, untag = served(
+    { "<button", '  className="b"', "  onClick={() => {", "    go();", "  }}>", "  text", "</button>" },
+    { { 0, 5 }, { 1, 3 }, { 2, 3 } },
+    "tsx"
+  )
+  check("a tag that ends behind its last attribute's closers reads through them", {
+    tagged,
+    reads(1, 5),
+    reads(3, 5),
+    reads(5, 7),
+  }, { "1..7 1..5 3..5 5..7", "<button ... }}>", "  onClick={() => { ... }}>", "  }}> ... </button>" })
+  untag()
+  -- (and only a tag: under a line that opens none, closers and a `>` are a
+  -- type's, of a statement inside the fold)
+  tagged, untag = served(
+    { "when x:", "  a()", "  type T = Promise<{", "    b: number;", "  }>" },
+    { { 0, 4 }, { 2, 3 } }
+  )
+  check("closers and a `>` under a line that opens no tag end no tag", { tagged, reads(1, 5) }, {
+    "1..5 3..5",
+    "when x: ...",
+  })
+  untag()
   -- (a last line that starts with a name which begins as a closing word
   -- does: no closer)
   file("lua", { "x = function()", "  y()", "end_of_it()" })
