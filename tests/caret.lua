@@ -134,4 +134,85 @@ lib.run(function(t)
     return cursor()
   end
   check("Vim's own W from the first word of a fold line: onto the next", own(), "1:5")
+
+  -- A fold line goes on with the very next line with a blank between, and
+  -- no dots: nothing is hidden there. The blank stands in no place of the
+  -- buffer, and the caret steps over it: stepping onto dots opens a fold,
+  -- stepping onto this opens nothing.
+  crease.setup()
+  vim.cmd("silent! bwipeout!")
+  server.ranges = standin.ranges({ { 0, 2 }, { 1, 2 } })
+  vim.fn.writefile({ "void f()", "{", "  x();", "}" }, "braced.sfx")
+  vim.cmd.edit("braced.sfx")
+  vim.wait(2000, function()
+    return require("crease.ranges").has(0)
+  end, 5)
+  t.wait(30)
+  vim.cmd("normal! zR")
+  assert(require("crease.folds").close_exact(1, 4), "no fold of the function")
+  local cells = {}
+  for _, c in ipairs(line.cells(line.build(0, 1, 4))) do
+    cells[#cells + 1] = c.lnum and (c.ch .. c.lnum .. "." .. c.col) or ("<" .. c.ch .. ">")
+  end
+  check(
+    "a brace on the next line: the cells, and which of them are drawn only",
+    table.concat(cells, " "),
+    "v1.0 o1.1 i1.2 d1.3  1.4 f1.5 (1.6 )1.7 < > {2.0 < > <.> <.> <.> < > }4.0"
+  )
+  vim.api.nvim_win_set_cursor(0, { 1, 7 })
+  caret.refresh()
+  caret.motion("l")
+  check("l from `)` over the blank: onto the `{`, the fold closed", { vim.fn.foldclosed(1), cursor() }, { 1, "2:0" })
+  caret.motion("h")
+  check("h back over it: onto the `)`", { vim.fn.foldclosed(1), cursor() }, { 1, "1:7" })
+  -- (a word motion passes it as it passes any blank: it crosses no dots)
+  vim.api.nvim_win_set_cursor(0, { 1, 5 })
+  caret.refresh()
+  caret.motion("W")
+  check("W from `f()` over the blank: onto the `{`, the fold closed", { vim.fn.foldclosed(1), cursor() }, { 1, "2:0" })
+  -- the caret's place is a cell of the line as drawn: where a change of
+  -- the text moves what that cell is, with the cursor where it was, the
+  -- caret is gone
+  local here_win, here_buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  caret.refresh()
+  local had = caret.cell_at(here_win, here_buf, 1)
+  vim.api.nvim_buf_set_text(here_buf, 0, 0, 0, 0, { "x" })
+  check("text added earlier on the fold line, the cursor unmoved: the caret is dropped", {
+    had,
+    cursor(),
+    vim.fn.foldclosed(1),
+    caret.cell_at(here_win, here_buf, 1),
+  }, { 16, "4:0", 1, nil })
+  vim.cmd("silent undo")
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  caret.refresh()
+  caret.motion("l")
+  check("l from the `{` onto the dots: the fold opens, as ever", { vim.fn.foldclosed(1), cursor() }, { -1, "3:2" })
+
+  -- A character two columns wide is one cell: the caret steps over it in
+  -- one step, and the column it keeps for the next move up or down is the
+  -- screen's, not the count of cells.
+  vim.cmd("silent! bwipeout!")
+  vim.fn.writefile({ "a", "\t\230\151\165\230\156\172\232\170\158 x", "\tc", "d" }, "wide.txt")
+  vim.cmd.edit("wide.txt")
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 2Gzc")
+  assert(vim.fn.foldclosed(2) == 2, "no fold of the lines 2..3")
+  caret.refresh()
+  caret.motion("_")
+  check("the first character of three, each two columns wide", cursor(), "2:1")
+  caret.motion("l")
+  caret.motion("l")
+  check("two steps on: the third, and the column kept is the screen's", {
+    cursor(),
+    vim.fn.winsaveview().curswant,
+  }, { "2:7", 12 })
+  -- arriving from another line at that column
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 2Gzc")
+  vim.fn.winrestview({ lnum = 4, col = 0, curswant = 10 })
+  vim.cmd("normal! k")
+  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+  check("arriving from below at the second one's column: the second", cursor(), "2:4")
 end)

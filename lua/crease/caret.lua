@@ -106,6 +106,48 @@ local function dim(c)
   return not visible(c) or c.hl == "CreaseEllipsis"
 end
 
+--- Whether the drawn cell at index i hides nothing: it is in a run of
+--- blanks, with no dots. The fold line draws one where the line it goes
+--- on with is the very next: it stands for the line break.
+local function hides_nothing(cells, i)
+  local from, to = i, i
+  while cells[from - 1] and not visible(cells[from - 1]) do
+    from = from - 1
+  end
+  while cells[to + 1] and not visible(cells[to + 1]) do
+    to = to + 1
+  end
+  for k = from, to do
+    if not cells[k].ch:match("^%s$") then
+      return false
+    end
+  end
+  return true
+end
+
+--- The screen column the cell at index i starts in, from 0. A cell is a
+--- character, and a character may be two columns wide.
+local function column_of(cells, i)
+  local col = 0
+  for k = 1, i - 1 do
+    col = col + (#cells[k].ch == 1 and 1 or vim.fn.strdisplaywidth(cells[k].ch))
+  end
+  return col
+end
+
+--- The index of the cell that holds a screen column (from 0): the last
+--- one for a column past the end.
+local function cell_in(cells, col)
+  local at = 0
+  for i, c in ipairs(cells) do
+    at = at + (#c.ch == 1 and 1 or vim.fn.strdisplaywidth(c.ch))
+    if col < at then
+      return i
+    end
+  end
+  return #cells
+end
+
 --- Nearest visible cell at or after/before index i, stepping by dir.
 local function nearest(cells, i, dir)
   while cells[i] and not visible(cells[i]) do
@@ -221,14 +263,16 @@ local function segments(cells, start, stop)
         j = j + 1
       end
       local before, after = cells[i - 1], cells[j + 1]
-      out[#out + 1] = {
-        from = i,
-        to = j,
-        first = before and before.lnum + 1 or start,
-        last = after and after.lnum - 1 or stop,
-        fold_s = before and before.lnum or start,
-        fold_e = after and after.lnum or stop,
-      }
+      if not hides_nothing(cells, i) then
+        out[#out + 1] = {
+          from = i,
+          to = j,
+          first = before and before.lnum + 1 or start,
+          last = after and after.lnum - 1 or stop,
+          fold_s = before and before.lnum or start,
+          fold_e = after and after.lnum or stop,
+        }
+      end
       i = j + 1
     end
   end
@@ -365,7 +409,7 @@ function place(win, buf, start, stop, cells, target, curswant)
     -- Vim keeps a cursor on a long line (Vim doesn't scroll for a cursor
     -- in a closed fold, and the fold line scrolls with the window)
     local view = vim.fn.winsaveview()
-    local col, leftcol = target - 1, view.leftcol
+    local col, leftcol = column_of(cells, target), view.leftcol
     if not vim.wo[win].wrap then
       local width = api.nvim_win_get_width(win) - vim.fn.getwininfo(win)[1].textoff
       local margin = math.min(vim.wo[win].sidescrolloff, math.floor((width - 1) / 2))
@@ -375,7 +419,7 @@ function place(win, buf, start, stop, cells, target, curswant)
         leftcol = col - width + margin + 1
       end
     end
-    vim.fn.winrestview({ curswant = curswant or target - 1, leftcol = leftcol })
+    vim.fn.winrestview({ curswant = curswant or col, leftcol = leftcol })
   end)
   states[win] = {
     buf = buf,
@@ -477,7 +521,7 @@ local function word(win, buf, start, stop, cells, at, run, cross, depth)
       local crossed
       if cross then
         for i = from + dir, target, dir do
-          if landed.cells[i] and not visible(landed.cells[i]) then
+          if landed.cells[i] and not visible(landed.cells[i]) and not hides_nothing(landed.cells, i) then
             crossed = i
             break
           end
@@ -589,7 +633,14 @@ function M.motion(key, run, cross)
   end
   local cell = cells[target]
   if not visible(cell) then
-    open_segment(win, buf, start, stop, cells, target, target >= at and 1 or -1)
+    local dir = target >= at and 1 or -1
+    -- (a blank that hides nothing is stepped over, onto what is beyond it)
+    local beyond = hides_nothing(cells, target) and nearest(cells, target, dir)
+    if beyond then
+      place(win, buf, start, stop, cells, beyond)
+    else
+      open_segment(win, buf, start, stop, cells, target, dir)
+    end
     return
   end
   place(win, buf, start, stop, cells, target)
@@ -625,10 +676,10 @@ local function arrive()
       end
     end
   end
-  local want = vim.fn.winsaveview().curswant + 1
-  local target = nearest(cells, math.min(want, #cells), -1) or nearest(cells, 1, 1)
+  local want = vim.fn.winsaveview().curswant
+  local target = nearest(cells, cell_in(cells, want), -1) or nearest(cells, 1, 1)
   if target then
-    place(win, buf, start, stop, cells, target, want - 1)
+    place(win, buf, start, stop, cells, target, want)
   end
 end
 
