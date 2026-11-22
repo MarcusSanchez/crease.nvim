@@ -34,7 +34,7 @@ lib.suite({ server = "bashls", dir = "sh", file = "script.sh", timeout = 90000 }
   local function file(name, lines)
     vim.fn.writefile(lines, name)
     vim.cmd.edit(name)
-    t.wait(800)
+    assert(s.folded(), name .. ": no folds from treesitter")
     return vim.api.nvim_get_current_buf()
   end
   --- Back to the fixture, the file gone.

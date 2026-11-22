@@ -214,11 +214,12 @@ lib.suite({ server = "clangd", dir = "c", file = "main.c", timeout = 90000 }, fu
   s.shape("a clause that is a block", 56, "55..58", "    case 1: { ... }")
   s.shape("a loop with no condition", 63, "62..65", "    for (;;) { ... }")
   s.shape("a function", 66, "51..67", "int pick(int n) { ... }")
-  local unclosed, unsound = s.sweep()
-  check("every fold of the file closes on its own lines and reads as what is in the buffer", { unclosed, unsound }, {
-    {},
-    {},
-  })
+  local unclosed, unsound, count = s.sweep()
+  check("every fold of the file closes on its own lines and reads as what is in the buffer", {
+    count > 2,
+    unclosed,
+    unsound,
+  }, { true, {}, {} })
   done(buf, "more.c")
 
   -- clangd and no parser for C: no include run and no conditional is

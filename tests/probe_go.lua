@@ -8,7 +8,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   local file = vim.uv.fs_realpath(vim.api.nvim_buf_get_name(0))
   t.check("the file is in the run's copy of the fixtures", vim.startswith(file, t.fixtures .. "/"), true)
   t.check("the project is the server's root", t.client.root_dir, vim.fn.getcwd())
-  t.check("the server says it folds", t.client.server_capabilities.foldingRangeProvider ~= nil, true)
+  t.check("the server says it folds", t.client:supports_method("textDocument/foldingRange"), true)
   local ranges = t.request("textDocument/foldingRange", { textDocument = vim.lsp.util.make_text_document_params(0) })
   -- every range stops a line short of its closer; the if / else if / else
   -- comes as three branches with no range for the whole

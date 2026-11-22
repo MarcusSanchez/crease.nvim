@@ -308,6 +308,8 @@ function M.suite(opts, body)
     end, 50)
     t.client = attached()
       or error(("%s did not attach to %s within %d seconds"):format(cmd, opts.file, timeout / 1000), 0)
+    -- (which server this run met, for whoever reads the log)
+    t.log(("NOTE %s is %s"):format(cmd, (t.client.server_info or {}).version or "a server that names no version"))
     function t.request(method, params)
       local res, err = t.client:request_sync(method, params, 10000, 0)
       if not res then

@@ -158,18 +158,7 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
   end
   --- The pieces of the fold line for lines first..last that do not hold
   --- what stands at their place in the buffer.
-  local function unsound(buf, first, last)
-    local wrong = {}
-    for index, c in ipairs(require("crease.line").build(buf, first, last)) do
-      local there = c[3] and vim.api.nvim_buf_get_lines(buf, c[3] - 1, c[3], false)[1]:sub(c[4] + 1, c[4] + #c[5])
-      if c[3] and there ~= c[5] then
-        wrong[#wrong + 1] = ("piece %d is not what stands there: %s"):format(index, c[1])
-      elseif not c[3] and not (c[1] == " ... " or c[1] == " ..." or c[1] == " ") then
-        wrong[#wrong + 1] = ("piece %d has no place: %s"):format(index, c[1])
-      end
-    end
-    return wrong
-  end
+  local unsound = s.unsound
 
   -- lines indented with tabs: a place in the line is not a place in what
   -- is drawn, and the parser's pieces have to be cut by the first

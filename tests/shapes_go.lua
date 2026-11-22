@@ -355,14 +355,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
     if not (from == first and to == last and folds.close_exact(from, to)) then
       wrong[#wrong + 1] = ("%d..%d does not close as itself"):format(first, last)
     end
-    for index, c in ipairs(line.build(buf, first, last)) do
-      local there = c[3] and vim.api.nvim_buf_get_lines(buf, c[3] - 1, c[3], false)[1]:sub(c[4] + 1, c[4] + #c[5])
-      if c[3] and there ~= c[5] then
-        wrong[#wrong + 1] = ("%d..%d, piece %d is not what stands there: %s"):format(first, last, index, c[1])
-      elseif not c[3] and not (c[1] == " ... " or c[1] == " ..." or c[1] == " " or c[1]:match("^{ return .* }$")) then
-        wrong[#wrong + 1] = ("%d..%d, piece %d has no place: %s"):format(first, last, index, c[1])
-      end
-    end
+    vim.list_extend(wrong, s.unsound(buf, first, last))
   end
   check("a real file: every fold closes on its own lines and reads as what is in the buffer", {
     count > 300,

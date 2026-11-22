@@ -8,7 +8,7 @@ lib.suite({ server = "yamlls", dir = "yaml", file = "config.yaml", timeout = 900
   t.check("the plugin is loaded", vim.g.loaded_crease, true)
   local file = vim.uv.fs_realpath(vim.api.nvim_buf_get_name(0))
   t.check("the file is in the run's copy of the fixtures", vim.startswith(file, t.fixtures .. "/"), true)
-  t.check("the server says it folds", t.client.server_capabilities.foldingRangeProvider ~= nil, true)
+  t.check("the server says it folds", t.client:supports_method("textDocument/foldingRange"), true)
   local ranges = t.request("textDocument/foldingRange", { textDocument = vim.lsp.util.make_text_document_params(0) })
   -- every block, through its last child's last line: nothing closes one
   t.check(

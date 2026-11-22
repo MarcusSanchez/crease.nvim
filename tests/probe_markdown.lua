@@ -9,8 +9,7 @@ lib.suite({ server = "marksman", dir = "markdown", file = "README.md", timeout =
   t.check("the plugin is loaded", vim.g.loaded_crease, true)
   local file = vim.uv.fs_realpath(vim.api.nvim_buf_get_name(0))
   t.check("the file is in the run's copy of the fixtures", vim.startswith(file, t.fixtures .. "/"), true)
-  local provider = t.client.server_capabilities.foldingRangeProvider
-  t.check("the server says it does not fold", provider == nil or provider == false, true)
+  t.check("the server says it does not fold", t.client:supports_method("textDocument/foldingRange"), false)
   t.wait(1500)
   t.check("and the plugin holds no ranges for the file", require("crease.ranges").has(0), false)
 end)

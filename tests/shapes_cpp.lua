@@ -185,11 +185,12 @@ lib.suite({ server = "clangd", dir = "cpp", file = "main.cpp", timeout = 90000 }
   )
   s.shape("a lambda", 58, "57..59", "    auto add = [](int a, int b) { ... };")
   s.shape("a function, from its last statement", 60, "49..61", "int run() { ... }")
-  local unclosed, unsound = s.sweep()
-  check("every fold of the file closes on its own lines and reads as what is in the buffer", { unclosed, unsound }, {
-    {},
-    {},
-  })
+  local unclosed, unsound, count = s.sweep()
+  check("every fold of the file closes on its own lines and reads as what is in the buffer", {
+    count > 2,
+    unclosed,
+    unsound,
+  }, { true, {}, {} })
   done(buf, "more.cpp")
 
   -- a body that begins on the line its wrapped parameters end on, behind a

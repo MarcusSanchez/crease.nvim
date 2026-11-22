@@ -5,6 +5,7 @@
 ---@param t tests.Helpers
 return function(t)
   local line = require("crease.line")
+  local pieces = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/pieces.lua")
   require("crease").setup()
   local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")
   local files = 0
@@ -25,39 +26,8 @@ return function(t)
   local function chunks(first, last)
     local buf = vim.api.nvim_get_current_buf()
     local built = line.build(buf, first, last)
-    local tab = string.rep(" ", vim.bo.tabstop)
-    for index, c in ipairs(built) do
-      if c[3] then
-        local source = vim.api.nvim_buf_get_lines(buf, c[3] - 1, c[3], false)[1] or ""
-        -- (the text is what stands there, each tab drawn as one blank or more)
-        if
-          source:sub(c[4] + 1, c[4] + #c[5]) ~= c[5] or not c[1]:match("^" .. vim.pesc(c[5]):gsub("\t", " +") .. "$")
-        then
-          unsound[#unsound + 1] = ("%s %d..%d, chunk %d: %s"):format(
-            vim.fn.bufname(),
-            first,
-            last,
-            index,
-            vim.inspect(c)
-          )
-        end
-      elseif not (c[1] == " ... " or c[1] == " ..." or c[1] == " " or c[1]:match("^{ return .* }$")) then
-        -- (what has no place in the buffer is the dots, or Go's error check in one piece)
-        unsound[#unsound + 1] = ("%s %d..%d, chunk %d has no place: %s"):format(
-          vim.fn.bufname(),
-          first,
-          last,
-          index,
-          vim.inspect(c)
-        )
-      elseif c[4] or c[5] then
-        unsound[#unsound + 1] = ("%s %d..%d, chunk %d has a column and no line"):format(
-          vim.fn.bufname(),
-          first,
-          last,
-          index
-        )
-      end
+    for _, fault in ipairs(pieces(buf, first, last, built)) do
+      unsound[#unsound + 1] = vim.fn.bufname() .. " " .. fault
     end
     return built
   end

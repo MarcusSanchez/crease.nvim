@@ -5,6 +5,7 @@
 return function(t)
   local crease = require("crease")
   local ranges = require("crease.ranges")
+  local pieces = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/pieces.lua")
   local s = {}
 
   --- Wait for a server's folds in the current buffer, and for what
@@ -100,16 +101,7 @@ return function(t)
   --- The pieces of the fold line for lines first..last that do not hold
   --- what stands at their place in the buffer.
   function s.unsound(buf, first, last)
-    local wrong = {}
-    for index, c in ipairs(require("crease.line").build(buf, first, last)) do
-      local there = c[3] and vim.api.nvim_buf_get_lines(buf, c[3] - 1, c[3], false)[1]:sub(c[4] + 1, c[4] + #c[5])
-      if c[3] and there ~= c[5] then
-        wrong[#wrong + 1] = ("%d..%d, piece %d is not what stands there: %s"):format(first, last, index, c[1])
-      elseif not c[3] and not (c[1] == " ... " or c[1] == " ..." or c[1] == " ") then
-        wrong[#wrong + 1] = ("%d..%d, piece %d has no place: %s"):format(first, last, index, c[1])
-      end
-    end
-    return wrong
+    return pieces(buf, first, last, require("crease.line").build(buf, first, last))
   end
 
   --- The folds of a buffer no server folds (treesitter's): what closes
@@ -131,6 +123,38 @@ return function(t)
     return out
   end
 
+  --- The lines of a buffer no server folds whose fold level is not the one
+  --- treesitter's own fold expression gives them. (The folds of such a
+  --- buffer are found by closing them, and whatever closes would pass for
+  --- a fold: this says they are treesitter's.)
+  local function off_treesitter()
+    local out = {}
+    for l = 1, vim.fn.line("$") do
+      local own = tonumber((vim.treesitter.foldexpr(l):match("%d+"))) or 0
+      if vim.fn.foldlevel(l) ~= own then
+        out[#out + 1] = ("line %d is at level %d, and at %d by treesitter's own folds"):format(
+          l,
+          vim.fn.foldlevel(l),
+          own
+        )
+      end
+    end
+    return out
+  end
+
+  --- Whether treesitter's folds are there in a buffer no server folds:
+  --- waited for, since the tree is parsed after the file is shown.
+  function s.folded(timeout)
+    return vim.wait(timeout or 5000, function()
+      for l = 1, vim.fn.line("$") do
+        if vim.fn.foldlevel(l) > 0 then
+          return true
+        end
+      end
+      return false
+    end, 10)
+  end
+
   --- Every fold of the current buffer, closed by the toggle's own path and
   --- its fold line read: the folds that do not close on exactly their own
   --- lines, the pieces that are out of place, and how many folds there are.
@@ -140,6 +164,7 @@ return function(t)
     local buf, win = vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_win()
     local unclosed, unsound, count = {}, {}, 0
     if not ranges.has(0) then
+      unclosed = off_treesitter()
       for _, r in ipairs(toggled()) do
         count = count + 1
         vim.list_extend(unsound, s.unsound(buf, r[1], r[2]))
