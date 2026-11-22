@@ -43,6 +43,9 @@ return function()
       caret.motion(key, nil, true)
     end)
   end
+  -- insert mode is left where the insert ended, not a column back: by a
+  -- jump to the mark of that place
+  map("i", "<Esc>", "<Esc>`^")
   -- the key that folds: a fold closed around the cursor gets the caret
   map("n", ",d", function()
     ranges.toggle()

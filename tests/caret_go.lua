@@ -420,6 +420,97 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   key("w")
   check("w on an open line: previous word start", cursor(), "9:8")
 
+  -- x, X and r change the caret's character with the fold closed; insert
+  -- mode opens the fold (as Vim does) and it is closed again after; v opens
+  -- it to select from the caret
+  --- The buffer's line 8 as it was, and gopls' answer for it in.
+  local function restored()
+    vim.api.nvim_buf_set_lines(buf, 7, 8, false, { ") (int, error) {" })
+    vim.wait(10000, function()
+      for _, range in ipairs(require("crease.ranges").ranges(buf) or {}) do
+        if range[1] == 5 and range[2] == 8 then
+          return true
+        end
+      end
+      return false
+    end, 50)
+    t.wait(300)
+  end
+  local function idle()
+    vim.api.nvim_exec_autocmds("SafeState", {}) -- what was opened is closed again once Vim is idle
+  end
+  vim.cmd("normal! zR")
+  fold(6)
+  vim.api.nvim_win_set_cursor(win, { 8, 5 }) -- the `t` of `(int, error)`
+  key("l")
+  check("caret on the comma", drawn(), ",")
+  key("x")
+  check(
+    "x deletes it, fold closed, caret on the next character",
+    vim.fn.getline(8) .. " " .. s.span(8) .. " " .. drawn(),
+    ") (int error) { 5..8  "
+  )
+  key("X")
+  check("X deletes the character before, caret stays", vim.fn.getline(8) .. " " .. drawn(), ") (in error) {  ")
+  key("r,")
+  check("r replaces it", vim.fn.getline(8) .. " " .. drawn() .. " " .. s.span(8), ") (in,error) { , 5..8")
+  key("2x")
+  check("a count", vim.fn.getline(8) .. " " .. drawn(), ") (inrror) { r")
+  key("iX<Esc>") -- insert before the caret's `r`: `inXrror`
+  idle()
+  moved() -- (the fixture's Esc stays where the insert ended, after the X)
+  check(
+    "insert at the caret, then the fold is closed again",
+    vim.fn.getline(8) .. " " .. s.span(8),
+    ") (inXrror) { 5..8"
+  )
+  check("caret back, after the inserted character", cursor() .. " " .. drawn(), "8:6 r")
+  key("v")
+  check(
+    "v opens the fold and selects from the caret",
+    vim.api.nvim_get_mode().mode .. " " .. cursor() .. " " .. vim.fn.foldclosed(8),
+    "v 8:6 -1"
+  )
+  key("<Esc>")
+  idle()
+  -- (fed keys leave the cursor a column off here, unlike typed ones: only
+  -- the state is checked)
+  check(
+    "leaving visual mode: the fold closes again, caret back",
+    s.span(8) .. " " .. (drawn() ~= "none" and "caret" or "none"),
+    "5..8 caret"
+  )
+  key("viwy") -- a quick yank of the word under the caret
+  idle()
+  check("viwy: yanked", vim.fn.getreg('"'), "inXrror")
+  check(
+    "and the fold is closed again, caret at the word's start",
+    s.span(8) .. " " .. cursor() .. " " .. drawn(),
+    "5..8 8:3 i"
+  )
+  key("<Esc>")
+  restored()
+  -- on a chain fold (`func h( ... ) (int, error) { ... }`) the same: the
+  -- folds opened for the selection or the insert close again, innermost
+  -- first, and the folds not on the cursor's path keep their state
+  whole()
+  vim.api.nvim_win_set_cursor(win, { 8, 7 })
+  key("l") -- caret on `e` of error
+  key("viwy")
+  idle()
+  check("viwy on a chain fold: yanked", vim.fn.getreg('"'), "error")
+  check(
+    "and the chain is folded again with the same line",
+    s.span(5) .. " " .. s.text(5) .. " " .. drawn(),
+    "5..10 func h( ... ) (int, error) { ... } e"
+  )
+  key("iX<Esc>")
+  idle()
+  moved()
+  check("insert on a chain fold: folded again", s.span(5) .. " " .. vim.fn.getline(8), "5..10 ) (int, Xerror) {")
+  check("caret after the inserted character", drawn(), "e")
+  restored()
+
   -- off a fold the steps are Vim's own
   vim.cmd("normal! zR")
   vim.api.nvim_win_set_cursor(win, { 9, 10 })
