@@ -235,7 +235,7 @@ lib.run(function(t)
     "// | \" ' `",
     "// | \" ' `",
     '// | " `',
-    '// | " `',
+    " | `",
     '// | " `',
   })
   local commented = { "function f", "  echo a # end", "end", "echo b" }
@@ -314,4 +314,5 @@ lib.run(function(t)
   s.shape("Vim script, its words given: an if", 3, "2..6", "  if a:name ==# '' ... else ... endif")
   vim.cmd("normal! zR")
   crease.setup()
+  t.check("every fold line read through the helpers here stood for what is in the buffer", helpers.unsound, {})
 end)

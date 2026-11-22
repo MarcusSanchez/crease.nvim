@@ -98,6 +98,8 @@ languages.sh.syntax = syntax({ "#" }, { '"', "'" }, { raw = { ["'"] = true, ["`"
 local hash = { syntax = syntax({ "#" }, { '"', "'" }) }
 languages.python, languages.yaml, languages.toml = hash, hash, hash
 languages.nix = { syntax = syntax({ "#" }, { '"' }) }
+-- (prose: no comments, and no strings but a span of code)
+languages.markdown = { syntax = syntax({}, { "`" }) }
 local script = { syntax = syntax({ "//" }, { '"', "'", "`" }) }
 languages.javascript, languages.javascriptreact = script, script
 languages.typescript, languages.typescriptreact = script, script

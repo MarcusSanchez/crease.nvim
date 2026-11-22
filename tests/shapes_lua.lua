@@ -122,11 +122,12 @@ lib.suite({ server = "lua_ls", dir = "lua", file = "main.lua", timeout = 90000 }
   s.shape("a table that is returned, from a line of it that is in nothing smaller", 33, "29..34", "  return { ... }")
   s.shape("a function set in it", 31, "30..32", "    first = function() ... end,")
   s.shape("a long string", 38, "37..40", "M.text = [[ ... ]]")
-  local unclosed, unsound = s.sweep()
-  check("every fold of the file closes on its own lines and reads as what is in the buffer", { unclosed, unsound }, {
-    {},
-    {},
-  })
+  local unclosed, unsound, count = s.sweep()
+  check("every fold of the file closes on its own lines and reads as what is in the buffer", {
+    count > 2,
+    unclosed,
+    unsound,
+  }, { true, {}, {} })
   done(buf, "more.lua")
 
   -- what is no code: a closing word or a bracket in a comment, and in a
@@ -158,11 +159,12 @@ lib.suite({ server = "lua_ls", dir = "lua", file = "main.lua", timeout = 90000 }
     "1..11",
     "local function span(rows) ... end"
   )
-  unclosed, unsound = s.sweep()
-  check("every fold of that file closes on its own lines and reads as what is in the buffer", { unclosed, unsound }, {
-    {},
-    {},
-  })
+  unclosed, unsound, count = s.sweep()
+  check("every fold of that file closes on its own lines and reads as what is in the buffer", {
+    count > 2,
+    unclosed,
+    unsound,
+  }, { true, {}, {} })
   done(buf, "words.lua")
 
   -- two functions that are one call's arguments: the second begins on the
@@ -177,6 +179,19 @@ lib.suite({ server = "lua_ls", dir = "lua", file = "main.lua", timeout = 90000 }
   s.shape("the second of two functions that are a call's arguments", 4, "3..5", "end, function() ... end)")
   s.shape("the first of them", 2, "1..3", "local ok = pcall(function() ... end, function()")
   done(buf, "args.lua")
+
+  -- a comment in long brackets over lines, closed by a line of its own
+  buf = file("comment.lua", {
+    "local function f()", -- 1
+    "  --[[", --             2
+    "  old()", --            3
+    "  --]]", --             4
+    "  return 1", --         5
+    "end", --                6
+  })
+  s.shape("a comment in long brackets, through the line that closes it", 3, "2..4", "  --[[ ...")
+  s.shape("the function around it", 5, "1..6", "local function f() ... end")
+  done(buf, "comment.lua")
   -- (no shapes with the server and no parser, as the other suites have:
   -- Neovim comes with Lua's parser, and its own filetype plugin starts it)
 end)

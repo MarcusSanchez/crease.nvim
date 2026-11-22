@@ -69,15 +69,28 @@ local function code(text, syn)
         or (text:sub(at, at + #leader - 1) == leader and (leader ~= "#" or at == 1 or text:find("^%s", at - 1) ~= nil))
     end
     if comment then
-      -- (Lua: long brackets that a comment opens and does not close on
-      -- the line stay, to pair with those that close them lines below)
-      local long = syn.long and text:match("^%-%-(%[=*%[)", at)
-      if long and not text:find("%]=*%]", at + 2 + #long) then
-        blank(at - 1, at + 2)
-        at = at + 2 + #long
+      -- Lua's comments in long brackets. One that closes on the line ends
+      -- there, and code may follow it. One that does not leaves its
+      -- opening brackets counted, and the line that closes it its closing
+      -- ones (`--]]`): they pair, lines apart, as a long string's do.
+      local open = syn.long and text:match("^%-%-(%[=*%[)", at)
+      local shut = syn.long and text:match("^%-%-(%]=*%])", at)
+      local _, close = nil, nil
+      if open then
+        _, close = text:find("]" .. open:sub(2, -2) .. "]", at + 2 + #open, true)
       end
-      blank(at - 1, #text + 1)
-      break
+      if close then
+        blank(at - 1, close + 1)
+        after = close + 1
+      else
+        local kept = open or shut
+        if kept then
+          blank(at - 1, at + 2)
+          at = at + 2 + #kept
+        end
+        blank(at - 1, #text + 1)
+        break
+      end
     elseif syn.quote[ch] then
       -- the mark that closes it: the next of its kind, what a backslash
       -- escapes passed over
@@ -405,6 +418,14 @@ local function grow(list, lines, kw, syn)
       grows = true -- `}`, `});`, `}, log)`, `).bar()`: the closer joins the fold
     elseif text and r.kind == "comment" and text:match("^%s*%*/") and head:match("^%s*/%*") then
       grows = true -- clangd stops a block comment short of its ` */`
+    elseif
+      text
+      and r.kind == "comment"
+      and syn.long
+      and text:match("^%s*%-*%]=*%]")
+      and head:match("^%s*%-%-%[=*%[")
+    then
+      grows = true -- and a server Lua's comment in long brackets short of its `]]` or `--]]`
     elseif text and closed_element(text) then
       -- `</div>`, or a fragment's `</>`: after a range in which an element
       -- of that name is still open (one opened anywhere on its lines:
@@ -602,6 +623,7 @@ local function heads_and_bodies(list, lines, kw, syn)
     -- a head exists only where the shared last line is a closer's (a
     -- YAML block ending on its child's last line shares nothing)
     local last = lines[r.e + 1] or ""
+    local heads = {} -- the last rows of the heads made for `r`
     if leading_closer(last, kw) or closing_tag(last) then
       for _, b in ipairs(ends[r.e]) do
         -- and only before a body. A range that ends where `r` does and
@@ -613,6 +635,7 @@ local function heads_and_bodies(list, lines, kw, syn)
           and not holds(lines, r, b, kw, syn)
         if b ~= r and b.s >= r.s + 2 and body then
           out[#out + 1] = { s = r.s, e = b.s }
+          heads[#heads + 1] = b.s
         end
       end
     end
@@ -628,7 +651,16 @@ local function heads_and_bodies(list, lines, kw, syn)
         head = t
       end
     end
-    if head and opens_body(lines[head.e + 1] or "", kw) and not only_closers(lines[head.e + 1] or "") then
+    -- Nor is a body made here where a head of `r` was made above that
+    -- runs further down (to a block after a `where` clause, a range of
+    -- its own): a body from here would begin inside that head and cross
+    -- it.
+    local below = false
+    for _, row in ipairs(heads) do
+      below = below or (head ~= nil and row > head.e)
+    end
+    local first_part = head and only_closers(lines[head.e + 1] or "")
+    if head and opens_body(lines[head.e + 1] or "", kw) and not first_part and not below then
       out[#out + 1] = { s = head.e, e = r.e }
     end
   end

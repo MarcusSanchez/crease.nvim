@@ -267,14 +267,7 @@ lib.suite({ server = "rust_analyzer", dir = "rust", file = "src/lib.rs", timeout
     if not (from == first and to == last and folds.close_exact(from, to)) then
       wrong[#wrong + 1] = ("%d..%d does not close as itself"):format(first, last)
     end
-    for index, c in ipairs(line.build(buf, first, last)) do
-      local there = c[3] and vim.api.nvim_buf_get_lines(buf, c[3] - 1, c[3], false)[1]:sub(c[4] + 1, c[4] + #c[5])
-      if c[3] and there ~= c[5] then
-        wrong[#wrong + 1] = ("%d..%d, piece %d is not what stands there: %s"):format(first, last, index, c[1])
-      elseif not c[3] and not (c[1] == " ... " or c[1] == " ..." or c[1] == " ") then
-        wrong[#wrong + 1] = ("%d..%d, piece %d has no place: %s"):format(first, last, index, c[1])
-      end
-    end
+    vim.list_extend(wrong, s.unsound(buf, first, last))
   end
   check("a real file: every fold closes on its own lines and reads as what is in the buffer", {
     count > 300,
@@ -312,4 +305,39 @@ lib.suite({ server = "rust_analyzer", dir = "rust", file = "src/lib.rs", timeout
   vim.cmd("normal! zR")
   vim.cmd("buffer src/lib.rs")
   vim.fn.delete("src/chain.rs")
+
+  -- a function as rustfmt wraps a long one: parameters, a return type, a
+  -- `where` clause, then its block
+  vim.fn.writefile({
+    "pub fn add<T>(", --                                1
+    "    word: T,", --                                  2
+    "    more: T,", --                                  3
+    ") -> Result<usize, ()>", --                        4
+    "where", --                                         5
+    "    T: AsRef<str>,", --                            6
+    "{", --                                             7
+    "    let _ = (word.as_ref(), more.as_ref());", --   8
+    "    Ok(1)", --                                     9
+    "}", --                                            10
+  }, "src/wrapped.rs")
+  vim.cmd.edit("src/wrapped.rs")
+  check("the wrapped function's file is folded by rust-analyzer", s.ranges(30000), true)
+  local unclosed, unsound, count = s.sweep()
+  check("wrapped parameters, a where clause and a block: every fold closes on its own lines", {
+    count > 2,
+    unclosed,
+    unsound,
+  }, { true, {}, {} })
+  local all = {}
+  for _, r in ipairs(require("crease.ranges").ranges(0)) do
+    all[#all + 1] = r[1] .. ".." .. r[2]
+  end
+  check(
+    "its folds: the function, its head down to the block, the parameters, the where clause, the block",
+    table.concat(all, " "),
+    "1..10 1..7 1..4 5..6 7..10"
+  )
+  vim.cmd("normal! zR")
+  vim.cmd("buffer src/lib.rs")
+  vim.fn.delete("src/wrapped.rs")
 end)

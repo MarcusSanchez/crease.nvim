@@ -162,6 +162,37 @@ lib.run(function(t)
     shapes({ { 0, 1 } }, { "x = function() end", "y = 1", "end" }, "lua"),
     shapes({ { 0, 1 } }, { "end, {", "  1,", "})" }, "lua"),
   }, { "1..3", "1..3", "1..3", true, false, "1..2", "1..3" })
+  -- a function as rustfmt wraps it, with its parameters, a `where` clause
+  -- and its block each a range: the head runs down to the block, and no
+  -- body is made after the parameters to cross it
+  check(
+    "wrapped parameters, a where clause and a block of its own: a head down to the block, and no folds that cross",
+    shapes({ { 0, 8 }, { 0, 2 }, { 6, 8 } }, {
+      "pub fn add<T>(",
+      "    &mut self,",
+      "    word: T,",
+      ") -> Result<usize, Error>",
+      "where",
+      "    T: AsRef<str>,",
+      "{",
+      "    Ok(1)",
+      "}",
+    }, "rust"),
+    "1..9 1..7 1..4 7..9"
+  )
+  -- Lua's comments in long brackets, over lines
+  check("lua: a comment in long brackets grows onto the line that closes it, and leaves nothing open around it", {
+    shapes(
+      { { 0, 4 }, { 1, 2, kind = "comment" } },
+      { "local function f()", "  --[[", "  old()", "  --]]", "  return 1", "end" },
+      "lua"
+    ),
+    shapes({ { 0, 2 } }, { "t = {} --[[", "note", "--]]", "}" }, "lua"),
+    shapes({ { 0, 1 } }, { "--[[ note ]] t = {", "  1,", "}" }, "lua"),
+    -- (a comment of a level closes on brackets of that level: two plain
+    -- ones inside it close nothing, and what follows them is comment)
+    shapes({ { 0, 1 } }, { "x = {} --[==[ a ]] ((( ]==]", "y = 1", "}" }, "lua"),
+  }, { "1..6 2..4", "1..3", "1..3", "1..2" })
   -- a keyword is a whole name: one inside a longer name is none
   local named = {}
   for _, case in ipairs({
