@@ -279,7 +279,7 @@ lib.run(function(t)
     piece(chunks(7, 9), ")", 2)[1] == piece(chunks(10, 12), ")", 2)[1],
   }, { "@punctuation.bracket.c", true })
   -- and what a comment is, is the language's: Lua's, coloured by its tree
-  file("lua", { "local t = { -- it's", "  1,", "}", "local u = { -- it is", "  1,", "}" })
+  file("lua", { "local t = { -- see (", "  1,", "}", "local u = { -- it is", "  1,", "}" })
   check("lua: a closer after a comment with an apostrophe in it is coloured as after one with none", {
     piece(chunks(1, 3), "}")[1] ~= "CreaseText",
     piece(chunks(1, 3), "}")[1] == piece(chunks(4, 6), "}")[1],

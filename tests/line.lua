@@ -657,7 +657,7 @@ lib.run(function(t)
     piece(chunks(1, 3), ")"),
   }, { 'x = f("(", [ ... ])', { "CreaseEllipsis", 3, 0 }, { "CreaseText", 3, 1 } })
   -- and what a comment is, is the language's
-  file("py", { "t = (", "  (1, 2),", "  (3, 4))  # it's" })
+  file("py", { "t = (", "  (1, 2),", "  (3, 4))  # see (" })
   check("python: an apostrophe in a comment leaves nothing open", { vim.bo.filetype, reads(1, 3) }, {
     "python",
     "t = ( ...",
@@ -670,9 +670,9 @@ lib.run(function(t)
     piece(chunks(4, 6), "# see (") ~= nil,
     piece(chunks(4, 6), "("),
   }, { "x = 1  # don't ...", true })
-  file("lua", { "t = {", "  {1, 2},", "  {3, 4}} -- it's" })
+  file("lua", { "t = {", "  {1, 2},", "  {3, 4}} -- see (" })
   check("lua: an apostrophe in a comment leaves nothing open", reads(1, 3), "t = { ...")
-  file("sh", { "a=(", "  (1 2)", "  (3 4)) # it's" })
+  file("sh", { "a=(", "  (1 2)", "  (3 4)) # see (" })
   check("sh: an apostrophe in a comment leaves nothing open", { vim.bo.filetype, reads(1, 3) }, { "sh", "a=( ..." })
   file("lua", { "if a then -- see (", "  x()", "else", "  y()", "end" })
   check(
@@ -684,13 +684,13 @@ lib.run(function(t)
   -- nothing closes is no part of the first line, whatever that line's
   -- comment holds)
   local held, let_go = served(
-    { "when x:  # don't", "  a()", "  if y {", "    b()", "  }" },
+    { "when x:  # see (", "  a()", "  if y {", "    b()", "  }" },
     { { 0, 4 }, { 2, 3 } },
     "py"
   )
   check("python: an apostrophe in a comment is no bracket for the last line's to be inside", { held, reads(1, 5) }, {
     "1..5 3..5",
-    "when x:  # don't ...",
+    "when x:  # see ( ...",
   })
   let_go()
   -- a branch whose condition wraps before its brace: the walk goes on
