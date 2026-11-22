@@ -192,6 +192,23 @@ lib.suite({ server = "clangd", dir = "cpp", file = "main.cpp", timeout = 90000 }
   })
   done(buf, "more.cpp")
 
+  -- a body that begins on the line its wrapped parameters end on, behind a
+  -- call that closes there too (a shape of libc++'s locale.cpp)
+  buf = file("wrapped.cpp", {
+    "int make_mode(int);", --                    1
+    "int convert(int from,", --                  2
+    "            int mode = make_mode(0)) {", -- 3
+    "  return from + mode;", --                  4
+    "}", --                                      5
+  })
+  s.shape(
+    "a body that begins behind a call on the line its parameters end on",
+    4,
+    "3..5",
+    "            int mode = make_mode(0)) { ... }"
+  )
+  done(buf, "wrapped.cpp")
+
   -- clangd and no parser for C++, as on a Neovim with nothing added but
   -- the server
   vim.treesitter.language.register("crease_test_none", "cpp")
