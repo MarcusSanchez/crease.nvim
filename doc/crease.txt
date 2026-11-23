@@ -478,6 +478,16 @@ Insert mode on a caret opens the fold, as in Vim, and the fold is closed
 again afterwards; `require("crease.caret").visual()` opens it to select
 from the caret, and it is closed again afterwards too.
 
+Every other key that changes text is Vim's own, and to Vim's operators a
+closed fold is one thing: on a caret `dw`, `cw`, `s` and `D` take the whole
+fold, as they do on any closed fold.
+
+Where 'wrap' is on, a fold line longer than the window is cut off at the
+window's edge, and a caret beyond it is not brought into view.
+
+There is no caret where it is switched off, nor in a window whose fold
+line is not the plugin's: these functions are Vim's own keys there.
+
 `caret.enabled`         Off, there is no caret: the fold line is drawn
                         without one and 'foldopen' is left as it is.
 `caret.hide_cursor`     While the caret shows, Vim's own cursor is made a

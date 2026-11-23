@@ -44,6 +44,13 @@ end
 local line = require("crease.line")
 local ranges = require("crease.ranges")
 
+--- Whether the caret is at work in a window: it is switched on, and the
+--- fold line there is the plugin's. Elsewhere there is no caret, and the
+--- keys are Vim's own.
+local function active(win)
+  return config.options.caret.enabled and vim.wo[win].foldtext == require("crease.options").foldtext
+end
+
 --- The fold line's cells (crease.line) for the closed fold.
 local function cells_of(buf, start, stop)
   return line.cells(line.build(buf, start, stop))
@@ -378,8 +385,8 @@ local function hide_cursor(win)
     return ok and hl.bg or nil
   end
   local color = (vim.wo[win].cursorline and bg("CursorLine")) or bg("Folded") or bg("Normal")
-  if not color then
-    return
+  if not color or (not shown_as and vim.o.guicursor == "") then
+    return -- (no colour to hide it in; or no 'guicursor', and so no cursor of Vim's shaping to hide)
   end
   api.nvim_set_hl(0, "CreaseHiddenCursor", { fg = color, bg = color })
   if not shown_as then
@@ -604,6 +611,9 @@ function M.motion(key, run, cross)
       vim.cmd("normal! " .. (count > 0 and count or typed == " " and 1 or "") .. typed)
     end
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
+  if not active(win) then
+    return run()
+  end
   local lnum = api.nvim_win_get_cursor(win)[1]
   local start = vim.fn.foldclosed(lnum)
   local step = steps[name]
@@ -685,6 +695,9 @@ local function arrive()
     return
   end
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
+  if not active(win) then
+    return
+  end
   local cur = api.nvim_win_get_cursor(win)
   local start = vim.fn.foldclosed(cur[1])
   local st = states[win]
@@ -736,7 +749,7 @@ end
 local function caret_at_cursor(win, buf)
   local lnum = api.nvim_win_get_cursor(win)[1]
   local start = vim.fn.foldclosed(lnum)
-  if start == -1 then
+  if start == -1 or not active(win) then
     return
   end
   local stop = vim.fn.foldclosedend(lnum)
@@ -750,25 +763,35 @@ end
 
 ---@class crease.caret.Reclose folds opened at the cursor, to close again after
 ---@field buf integer
----@field folds { [1]: integer, [2]: integer }[] outermost first, as opened
----@field lines integer the buffer's line count then (the folds' ends move with it)
+---@field folds integer[][] outermost first, as opened: each its first and last line, and a mark on each
+---@field lines integer the buffer's line count then
+---@field tick integer its changedtick then
+
+local marks = api.nvim_create_namespace("crease_caret")
 
 --- Open the closed folds at the cursor level by level; the folds opened,
---- outermost first, or nil when the line wasn't folded.
+--- outermost first, or nil when the line wasn't folded. Each has its
+--- first and last line marked: the marks move with the text.
 ---@return crease.caret.Reclose?
 local function reveal(win, buf)
   local lnum = api.nvim_win_get_cursor(win)[1]
   if vim.fn.foldclosed(lnum) == -1 then
     return
   end
-  local r = { buf = buf, folds = {}, lines = api.nvim_buf_line_count(buf) }
+  local r = { buf = buf, folds = {}, lines = api.nvim_buf_line_count(buf), tick = api.nvim_buf_get_changedtick(buf) }
   api.nvim_win_call(win, function()
     for _ = 1, 20 do
       local start = vim.fn.foldclosed(lnum)
       if start == -1 then
         break
       end
-      r.folds[#r.folds + 1] = { start, vim.fn.foldclosedend(lnum) }
+      local stop = vim.fn.foldclosedend(lnum)
+      r.folds[#r.folds + 1] = {
+        start,
+        stop,
+        api.nvim_buf_set_extmark(buf, marks, start - 1, 0, {}),
+        api.nvim_buf_set_extmark(buf, marks, stop - 1, 0, {}),
+      }
       vim.cmd(("silent! %dfoldopen"):format(lnum))
     end
   end)
@@ -776,20 +799,37 @@ local function reveal(win, buf)
 end
 
 --- Close again the folds reveal() opened, innermost first: closing the
---- outer one alone can't be done while its inner folds are open.
+--- outer one alone can't be done while its inner folds are open. Each is
+--- looked for where its marked lines are now; then, a line having joined
+--- it at its end (which carries no mark), by the change in the line
+--- count. The plugin's own fold for those lines where it has one, else
+--- the fold Vim has there. The marks go, unless they are to be used
+--- `again`.
 ---@param r crease.caret.Reclose
-local function close_again(win, buf, r)
+---@param again? boolean
+local function close_again(win, buf, r, again)
   local delta = api.nvim_buf_line_count(buf) - r.lines
   local folds = require("crease.folds")
+  local function now(mark)
+    local row = api.nvim_buf_get_extmark_by_id(buf, marks, mark, {})[1]
+    if not again then
+      api.nvim_buf_del_extmark(buf, marks, mark)
+    end
+    return row and row + 1
+  end
   api.nvim_win_call(win, function()
     for i = #r.folds, 1, -1 do
-      local s, e = ranges.fold(buf, win, r.folds[i][1] - 1, r.folds[i][2] + delta - 1)
-      if not s and not ranges.has(buf) then
-        s, e = r.folds[i][1], r.folds[i][2] + delta -- treesitter's folds: no ownership to settle
-      end
-      trace(("re-close: %d..%d -> %s..%s"):format(r.folds[i][1], r.folds[i][2] + delta, tostring(s), tostring(e)))
-      if s then
-        folds.close_exact(s, e)
+      local f = r.folds[i]
+      for _, at in ipairs({ { now(f[3]), now(f[4]) }, { f[1], f[2] + delta } }) do
+        local s, e = at[1], at[2]
+        if s and e and e > s then
+          local mine_s, mine_e = ranges.fold(buf, win, s - 1, e - 1)
+          local closed = mine_s and folds.close_exact(mine_s, mine_e) or folds.close_exact(s, e)
+          trace(("re-close: %d..%d as %d..%d -> %s"):format(f[1], f[2], s, e, tostring(closed)))
+          if closed then
+            break
+          end
+        end
       end
     end
   end)
@@ -802,6 +842,12 @@ end
 local function no_character(ch)
   local byte = ch:byte()
   return not byte or byte == 128 or (#ch == 1 and (byte < 32 or byte == 127) and ch ~= "\t")
+end
+
+--- An error of Vim's own key, said as Vim words it. (Raised from a
+--- mapping it would come with a traceback.)
+local function say(err)
+  vim.notify((tostring(err):gsub("^.*Vim%(normal%):", "")), vim.log.levels.ERROR)
 end
 
 --- The register named with the key, as the start of a Normal command:
@@ -852,10 +898,17 @@ end
 local function apply(key, ch, count, reg)
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   local lnum = api.nvim_win_get_cursor(win)[1]
-  local start = vim.fn.foldclosed(lnum)
+  local start = active(win) and vim.fn.foldclosed(lnum) or -1
   if start == -1 then
-    vim.cmd("normal! " .. reg .. count .. key .. (ch or ""))
-    plant(key, ch, reg, count)
+    local tick = api.nvim_buf_get_changedtick(buf)
+    local ok, err = pcall(vim.cmd, "normal! " .. reg .. count .. key .. (ch or ""))
+    if not ok then
+      return say(err)
+    end
+    -- (a key that changed nothing is no edit to repeat: an r Vim refused)
+    if api.nvim_buf_get_changedtick(buf) ~= tick then
+      plant(key, ch, reg, count)
+    end
     return
   end
   -- (r and Enter breaks the line in Vim: not on a closed fold's line)
@@ -912,7 +965,7 @@ local function apply(key, ch, count, reg)
     close_again(win, buf, opened)
   end
   if not ok then
-    error(err, 0)
+    return say(err)
   end
   plant(key, ch, reg, count)
   if vim.fn.foldclosed(start) ~= start then
@@ -921,7 +974,16 @@ local function apply(key, ch, count, reg)
   stop = vim.fn.foldclosedend(start)
   cells = cells_of(buf, start, stop)
   -- (after r, on the last character replaced, as Vim's cursor is)
-  local target = nearest(cells, math.min(first + (key == "r" and n - 1 or 0), #cells), -1)
+  local target = math.min(first + (key == "r" and n - 1 or 0), #cells) ---@type integer?
+  -- (after x on its line's last character, on the character before it,
+  -- as Vim's cursor is: not on the next line the fold line runs on with)
+  local function on_its_line(i)
+    return cells[i] ~= nil and cells[i].lnum == cell.lnum
+  end
+  if key == "x" and not on_its_line(target) and on_its_line(target - 1) then
+    target = target - 1
+  end
+  target = nearest(cells, target, -1)
   if target then
     place(win, buf, start, stop, cells, target)
   end
@@ -940,22 +1002,22 @@ function M.edit(key)
   apply(key, ch, vim.v.count1, register())
 end
 
+--- Where the cursor was when an operator began: on a closed fold the
+--- operator starts from the fold's first line, and by the time its
+--- function is called the cursor is there.
+local began ---@type { win: integer, lnum: integer, col: integer }?
+
 --- What `.` runs after an edit (it is the 'operatorfunc'): the edit again,
---- with the count and the register `.` has. An operator on a closed fold
---- starts from the fold's first line, so the caret's record says where
---- the caret was; a closed fold with no caret is left alone.
+--- with the count and the register `.` has, where the cursor was when `.`
+--- was pressed.
 function M.again()
   if planting or not last then
     return
   end
-  local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
+  local win = api.nvim_get_current_win()
   local start = vim.fn.foldclosed(api.nvim_win_get_cursor(win)[1])
-  if start ~= -1 then
-    local st = states[win]
-    if not (config.options.caret.enabled and st and st.buf == buf and st.start == start) then
-      return
-    end
-    api.nvim_win_set_cursor(win, { st.lnum, st.col })
+  if start ~= -1 and began and began.win == win and vim.fn.foldclosed(began.lnum) == start then
+    api.nvim_win_set_cursor(win, { began.lnum, began.col })
   end
   apply(last.key, last.ch, vim.v.count1, register())
 end
@@ -970,18 +1032,59 @@ end
 local reclose = {} ---@type table<integer, crease.caret.Reclose> after insert mode
 local reclose_visual = {} ---@type table<integer, crease.caret.Reclose> after visual mode
 
+--- Take the marks of the folds opened off the buffer.
+---@param r crease.caret.Reclose
+local function unmark(r)
+  if api.nvim_buf_is_valid(r.buf) then
+    for _, f in ipairs(r.folds) do
+      api.nvim_buf_del_extmark(r.buf, marks, f[3])
+      api.nvim_buf_del_extmark(r.buf, marks, f[4])
+    end
+  end
+end
+
 --- Close the folds again once Vim is idle: the keys a mapping still has
 --- queued (an Esc mapped to stay where it is jumps to the `^ mark, and
---- 'foldopen' has "mark") would reopen them if closed right away.
+--- 'foldopen' has "mark") would reopen them if closed right away. Where a
+--- server folds the buffer and the text has changed, the folds there are
+--- then are a guess until the server has answered for the new text (a
+--- line added after a fold's last is taken into it): they are closed
+--- once more, by their marks, when the folds are rebuilt from the answer.
 local function reclose_later(win, buf, r)
+  local function here()
+    return api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == buf
+  end
   api.nvim_create_autocmd("SafeState", {
     once = true,
     callback = function()
-      if not (api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == buf) then
+      if not here() then
+        return unmark(r)
+      end
+      local again = ranges.has(buf) and api.nvim_buf_get_changedtick(buf) ~= r.tick
+      close_again(win, buf, r, again)
+      caret_at_cursor(win, buf)
+      if not again then
         return
       end
-      close_again(win, buf, r)
-      caret_at_cursor(win, buf)
+      local id = api.nvim_create_autocmd("User", {
+        pattern = "CreaseFolded",
+        callback = function(ev)
+          if ev.data.buf ~= buf then
+            return
+          end
+          if here() then
+            close_again(win, buf, r)
+            caret_at_cursor(win, buf)
+          end
+          return true -- (once)
+        end,
+      })
+      -- (no answer that changes the folds: the marks are not kept for ever)
+      vim.defer_fn(function()
+        if pcall(api.nvim_del_autocmd, id) then
+          unmark(r)
+        end
+      end, 3000)
     end,
   })
 end
@@ -992,7 +1095,9 @@ end
 --- folds close again when visual mode ends (`viwy` is a blink).
 function M.visual()
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
-  reclose_visual[win] = reveal(win, buf)
+  if active(win) then
+    reclose_visual[win] = reveal(win, buf)
+  end
   vim.cmd("normal! v")
 end
 
@@ -1018,10 +1123,15 @@ end
 --- here, level by level, before Vim opens them all at once.
 local function insert_enter()
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
-  reclose[win] = reveal(win, buf) or reclose[win]
+  if active(win) then
+    reclose[win] = reveal(win, buf) or reclose[win]
+  end
 end
 
 local function insert_leave()
+  if api.nvim_get_mode().mode:find("^ni") then
+    return -- (CTRL-O: one command, and the insert goes on)
+  end
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   local r = reclose[win]
   reclose[win] = nil
@@ -1094,14 +1204,31 @@ function M.setup()
   })
   -- the cursor comes back as soon as the caret is gone: moved off, the
   -- text edited, the window or mode left
+  api.nvim_create_autocmd("ModeChanged", {
+    group = group,
+    pattern = "*:no*",
+    callback = function()
+      local win = api.nvim_get_current_win()
+      local cur = api.nvim_win_get_cursor(win)
+      began = { win = win, lnum = cur[1], col = cur[2] }
+    end,
+  })
   api.nvim_create_autocmd("InsertEnter", { group = group, callback = insert_enter })
   api.nvim_create_autocmd("InsertLeave", { group = group, callback = insert_leave })
-  api.nvim_create_autocmd("ModeChanged", { group = group, pattern = "[vV\x16]*:*", callback = visual_ended })
-  api.nvim_create_autocmd({ "CursorMoved", "TextChanged", "InsertEnter", "WinLeave", "BufLeave", "ModeChanged" }, {
+  -- (Visual mode, and Select mode it may turn into)
+  api.nvim_create_autocmd("ModeChanged", { group = group, pattern = "[vVsS\x16\x13]*:*", callback = visual_ended })
+  -- (SafeState: a fold opened under the caret by a key that moves nothing,
+  -- zo, fires none of the others. WinEnter: back in a window whose caret
+  -- is still there, the cursor is hidden again.)
+  local events =
+    { "CursorMoved", "TextChanged", "InsertEnter", "WinLeave", "BufLeave", "ModeChanged", "SafeState", "WinEnter" }
+  api.nvim_create_autocmd(events, {
     group = group,
     callback = function(ev)
-      if shown_as and not on_caret() then
+      if shown_as and (ev.event == "WinLeave" or ev.event == "BufLeave" or not on_caret()) then
         show_cursor()
+      elseif not shown_as and ev.event == "WinEnter" and config.options.caret.hide_cursor and on_caret() then
+        hide_cursor(api.nvim_get_current_win())
       end
       if ev.event == "CursorMoved" then
         arrive()

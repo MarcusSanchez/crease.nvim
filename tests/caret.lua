@@ -215,6 +215,63 @@ lib.run(function(t)
   check("w from the last character of the fold line: the next word in the buffer", at(), { 1, "5:1" })
   press("b")
   check("b from there: back onto the fold line's last word, the fold closed", at(), { 1, "4:15" })
+  -- A motion that crosses the dots goes on inside: on a file whose hidden
+  -- lines do not begin and end where the fold opens (the first non-blank,
+  -- the last character), so that going on shows.
+  vim.fn.writefile({ "func h(", "\tab int,", "\tb int", ") (int, error) {", "\treturn a", "}" }, "sig2.sfx")
+  vim.cmd.edit("sig2.sfx")
+  vim.wait(2000, function()
+    return require("crease.ranges").has(0)
+  end, 5)
+  t.wait(30)
+  from(1, 6)
+  press("e")
+  check("e from `(` across the dots: the fold opens, and e goes on to the end of the first word inside", at(), {
+    -1,
+    "2:2",
+  })
+  from(4, 0)
+  press("b")
+  check("b from `)` across the dots: the fold opens, and b goes on to the start of the last word inside", at(), {
+    -1,
+    "3:3",
+  })
+  vim.cmd("silent! bwipeout!")
+  -- a word motion that meets two closed folds: each is its drawn line to
+  -- it. (It comes to the first by landing in the second's hidden text.)
+  vim.fn.writefile({ "a", "\tb", "\tc c2 c3", "\td", "e", "\tf", "\tg", "h" }, "words.txt")
+  vim.cmd.edit("words.txt")
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 6Gzc")
+  vim.cmd("normal! 2Gzc")
+  assert(vim.fn.foldclosedend(2) == 4 and vim.fn.foldclosedend(6) == 7, "no folds of the indented lines")
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  press("3w")
+  check("3w from above two closed folds: three words as they are drawn, `b`, the dots, `e`", {
+    vim.fn.foldclosed(2),
+    vim.fn.foldclosed(6),
+    cursor(),
+  }, { 2, 6, "5:0" })
+  vim.cmd("silent! bwipeout!")
+  -- a word is what 'iskeyword' makes it in the buffer
+  vim.fn.writefile({ "a", "\tfoo-bar baz", "\tc", "d" }, "kw.txt")
+  vim.cmd.edit("kw.txt")
+  vim.bo.iskeyword = vim.bo.iskeyword .. ",-"
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 2Gzc")
+  vim.api.nvim_win_set_cursor(0, { 2, 1 })
+  caret.refresh()
+  press("w")
+  check("w with `-` in the buffer's 'iskeyword': over `foo-bar` as one word", { vim.fn.foldclosed(2), cursor() }, {
+    2,
+    "2:9",
+  })
+  vim.cmd("silent! bwipeout!")
+  vim.cmd.edit("sig.sfx")
+  vim.wait(2000, function()
+    return require("crease.ranges").has(0)
+  end, 5)
+  t.wait(30)
   -- x, X and r through the caret, with the counts Vim gives them, and
   -- insert mode left by Vim's own Esc (a column back)
   for _, key in ipairs({ "x", "X", "r" }) do
@@ -271,8 +328,11 @@ lib.run(function(t)
   fresh()
   from(4, 8)
   press("iX<Esc>")
-  vim.api.nvim_exec_autocmds("SafeState", {})
+  -- (as a session goes: the cursor is said to have moved, the screen is
+  -- drawn, and then Vim is idle)
   vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+  vim.cmd("redraw")
+  vim.api.nvim_exec_autocmds("SafeState", {})
   check("insert, and Vim's own Esc: the fold closed again, the caret on the character put in", {
     line4(),
     at(),
@@ -316,6 +376,132 @@ lib.run(function(t)
     "2:2",
   })
   vim.cmd("silent! bwipeout!")
+  -- Insert and Visual mode on a caret: the folds opened for them are
+  -- closed again, wherever the lines of the insert went. Staged as a
+  -- session goes: the cursor is said to have moved, the screen is drawn,
+  -- and then Vim is idle.
+  local function settled()
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+    vim.cmd("redraw")
+    vim.api.nvim_exec_autocmds("SafeState", {})
+  end
+  local function indent_fold(col)
+    vim.cmd("silent! bwipeout!")
+    vim.fn.writefile({ "a", "\tbcd", "\tefg", "z" }, "rt.txt")
+    vim.cmd.edit("rt.txt")
+    vim.cmd("normal! zR")
+    vim.cmd("normal! 2Gzc")
+    assert(vim.fn.foldclosed(2) == 2 and vim.fn.foldclosedend(2) == 3, "no fold of the lines 2..3")
+    vim.api.nvim_win_set_cursor(0, { 2, col })
+    caret.refresh()
+  end
+  local function span()
+    return vim.fn.foldclosed(2) .. ".." .. vim.fn.foldclosedend(2)
+  end
+  vim.keymap.set("n", "v", caret.visual)
+  indent_fold(2)
+  press("i<CR><Esc>")
+  settled()
+  check("an insert that breaks the line: the fold, a line longer, is closed again", { span(), vim.fn.getline(2) }, {
+    "2..4",
+    "\tb",
+  })
+  indent_fold(2)
+  press("Oq<Esc>")
+  settled()
+  check("a line opened above the fold's first: the fold, a line down, is closed", {
+    vim.fn.foldclosed(3) .. ".." .. vim.fn.foldclosedend(3),
+    vim.fn.getline(2),
+  }, { "3..4", "\tq" })
+  indent_fold(2)
+  -- (Vim is idle, once, while CTRL-O waits for its command: the fold is
+  -- looked at then)
+  press(
+    "iP<C-o><Cmd>lua vim.api.nvim_exec_autocmds('SafeState', {}); vim.g.crease_test_seen = vim.fn.foldclosed(2)<CR>Q<Esc>"
+  )
+  settled()
+  check("CTRL-O in the middle of an insert is not its end: the fold open till the insert is over, closed then", {
+    vim.g.crease_test_seen,
+    span(),
+    vim.fn.getline(2),
+  }, { -1, "2..3", "\tbPQcd" })
+  indent_fold(2)
+  press("vl<C-g><Esc>")
+  settled()
+  check("v on a caret, then Select mode, then Esc: the fold is closed again", span(), "2..3")
+  indent_fold(2)
+  press("i<Tab><Esc>")
+  settled()
+  check("a tab inserted at the caret: the caret on the tab's last cell, as Vim's cursor is", {
+    span(),
+    vim.fn.getline(2),
+    caret.cell_at(vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf(), 2),
+  }, { "2..3", "\tb\tcd", 16 })
+  vim.keymap.del("n", "v")
+  -- Vim's own cursor, hidden while the caret shows: back when the fold is
+  -- opened under it by a key that moves nothing, hidden again on coming
+  -- back to the window, and left alone where 'guicursor' is empty
+  indent_fold(2)
+  local hidden = { caret.hidden() ~= nil }
+  vim.cmd("normal! zo")
+  vim.api.nvim_exec_autocmds("SafeState", {})
+  hidden[2] = caret.hidden() ~= nil
+  check("zo on the caret's fold: Vim's cursor is back", hidden, { true, false })
+  indent_fold(2)
+  vim.api.nvim_exec_autocmds("WinLeave", {})
+  hidden = { caret.hidden() ~= nil }
+  vim.api.nvim_exec_autocmds("WinEnter", {})
+  hidden[2] = caret.hidden() ~= nil
+  check("the window left and entered again, the caret still there: the cursor shown, then hidden again", hidden, {
+    false,
+    true,
+  })
+  vim.cmd("normal! zR")
+  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+  local guicursor_was = vim.o.guicursor
+  vim.o.guicursor = ""
+  local placed = pcall(indent_fold, 2)
+  check("an empty 'guicursor': the caret is placed, and nothing is done to the cursor", {
+    placed,
+    caret.state(vim.api.nvim_get_current_win()) ~= nil,
+    vim.o.guicursor,
+    caret.hidden() ~= nil,
+  }, { true, true, "", false })
+  vim.cmd("normal! zR")
+  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+  vim.o.guicursor = guicursor_was
+  vim.cmd("silent! bwipeout!")
+  -- a line added after the fold, from its last line: the fold as it was
+  server.ranges = standin.ranges({ { 0, 2 }, { 3, 4 } })
+  vim.cmd.edit("sig.sfx")
+  vim.wait(2000, function()
+    return require("crease.ranges").has(0)
+  end, 5)
+  t.wait(30)
+  from(4, 15)
+  press("A<CR>x := 1<Esc>")
+  settled()
+  local at_once = vim.fn.foldclosed(1) ~= -1
+  t.wait(300) -- (the server's answer for the new text: the fold is its four lines)
+  check("a line added after the fold's last: the fold is closed again, and as it was once the server has answered", {
+    at_once,
+    vim.fn.foldclosed(1) .. ".." .. vim.fn.foldclosedend(1),
+    vim.fn.getline(5),
+  }, { true, "1..4", "x := 1" })
+  vim.api.nvim_buf_set_lines(0, 4, 5, false, {})
+  -- (on this fold and not on the indented file's: there a line changed in
+  -- Insert mode keeps the level it had while it was blank, and no fold of
+  -- two lines is left to close)
+  vim.keymap.set("n", "v", caret.visual)
+  from(4, 8)
+  press("viwcZ<Esc>")
+  settled()
+  check("v on a caret, then c: the fold is closed again when the insert ends", {
+    vim.fn.foldclosed(1) .. ".." .. vim.fn.foldclosedend(1),
+    line4(),
+  }, { "1..4", ") (int, Z) {" })
+  vim.keymap.del("n", "v")
+  vim.cmd("silent! bwipeout!")
   -- a count stops at the end of the caret's own line, also where the fold
   -- line runs straight on with the next line (`foo` and `.bar`)
   server.ranges = standin.ranges({ { 0, 3 }, { 1, 2 } })
@@ -347,6 +533,19 @@ lib.run(function(t)
     vim.fn.getline(1),
     vim.fn.getline(2),
   }, { "x = foo", "  .bar(() => {" })
+  -- x on the last character of a line leaves the caret on that line, as
+  -- Vim's cursor is left: not on the next line, where the fold line runs
+  -- straight on
+  vim.api.nvim_win_set_cursor(0, { 1, 6 })
+  caret.refresh()
+  press("x")
+  local once_x = { vim.fn.getline(1), cursor() }
+  press("x")
+  check("x twice at the end of the fold's first line: backwards along that line", {
+    once_x,
+    { vim.fn.getline(1), cursor() },
+    vim.fn.getline(2),
+  }, { { "x = fo", "1:5" }, { "x = f", "1:4" }, "  .bar(() => {" })
   -- off a fold the keys are Vim's own
   vim.cmd("normal! zR")
   vim.api.nvim_win_set_cursor(0, { 3, 4 })
@@ -483,27 +682,60 @@ lib.run(function(t)
   press(".")
   check("X on the caret, then `.`: the two characters before it", { line4(), at() }, { ") (interror) {", { 1, "4:6" } })
   fresh()
-  -- an r that puts nothing in is no edit to repeat
+  -- an r that puts nothing in, or is given up, is no edit to repeat: on
+  -- a fold line and off one
   from(4, 8)
   press("x")
   press("r<Left>")
   press(".")
   check("x, an r with a key that is no character, then `.`: the x again", line4(), ") (int, ror) {")
+  press("r<Esc>")
+  press(".")
+  check("an r given up with Esc, then `.`: the x again", line4(), ") (int, or) {")
   fresh()
-  -- `.` on a closed fold that has no caret does nothing
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 5, 1 })
+  local kept = {}
+  for _, keys in ipairs({ "x", "r<Left>", ".", "9r_", ".", "r<Esc>", "." }) do
+    press(keys)
+    kept[#kept + 1] = vim.fn.getline(5)
+  end
+  check("off a fold: an r with an arrow, an r Vim refuses and an r given up each leave `.` to the x", kept, {
+    "\teturn a",
+    "\teturn a",
+    "\tturn a",
+    "\tturn a",
+    "\turn a",
+    "\turn a",
+    "\trn a",
+  })
+  put(5, "\treturn a")
+  -- `.` goes by where the cursor is when it is pressed, as the key
+  -- itself does, not by the caret's record: in a macro no caret arrives
+  -- between two keys
+  from(4, 8)
+  press("x")
+  vim.api.nvim_win_set_cursor(0, { 4, 3 })
+  press(".")
+  check(
+    "x, the cursor moved along the fold with no caret arriving, then `.`: the character there",
+    line4(),
+    ") (nt, rror) {"
+  )
+  fresh()
   from(4, 8)
   press("x")
   vim.api.nvim_win_set_cursor(0, { 2, 3 })
   caret.cell_at(vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf(), 1) -- (as a redraw would: the caret is gone)
   press(".")
-  check("`.` on a closed fold with no caret: nothing", { line4(), vim.fn.getline(2), vim.fn.line("$") }, {
-    ") (int, rror) {",
-    "\ta int,",
-    6,
-  })
+  check("`.` with the cursor on a hidden line and no caret: the fold line's first character, as x", {
+    line4(),
+    vim.fn.getline(1),
+    vim.fn.getline(2),
+    vim.fn.line("$"),
+  }, { ") (int, rror) {", "unc h(", "\ta int,", 6 })
+  put(1, "func h(")
   fresh()
-  -- nor on another closed fold than the caret's (in a macro, say: no
-  -- caret has arrived there)
   from(4, 8)
   press("x")
   vim.cmd("normal! zR")
@@ -511,11 +743,13 @@ lib.run(function(t)
   vim.cmd("normal! zc")
   press(".")
   local other = vim.fn.foldclosed(5)
-  check("`.` on another closed fold than the caret's: nothing", {
+  check("`.` on another closed fold than the caret's: the character the cursor is on there", {
     other ~= -1 and other ~= 1,
     line4(),
     vim.fn.getline(5),
-  }, { true, ") (int, rror) {", "\treturn a" })
+    vim.fn.line("$"),
+  }, { true, ") (int, rror) {", "\teturn a", 6 })
+  put(5, "\treturn a")
   fresh()
   -- x with no caret is on the character the cursor's place stands for:
   -- the fold line's first, for a cursor on a hidden line
@@ -537,19 +771,41 @@ lib.run(function(t)
     caret.cell_at(vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf(), 1),
   }, { 1, 1 })
   put(1, "func h(")
-  -- a change Vim refuses leaves the fold closed, and is said
+  -- a change Vim refuses leaves the fold closed, and is said as Vim says
+  -- it: on a fold line and off one
+  local said = {}
+  local notify = vim.notify
+  ---@diagnostic disable-next-line: duplicate-set-field
+  vim.notify = function(msg, level)
+    said[#said + 1] = { msg, level }
+  end
   from(4, 8)
   vim.cmd("normal! m'")
   vim.bo.modifiable = false
-  local changed, why = pcall(caret.edit, "x")
+  local quiet = pcall(caret.edit, "x")
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 5, 1 })
+  local quiet_too = pcall(caret.edit, "x")
   vim.bo.modifiable = true
-  check("x where nothing may be changed: Vim's error, the fold closed", {
-    changed,
-    tostring(why):match("E21") ~= nil,
+  vim.notify = notify
+  local refusal = { "E21: Cannot make changes, 'modifiable' is off", vim.log.levels.ERROR }
+  check("x where nothing may be changed, on a fold and off one: Vim's error as Vim words it", {
+    quiet,
+    quiet_too,
+    said,
     line4(),
-    vim.fn.foldclosed(1),
-  }, { false, true, signature, 1 })
+    vim.fn.getline(5),
+  }, { true, true, { refusal, refusal }, signature, "\treturn a" })
+  from(4, 8)
+  vim.bo.modifiable = false
+  vim.notify = function() end
+  pcall(caret.edit, "x")
+  vim.notify = notify
+  vim.bo.modifiable = true
+  check("and the fold it was refused on is closed still", vim.fn.foldclosed(1), 1)
+  press("x")
   check("the edits are what `.` repeats", vim.go.operatorfunc, "v:lua.require'crease.caret'.again")
+  fresh()
   -- a window scrolled sideways stays where it is
   vim.wo.wrap = false
   put(4, ") (int, error, " .. ("y"):rep(150) .. ") {")
@@ -562,17 +818,52 @@ lib.run(function(t)
     0,
   })
   vim.wo.wrap = true
+  -- KNOWN LIMIT, not the behaviour wanted. With 'wrap' on, which is Vim's
+  -- own value, a fold line longer than the window is cut off at the
+  -- window's edge, and nothing brings a caret beyond it into view.
+  from(4, 150)
+  check("known limit: with 'wrap' on, a caret beyond the window's edge is not brought into view", {
+    vim.wo.wrap,
+    vim.fn.winsaveview().leftcol,
+    cursor(),
+    vim.api.nvim_win_get_width(0) < 150,
+  }, { true, 0, "4:150", true })
   fresh()
-  -- and with the caret switched off
+  -- With the caret switched off, and in a window whose fold line is not
+  -- the plugin's, there is no caret and the functions are Vim's own keys.
+  local function bare()
+    local win = vim.api.nvim_get_current_win()
+    from(4, 8)
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+    press("l")
+    local seen = { cursor(), caret.state(win) == nil, caret.hidden() == nil }
+    local report = vim.o.report
+    vim.o.report = 9999
+    press("x")
+    vim.o.report = report
+    seen[#seen + 1] = vim.fn.line("$")
+    vim.cmd("silent undo")
+    -- (the fold Vim opens for an insert is not closed again after it, and
+    -- none is opened for v)
+    from(4, 8)
+    press("i<Esc>")
+    vim.api.nvim_exec_autocmds("SafeState", {})
+    seen[#seen + 1] = vim.fn.foldclosed(1)
+    from(4, 8)
+    vim.keymap.set("n", "v", caret.visual)
+    press("v")
+    seen[#seen + 1] = vim.fn.foldclosed(1)
+    press("<Esc>")
+    vim.keymap.del("n", "v")
+    return seen
+  end
+  local vims = { "4:9", true, true, 2, -1, 1 }
   crease.setup({ caret = { enabled = false } })
-  from(4, 8)
-  press("x")
-  press(".")
-  check("the caret switched off: `.` on a closed fold does nothing", { line4(), vim.fn.line("$") }, {
-    ") (int, rror) {",
-    6,
-  })
+  check("the caret switched off: l, x, an insert and v are Vim's own, and there is no caret", bare(), vims)
   crease.setup()
+  vim.wo.foldtext = "foldtext()"
+  check("a window whose fold line is not the plugin's: the same", bare(), vims)
+  vim.wo.foldtext = require("crease.options").foldtext
   fresh()
   -- an x off a fold, then `.` on a caret: that character, not the fold
   -- (Vim's own x on a closed fold takes the whole fold)
@@ -641,6 +932,8 @@ lib.run(function(t)
   from(1, 0)
   press("22|")
   check("22|: the 22nd column of the fold line", at(), { 1, "4:9" })
+  local record = caret.state(vim.api.nvim_get_current_win())
+  check("and the caret is recorded there", record and (record.lnum .. ":" .. record.col), "4:9")
   press("|")
   check("| alone: the first", at(), { 1, "1:0" })
   press("99|")
@@ -744,7 +1037,8 @@ lib.run(function(t)
   -- the buffer line the cursor is on, not along the fold line as drawn,
   -- and the caret goes where they put the cursor.
   local function typed(keys)
-    press(keys)
+    -- (as typed: 'foldopen' acts on typed keys only)
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(keys, true, false, true), "xt", false)
     vim.cmd("redraw")
     vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
   end
@@ -771,6 +1065,22 @@ lib.run(function(t)
     vim.fn.foldclosed(1),
     found,
   }, { 1, { "4:9", "4:10", "4:9", "4:3" } })
+  -- (it is `hor` being out of 'foldopen' that keeps the fold closed under
+  -- these keys: with it back, the same key opens the fold)
+  vim.opt.foldopen:append("hor")
+  from(1, 0)
+  typed("fn")
+  check("with `hor` back in 'foldopen', Vim's own f opens the fold", vim.fn.foldclosed(1), -1)
+  vim.opt.foldopen:remove("hor")
+  -- u is Vim's own too, and 'foldopen' has `undo`
+  from(4, 8)
+  press("x")
+  -- (typed, and what it says of the change kept off the screen)
+  vim.api.nvim_exec2([[call feedkeys("u", "xt")]], { output = true })
+  check("u after an edit on a caret: the text is back, and the fold open", { line4(), vim.fn.foldclosed(1) }, {
+    signature,
+    -1,
+  })
   -- arriving by a line move is by the column kept as ever, also where
   -- the text has changed elsewhere since the caret left
   from(4, 8)
@@ -818,6 +1128,15 @@ lib.run(function(t)
   indented(3)
   press("0")
   check("0 on it: its first character", on_it(), { 2, "2:0" })
+  -- a counted $ from another line arrives as a line move does: nothing
+  -- opens, though the fold line ends inside its fold
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 2Gzc")
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+  press("2$")
+  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+  check("2$ from the line above a fold: the fold closed, the caret on its last character", on_it(), { 2, "2:3" })
   vim.cmd("silent! bwipeout!")
   for _, key in ipairs(others) do
     vim.keymap.del("n", key)
@@ -914,6 +1233,9 @@ lib.run(function(t)
   vim.cmd("normal! zR")
   vim.cmd("normal! 2Gzc")
   vim.fn.winrestview({ lnum = 4, col = 0, curswant = 10 })
+  -- (the cursor is said to have moved there, as it is in a session: the
+  -- caret's record of the fold goes, and the arrival is by the column)
+  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
   vim.cmd("normal! k")
   vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
   check("arriving from below at the second one's column: the second", cursor(), "2:4")
@@ -933,4 +1255,30 @@ lib.run(function(t)
     { vim.fn.foldclosed(2), cursor() },
     { 2, "2:11" }
   )
+  -- $ into a fold line that ends inside its fold, where what the fold
+  -- hides begins with another closed fold: the outer one opens, and the
+  -- caret is on the inner one's first character
+  vim.cmd("silent! bwipeout!")
+  server.ranges = standin.ranges({ { 0, 3 }, { 1, 2 } })
+  vim.fn.writefile({ "func a() {", "\tif x {", "\t\ty", "\t}", "}" }, "nested.sfx")
+  vim.cmd.edit("nested.sfx")
+  vim.wait(2000, function()
+    return require("crease.ranges").has(0)
+  end, 5)
+  t.wait(30)
+  vim.cmd("normal! zR")
+  assert(require("crease.folds").close_exact(2, 4), "no fold of the if")
+  assert(require("crease.folds").close_exact(1, 5), "no fold of the function")
+  assert(vim.trim(vim.fn.foldtextresult(1)) == "func a() { ... }", vim.fn.foldtextresult(1))
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  caret.refresh()
+  vim.cmd("normal! m'")
+  caret.motion("$")
+  local inner = caret.state(vim.api.nvim_get_current_win())
+  check("$ into hidden text that begins with a closed fold: the caret on that fold's first character", {
+    vim.fn.foldclosed(1),
+    vim.fn.foldclosed(2),
+    cursor(),
+    inner and inner.start,
+  }, { -1, 2, "2:1", 2 })
 end)

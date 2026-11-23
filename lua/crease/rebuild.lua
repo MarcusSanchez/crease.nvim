@@ -137,6 +137,9 @@ local function rebuild(buf, first)
     api.nvim_exec_autocmds("User", { pattern = "CreaseRebuilt", modeline = false, data = { buf = buf } })
     autofold(buf)
   end
+  -- (every rebuild, for whoever closed a fold of a text just changed and
+  -- had only a guess at its lines until the server answered)
+  api.nvim_exec_autocmds("User", { pattern = "CreaseFolded", modeline = false, data = { buf = buf } })
 end
 
 local waiting = {} ---@type table<integer, crease.State|true> buffers whose rebuild waits for typing to end; a state: for its first answer
