@@ -43,16 +43,20 @@ lib.run(function(t)
     "<Cmd>lua require('crease.keys').fold(\"close\")<CR>",
     false,
   })
-  check("a motion's key is an expression; x, X, r and v call the caret", {
+  check("a motion's key is an expression, and so are r and v; x and X call the caret", {
     mapping("l")[3],
     mapping("<Left>")[1],
     mapping("x")[2],
-    mapping("v")[2],
+    mapping("X")[2],
+    mapping("r")[3],
+    mapping("v")[3],
   }, {
     true,
     "crease: <Left> along a fold line",
     "<Cmd>lua require('crease.caret').edit(\"x\")<CR>",
-    "<Cmd>lua require('crease.caret').visual()<CR>",
+    "<Cmd>lua require('crease.caret').edit(\"X\")<CR>",
+    true,
+    true,
   })
 
   -- the table: no key at all, none of the caret's, one key for another
@@ -361,4 +365,89 @@ lib.run(function(t)
     { "3:0 fold 3", "5:2 fold 3", "5:2 fold 3" }, -- (Vim's own leaves the cursor at the fold's first column)
   })
   session.stop()
+
+  -- What was asked for is what is mapped, however the key is written.
+  local function desc(lhs)
+    return vim.fn.maparg(lhs, "n", false, true).desc or ""
+  end
+  local crease = require("crease")
+  local toggles = "crease: open the closed fold here, or close the region"
+  crease.setup({ keys = { toggle = "<Space>" } })
+  local one = desc("<Space>")
+  crease.setup({ keys = { toggle = { "za", "x" } } })
+  check("a command given a key that is one of the caret's by default keeps it", { one, desc("x"), desc("za") }, {
+    toggles,
+    toggles,
+    toggles,
+  })
+  crease.setup({ keys = { caret = { ["<space>"] = false, ["|"] = false, ["<bs>"] = false, [" "] = false } } })
+  local off = { desc("<Space>"), desc("<Bar>"), desc("<BS>"), desc("l") }
+  crease.setup({ keys = { caret = { ["<left>"] = "w", ["|"] = "$", ["<home>"] = { cross = true } } } })
+  check("a caret key written another way than the defaults write it is that key: off, and standing for another", {
+    off,
+    {
+      desc("<Left>"),
+      desc("<Bar>"),
+      desc("<Home>"),
+      #vim.tbl_filter(function(m)
+        return (m.desc or ""):find("^crease: ") ~= nil
+      end, vim.api.nvim_get_keymap("n")),
+    },
+  }, {
+    { "", "", "", "crease: l along a fold line" },
+    { "crease: w along a fold line", "crease: $ along a fold line", "crease: <Home> along a fold line", 29 },
+  })
+  -- the leader of a buffer's own mappings is nobody's default either
+  vim.g.maplocalleader = "h"
+  crease.setup()
+  local keys = require("crease.keys")
+  check(
+    "the local leader key is left alone too, and listed",
+    { desc("h"), vim.deep_equal(keys.left, {
+      { lhs = "h", by = "the leader key" },
+    }) },
+    { "", true }
+  )
+  vim.g.maplocalleader = nil
+  local function said(opts)
+    crease.setup(opts)
+    vim.cmd("silent checkhealth crease")
+    local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+    vim.cmd("bwipeout!")
+    return vim.tbl_map(
+      function(line)
+        return (line:gsub("^.-OK ", ""))
+      end,
+      vim.tbl_filter(function(line)
+        return line:find("key", 1, true) ~= nil
+      end, lines)
+    )
+  end
+  check("the health check says whose the default keys are: all, the fold keys alone, none", {
+    said(),
+    said({ keys = { caret = false } }),
+    said({ caret = { enabled = false } }),
+    said({ keys = false }),
+  }, {
+    { "Every default key is the plugin's" },
+    { "The default fold keys are the plugin's; the caret's keys are not mapped" },
+    { "The default fold keys are the plugin's; the caret's keys are not mapped" },
+    { "No key is mapped (`keys = false`)" },
+  })
+  local function refused(opts)
+    local ok, err = pcall(crease.setup, opts)
+    return ok and "taken" or err
+  end
+  check("a table of keys that is no list, and a key that is no text, are errors", {
+    refused({ keys = { toggle = { x = "za" } } }),
+    refused({ keys = { toggle = { "za", x = "zx" } } }),
+    refused({ keys = { caret = { w = "" } } }),
+    refused({ keys = { caret = { w = { "" } } } }),
+  }, {
+    "crease: `keys.toggle` is to be a key, a list of keys, or false, not a table",
+    "crease: `keys.toggle` is to be a key, a list of keys, or false, not a table",
+    'crease: `keys.caret["w"]` is to be true, false, a key, or { key, cross = true or false }, not ""',
+    'crease: `keys.caret["w"]` is to be true, false, a key, or { key, cross = true or false }, not a table',
+  })
+  crease.setup()
 end)

@@ -979,11 +979,13 @@ lib.run(function(t)
   })
   crease.setup()
   vim.wo.foldtext = "foldtext()"
-  check("a window whose fold line is not the plugin's: the same, as 'foldopen' is then", bare(), {
+  -- (`hor` is out of 'foldopen' for the caret, and is the user's still:
+  -- where there is no caret a fold opens for l as it did before)
+  check("a window whose fold line is not the plugin's: the same, by the user's own 'foldopen'", bare(), {
     "4:9",
     true,
     true,
-    2,
+    6,
     -1,
     1,
   })
@@ -1581,9 +1583,12 @@ lib.run(function(t)
   -- no caret, and with the caret on and the cursor on an open line.
   local function ahead()
     local left = {}
-    for _, try in ipairs({ { 1, 2, "lx" }, { 1, 0, "hx" }, { 4, 2, "wx" }, { 5, 0, "xiZ" }, { 1, 0, "lx" } }) do
+    local tries = { { 1, 2, "lx" }, { 1, 0, "hx" }, { 5, 2, "wx" }, { 5, 2, "ex" }, { 1, 0, "bx" }, { 1, 0, "gex" } }
+    vim.list_extend(tries, { { 1, 0, "2bx" }, { 5, 2, "2ex" }, { 5, 2, "2$x" }, { 4, 0, "xiZ" }, { 1, 0, "lx" } })
+    for _, try in ipairs(tries) do
       session.lua("Fresh(0)")
-      session.lua("vim.cmd('normal! zR'); vim.api.nvim_buf_set_lines(0, 4, 4, false, { '' })")
+      -- (an empty line above the last, which stays the buffer's end)
+      session.lua("vim.cmd('normal! zR'); vim.api.nvim_buf_set_lines(0, 3, 3, false, { '' })")
       session.lua("vim.api.nvim_win_set_cursor(0, { ... })", try[1], try[2])
       session.lua("vim.fn.setreg('q', ...)", try[3])
       session.lua("vim.api.nvim_input('@q<Esc>')")
@@ -1600,10 +1605,16 @@ lib.run(function(t)
   local on = ahead()
   session.lua([[require("crease").setup({ caret = { enabled = false } })]])
   -- (an x with nothing to take does not: Vim goes on)
-  check("typed: a key that fails stops the macro it is in (l, h and w where there is nowhere to go)", stops, {
+  check("typed: a key that fails stops the macro it is in (steps, word motions and counts with nowhere to go)", stops, {
     "lx: top",
     "hx: top",
     "wx: end",
+    "ex: end",
+    "bx: top",
+    "gex: top",
+    "2bx: top",
+    "2ex: end",
+    "2$x: end",
     "xiZ: Z",
     "lx: tp", -- (and one that has somewhere to go goes on)
   })
@@ -1632,7 +1643,122 @@ lib.run(function(t)
     session.lua("return 1")
     stopped[#stopped + 1] = session.lua("return vim.fn.line('.')")
   end
-  session.lua("vim.cmd('messages clear')")
+  session.forget({ "^E21: Cannot make changes, 'modifiable' is off$" }) -- (the refusals asked for)
   check("typed: a macro stops at the x Vim refuses, off a fold and on a caret", stopped, { 1, 2 })
   session.stop()
+
+  -- Typed, in a session of its own, with the keys as setup() maps them.
+  local keyed = lib.child({
+    init = [[
+      vim.o.shiftwidth = 4
+      require("crease").setup()
+      function File(lines, close, lnum, col)
+        vim.cmd("silent! %bwipeout!")
+        vim.fn.writefile(lines, "keyed.txt")
+        vim.cmd.edit("keyed.txt")
+        vim.cmd("normal! zR")
+        vim.api.nvim_win_set_cursor(0, { close, 0 })
+        vim.cmd("foldclose")
+        vim.api.nvim_win_set_cursor(0, { lnum, col })
+        vim.api.nvim_exec_autocmds("CursorMoved", {})
+        vim.cmd("messages clear")
+      end
+      function Seen()
+        local c = vim.api.nvim_win_get_cursor(0)
+        local st = require("crease.caret").state(vim.api.nvim_get_current_win())
+        local said = vim.trim(vim.fn.execute("messages"))
+        return ("%d:%d %s cell %s%s"):format(c[1], c[2], vim.fn.foldclosed(c[1]) == -1 and "open" or "closed", st and st.cell or "-", said)
+      end
+    ]],
+  })
+  local function seen(setting, lines, close, lnum, col, keys)
+    keyed.typed("<Esc>")
+    keyed.lua("vim.cmd(...)", "set foldminlines& | " .. setting)
+    keyed.lua("File(...)", lines, close, lnum, col)
+    if type(keys) == "string" then
+      keyed.typed(keys)
+    else
+      keyed.lua("require('crease.caret').motion(...)", keys[1])
+    end
+    return keyed.lua("return Seen()")
+  end
+  local single = { "top", "    alpha beta", "end" }
+  check("typed: a closed fold of one line ('foldminlines' 0) is the caret's as any other", {
+    seen("set foldminlines=0", single, 2, 2, 0, "w"),
+    seen("set foldminlines=0", single, 2, 2, 0, "e"),
+    seen("set foldminlines=0", single, 2, 2, 0, "3l"),
+  }, { "2:4 closed cell 5", "2:8 closed cell 9", "2:3 closed cell 4" })
+  -- a line of blanks is no text to stop at: a word motion over one onto a
+  -- closed fold is the caret's, as over an empty line
+  local below = { "top", "    a", "    b", "  ", "end" }
+  local above = { "top", "  ", "    a", "    b", "end" }
+  check("typed: over a line of blanks onto a closed fold a word motion is what the caret's function makes of it", {
+    seen("", below, 2, 5, 0, "ge"),
+    seen("", below, 2, 5, 0, "b"),
+    seen("", above, 3, 1, 0, "w"),
+    seen("", above, 3, 1, 2, "e"),
+  }, {
+    seen("", below, 2, 5, 0, { "ge" }),
+    seen("", below, 2, 5, 0, { "b" }),
+    seen("", above, 3, 1, 0, { "w" }),
+    seen("", above, 3, 1, 2, { "e" }),
+  })
+  -- a window whose folds are not the plugin's: the keys are Vim's own, and
+  -- open a closed fold as the user's 'foldopen' says, `hor` taken out of it
+  -- for the caret or not
+  local function foreign(keys)
+    keyed.typed("<Esc>")
+    keyed.lua([[
+      vim.cmd("silent! %bwipeout!")
+      vim.fn.writefile({ "top", "one two", "three", "four", "end" }, "foreign.txt")
+      vim.cmd.edit("foreign.txt")
+      vim.cmd("setlocal foldmethod=manual foldtext=foldtext() | 2,4fold")
+      vim.api.nvim_win_set_cursor(0, { 2, 0 })
+      vim.cmd("messages clear")
+    ]])
+    keyed.typed(keys)
+    return keyed.lua("return Seen()")
+  end
+  check("typed, in a window whose folds are not the plugin's: l, $ and 0 open a closed fold as Vim's do, w does not", {
+    foreign("l"),
+    foreign("$"),
+    foreign("0"),
+    foreign("w"),
+  }, { "2:1 open cell -", "2:6 open cell -", "2:0 open cell -", "5:0 open cell -" })
+  -- keys run from Lua and by :normal fail as the keys do
+  local function run(lnum, col, command)
+    keyed.typed("<Esc>")
+    keyed.lua("File(...)", { "one two", "    a", "    b", "end", "", "tail" }, 2, lnum, col)
+    keyed.lua("pcall(vim.cmd, ...)", command)
+    return keyed.lua("return vim.fn.getline(...)", lnum) .. vim.trim(keyed.lua("return vim.fn.execute('messages')"))
+  end
+  check("a counted key that fails, run by :normal from Lua, stops what follows it and says nothing", {
+    run(1, 6, "normal 3lx"),
+    run(1, 0, "normal 2bx"),
+    run(6, 3, "normal 2ex"),
+    run(1, 0, "normal 3lx"),
+  }, { "one two", "one two", "tail", "onetwo" })
+  -- on a fold line too a key that cannot be carried out fails: a word
+  -- motion at the buffer's start, a counted $ with no line below
+  local function macro(lines, close, keys)
+    keyed.typed("<Esc>")
+    keyed.lua("File(...)", lines, close, close, 0)
+    keyed.lua("vim.fn.setreg('q', ...)", keys)
+    keyed.typed("@q")
+    return keyed.lua("return vim.fn.getline(...)", close) .. vim.trim(keyed.lua("return vim.fn.execute('messages')"))
+  end
+  check("typed, on a fold line: a macro stops at a b with nowhere to go, and at a counted $ with no line below", {
+    macro({ "    a", "    b", "end" }, 1, "bx"),
+    macro({ "one", "    a", "    b" }, 2, "2$x"),
+    macro({ "one", "    a", "    b" }, 2, "lx"),
+  }, { "    a", "    a", "   a" }) -- (and a step that has somewhere to go goes on)
+  -- 'foldopen' with `all` holds `hor` too
+  keyed.lua([[vim.o.foldopen = "all"; require("crease").setup()]])
+  check(
+    "typed, in a window whose folds are not the plugin's, 'foldopen' all: l opens the fold",
+    foreign("l"),
+    "2:1 open cell -"
+  )
+  keyed.lua([[vim.cmd("set foldopen&"); require("crease").setup()]])
+  keyed.stop()
 end)

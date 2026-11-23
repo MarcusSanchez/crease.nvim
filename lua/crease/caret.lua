@@ -609,11 +609,29 @@ end
 
 --- What Vim does when a key cannot be carried out: nothing is said, and
 --- what was typed ahead is dropped (a macro that goes on until `l` fails
---- at a line's end stops there). A key run for the user is run by an Ex
---- command, which keeps its failing to itself.
+--- at a line's end stops there, and so does a `:normal`). A key run for
+--- the user is run by an Ex command, which keeps its failing to itself:
+--- so a key no command answers to is handed to Vim next, and fails there
+--- as any key does. (CTRL-_ is no command in Normal mode. In another
+--- mode it would be text: after the one command of Insert mode's CTRL-O
+--- nothing is handed on.)
 local function fail()
-  api.nvim_echo({ { "" } }, false, { err = true })
+  if api.nvim_get_mode().mode == "n" then
+    api.nvim_feedkeys("\31", "ni", false)
+  end
 end
+
+--- Whether Vim's own key, run for the user, was carried out. Vim drops
+--- what follows a key that fails, so a command put after the key in the
+--- same run is reached only if it did not.
+local carried = true
+local reached = api.nvim_replace_termcodes("<Cmd>lua require('crease.caret').reached()<CR>", true, false, true)
+function M.reached()
+  carried = true
+end
+
+--- Whether `hor` was taken out of 'foldopen' here, to be given back.
+local took_hor = false
 
 --- Whether Vim opens the closed fold the cursor is in for the key, typed,
 --- where 'foldopen' holds `hor`: for a step that moved the cursor, and for
@@ -622,7 +640,11 @@ end
 --- is not a key typed: 'foldopen' does not act on it.
 local opening = { ["$"] = true, ["<End>"] = true, ["^"] = true, ["0"] = true }
 local function unfolds(name, was, win)
-  if vim.fn.state("o") ~= "" or not vim.list_contains(vim.opt.foldopen:get(), "hor") then
+  -- (the user's own 'foldopen': `hor` taken out of it for the caret is
+  -- theirs still)
+  local open = vim.opt.foldopen:get()
+  local hor = took_hor or vim.list_contains(open, "hor") or vim.list_contains(open, "all")
+  if vim.fn.state("o") ~= "" or not hor then
     return false
   end
   local now = api.nvim_win_get_cursor(win)
@@ -647,18 +669,19 @@ function M.motion(key, run, cross)
   local count = vim.v.count
   local typed = api.nvim_replace_termcodes(key, true, false, true)
   local name = vim.fn.keytrans(typed)
+  carried = true -- (a motion of the user's own is taken to have been)
   run = run
     or function()
+      carried = false
       -- (Space gets its count of one said: an Ex command drops a blank
       -- that leads its argument)
-      vim.cmd("normal! " .. (count > 0 and count or typed == " " and 1 or "") .. typed)
+      vim.cmd("normal! " .. (count > 0 and count or typed == " " and 1 or "") .. typed .. reached)
     end
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   if not active(win) then
     local was = api.nvim_win_get_cursor(win)
     run()
-    local now = api.nvim_win_get_cursor(win)
-    if steps[name] and now[1] == was[1] and now[2] == was[2] then
+    if not carried then
       fail()
     elseif unfolds(name, was, win) then
       vim.cmd("silent! foldopen!")
@@ -670,18 +693,27 @@ function M.motion(key, run, cross)
   local step = steps[name]
   if start == -1 then
     if step or places[name] then
-      local was = api.nvim_win_get_cursor(win)
       run()
       -- a step wrapped onto a closed fold ('whichwrap'): its last or first
       -- drawn character, not a hidden line
       local c = api.nvim_win_get_cursor(win)
       if step and vim.fn.foldclosed(c[1]) ~= -1 then
         land(win, buf, c[1], step[1])
-      elseif step and c[1] == was[1] and c[2] == was[2] then
-        fail()
       end
     else
       word(win, buf, nil, nil, nil, nil, run, opens)
+    end
+    if not carried then
+      fail()
+    end
+    return
+  end
+  if count > 1 and (name == "$" or name == "<End>" or name == "_") then
+    -- (with a count these go to a line below: Vim's own, to which the
+    -- closed fold is one line; the caret arrives where it lands)
+    run()
+    if not carried then
+      fail()
     end
     return
   end
@@ -720,6 +752,9 @@ function M.motion(key, run, cross)
     target = cell_in(cells, count - 1) -- (the column counted on the fold line as drawn)
   else
     word(win, buf, start, stop, cells, at, run, opens)
+    if not carried then
+      fail()
+    end
     return
   end
   if not target then
@@ -750,6 +785,7 @@ local function arrive()
   end
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   if not active(win) then
+    states[win] = nil -- (a caret it had when its fold line was the plugin's)
     return
   end
   local cur = api.nvim_win_get_cursor(win)
@@ -1053,20 +1089,22 @@ end
 
 --- Whether the caret has no part in a motion made where the cursor is,
 --- so that the key can be given to Vim as it is: no count (a counted
---- motion reaches further than can be seen from here), and the nearest
---- line with text above the cursor and below it open (a step may wrap
---- onto one, a word motion reach it).
+--- motion reaches further than can be seen from here), the cursor's line
+--- open, and the nearest line with text above it and below it open too
+--- (a step may wrap onto one, a word motion reach it).
 ---@return boolean
 function M.plain()
   if vim.v.count > 0 then
     return false
   end
   local lnum, last = vim.fn.line("."), vim.fn.line("$")
-  -- (a closed fold has two lines at least: the cursor's own line is in
-  -- one only if a line beside it is)
+  if vim.fn.foldclosed(lnum) ~= -1 then
+    return false -- (a closed fold of one line: 'foldminlines' 0)
+  end
   for _, dir in ipairs({ -1, 1 }) do
     local l = lnum + dir
-    while l >= 1 and l <= last and vim.fn.foldclosed(l) == -1 and vim.fn.getline(l) == "" do
+    -- (a line of blanks is no text: a word motion goes over it)
+    while l >= 1 and l <= last and vim.fn.foldclosed(l) == -1 and not vim.fn.getline(l):find("%S") do
       l = l + dir
     end
     if l >= 1 and l <= last and vim.fn.foldclosed(l) ~= -1 then
@@ -1253,9 +1291,6 @@ end
 function M.hidden()
   return shown_as
 end
-
---- Whether `hor` was taken out of 'foldopen' here, to be given back.
-local took_hor = false
 
 function M.setup()
   local group = api.nvim_create_augroup("crease_caret", { clear = true })

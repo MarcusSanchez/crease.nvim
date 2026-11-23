@@ -199,9 +199,12 @@ own they are on `require("crease.ranges")`:
 `close_all()`           Closes every region around the line.
 
 They count as Vim's own keys do, and on a line in no region they say what
-Vim says (`E490: No fold found`). Where a file's folds are not a language
-server's (treesitter's, or by indentation) there are no regions to choose
-between, and each is Vim's own key. Every other `z` command is Vim's own
+Vim says (`E490: No fold found`). With folding switched off (`zn`) they
+switch it on and act as Vim's do: every fold counts as open then, so `za`
+and `zA` close. Where a file's folds are not a language server's
+(treesitter's, or by indentation) there are no regions to choose between,
+and each is Vim's own key; so it is in a window that folds another way, by
+its differences in diff mode say. Every other `z` command is Vim's own
 everywhere.
 
 ==============================================================================
@@ -523,11 +526,17 @@ line off at the window's edge: while the caret is beyond the edge the fold
 line is drawn from further along, and from its start again when the caret
 has left it.
 
+With a count, `$`, End and `_` go to a line below, as Vim's do, and the
+caret arrives where they land.
+
 There is no caret where it is switched off, nor in a window whose fold
 line is not the plugin's: these functions are Vim's own keys there, and a
-closed fold is opened for them as 'foldopen' says. What Vim refuses (`x`
-where nothing may be changed) is Vim's error, here and on a caret, and
-stops a macro as Vim's own does.
+closed fold is opened for them as your 'foldopen' says (`hor` counts as in
+it where the caret took it out). What Vim refuses (`x` where nothing may be
+changed) is Vim's error, here and on a caret, and stops a macro as Vim's
+own does. A motion that cannot be carried out (`b` at the start of the
+file, `3l` at a line's end) fails as the key does: nothing is said, and
+what was typed ahead is dropped, in a macro and under `:normal` alike.
 
 `caret.enabled`         Off, there is no caret: the fold line is drawn
                         without one and 'foldopen' is left as it is.
@@ -565,7 +574,8 @@ longer of the visit: it stays as it was put.
 Every search that jumps is followed, and no key is mapped for it: `/` and
 `?`, and `n`, `N`, `*`, `#`, `g*`, `g#`, `gn`, `gN`, `gd` and `gD`, typed or
 at the end of a mapping of yours or of another plugin's, as long as the jump
-is Vim's own key in the end. In Visual mode too: the fold opens for the
+is Vim's own key in the end. So are `]s`, `[s`, `]S` and `[S`, to a word
+that is misspelled. In Visual mode too: the fold opens for the
 selection. A count is Vim's own, and a fold a counted search passes over
 stays closed.
 
@@ -606,9 +616,22 @@ setup() maps these keys, in Normal mode and in no other:
                         count, the cursor's line open and the lines beside
                         it too) the mapping gives Vim the key itself, and
                         everything about it is Vim's own.
-`x` `X` `r` `v`         The caret's on a fold line, and Vim's own key off
+`r` `v`                 The caret's where the cursor's line is in a closed
+                        fold. Anywhere else the mapping gives Vim the key
+                        itself.
+`x` `X`                 The caret's on a fold line, and Vim's own key off
                         one, run for you: so `.` after an `x` takes one
-                        character on a fold line too.
+                        character on a fold line too, where Vim's own `.`
+                        would take the whole fold.
+
+Run for you, an `x` or `X` off a fold differs from the key in two things.
+With the unnamed register named (`""x`) it writes the small-delete register
+as a plain `x` does, where Vim's own writes register 0. And it leaves
+'operatorfunc' set to the plugin's function, since that is what `.` then
+repeats. To have Vim's own `x` and `X`, give them `false` in `keys`.
+
+On a fold line `r` reads one character: CTRL-V and CTRL-K after it are not
+read as Vim reads them.
 
 No key of a search is mapped (|crease-search|), and every other `z` command
 is Vim's own.
@@ -633,11 +656,19 @@ stay, for mappings of your own: `toggle(count)` and its three kin on
 `visual()` on `require("crease.caret")`. A motion run by a function of your
 own (`run`) is such a mapping: give its key `false` here.
 
+A key can be written any way Neovim reads it: `["<space>"]`, `["<Space>"]`
+and `[" "]` are one key. A key given to a fold command is no longer the
+caret's, unless the caret's table names it too.
+
 A default key that is mapped already when setup() runs is left alone, and so
-is the leader key; |:checkhealth| `crease` lists them with what holds each.
-A key named in `keys` is mapped whatever held it. A mapping made after
-setup() wins, as mappings do. A later setup() takes back the keys an earlier
-one mapped.
+are the leader key and the local leader key; |:checkhealth| `crease` lists
+them with what holds each. A key named in `keys` is mapped whatever held
+it. A mapping made after setup() wins, as mappings do. A later setup() takes
+back the keys an earlier one mapped.
+
+As with any mapping, a mapped key typed ahead of a command that fails is
+dropped with it: `fzx` sent in one go, where the line has no `z`, deletes
+nothing.
 
 ==============================================================================
 FUNCTIONS                                                   *crease-functions*
