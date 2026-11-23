@@ -20,6 +20,12 @@ M.visiting = nil
 ---@type (fun(win: integer): boolean)?
 M.opening = nil
 
+--- Told of a fold command of Vim's own typed in a window (`z` and the key
+--- after it), before it is carried out. Whoever has a place for the cursor
+--- to act from sets this, and whoever reads the keys calls it.
+---@type (fun(win: integer, key: string))?
+M.fold_key = nil
+
 --- A way to close a fold that no line reaches: one with no line of its
 --- own, every line of it lying in a fold inside it (the chain of an if and
 --- its else). Whoever makes such folds sets this: called in the fold's

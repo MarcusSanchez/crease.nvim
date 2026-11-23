@@ -96,6 +96,9 @@ local function read(key)
   if was == "g" then
     pending = after_g[k] and win or pending
   elseif was == "z" then
+    if folds.fold_key and mode == "n" then
+      folds.fold_key(win, k)
+    end
     if by_hand[k] then
       visits[win] = nil -- (a visited fold opened or closed by hand stays as it is put)
     end
@@ -268,7 +271,9 @@ function M.setup()
       visits[win] = nil
     end
     awaited, from, pending, before = nil, nil, nil, nil
-    vim.on_key(nil, keys)
+    -- (the keys are read still where somebody is to be told of a fold
+    -- command; a jump read is followed by nobody)
+    vim.on_key(folds.fold_key and read or nil, keys)
     if took_search then
       vim.opt.foldopen:append("search")
       took_search = false

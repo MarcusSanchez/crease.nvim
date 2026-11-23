@@ -594,5 +594,87 @@ lib.run(function(t)
     off("zn", "2zc"),
     off("zC", "zn", "za"),
   }, { "off ", "3..6", "3..6", "2..7", "2..7", "3..6", "4..5", "3..6", "2..7" })
+  -- The cursor's place across a fold key: closed around it, the fold has
+  -- the caret on its first character; opened again by a fold key, with the
+  -- caret not moved, the cursor is where it was, as Vim keeps it. (Each
+  -- value but the first and the last two is what Vim's own keys leave on
+  -- the same nesting made by indentation, with no plugin.)
+  local function place(...)
+    session.typed("<Esc>")
+    session.lua("Served(...)", nested, { { 1, 6 }, { 2, 5 }, { 3, 4 } })
+    session.lua("vim.fn.winrestview({ lnum = 4, col = 6, curswant = 9 })")
+    for _, keys in ipairs({ ... }) do
+      session.typed(keys)
+    end
+    local c = session.lua("return vim.fn.getcurpos()")
+    return ("%d:%d heading %d [%s]"):format(c[2], c[3] - 1, c[5], session.lua("return Closed()"))
+  end
+  check("typed: a fold closed around the cursor has the caret: on the cursor's character, or the fold line's first", {
+    place("zc"),
+    place("zc", "zc"),
+    place("zc", "zc", "zz"), -- (a z command that opens nothing leaves the caret where it is)
+  }, { "4:6 heading 7 [4..5]", "3:0 heading 1 [3..6]", "3:0 heading 1 [3..6]" })
+  check("typed: opened again by a fold key, the cursor is where it was when the fold closed around it", {
+    place("zc", "zo"),
+    place("zc", "zc", "zo"),
+    place("zc", "zc", "zo", "zo"),
+    place("zC", "zo"),
+    place("zC", "2zo"),
+    place("zC", "zO"),
+    place("zc", "zv"),
+    place("zC", "zv"),
+    place("zc", "zR"),
+    place("za", "za"),
+    place("zA", "zA"),
+    place("2zc", "zo"),
+    place("zc", "zz", "zo"),
+    place("zc", "zo", "j"),
+    place("zC", "zo", "zo"),
+    place("zC", "zo", "zo", "zo"),
+    place("zC", "zo", "zc", "2zo"),
+  }, {
+    "4:6 heading 10 []",
+    "4:6 heading 10 [4..5]",
+    "4:6 heading 10 []",
+    -- (one level of three opened: the cursor is in a closed fold still,
+    -- and the caret is on that fold's line; Vim's cursor is hidden at 4:6)
+    "3:4 heading 10 [3..6]",
+    "4:6 heading 10 [4..5]",
+    "4:6 heading 10 []",
+    "4:6 heading 10 []",
+    "4:6 heading 10 []",
+    "4:6 heading 10 []",
+    "4:6 heading 10 []",
+    "4:6 heading 10 []",
+    "4:6 heading 10 [4..5]",
+    "4:6 heading 10 []",
+    "5:7 heading 10 []",
+    "4:6 heading 10 [4..5]",
+    "4:6 heading 10 []",
+    "4:6 heading 10 [4..5]",
+  })
+  check("typed: with the caret moved in between, or the text changed, the place is the caret's", {
+    place("zC", "l", "zo"),
+    place("zC", "x", "zo"),
+  }, { "2:1 heading 2 [3..6]", "2:0 heading 1 [3..6]" })
+  -- (a fold opened by something that is no key: the place is not gone back to)
+  session.typed("<Esc>")
+  session.lua("Served(...)", nested, { { 1, 6 }, { 2, 5 }, { 3, 4 } })
+  session.lua("vim.fn.winrestview({ lnum = 4, col = 6, curswant = 9 })")
+  session.typed("zC")
+  session.lua("vim.cmd('foldopen!')")
+  session.typed("zc")
+  check("typed: a fold opened by a command of another kind, then zc: the region at the cursor, not at the place", {
+    session.lua("return vim.api.nvim_win_get_cursor(0)"),
+    session.lua("return Closed()"),
+  }, { { 2, 0 }, "2..7" })
+  session.lua([[require("crease").setup({ search = { visit = false } })]])
+  local unvisited = place("zC", "2zo")
+  session.lua([[require("crease").setup({ keys = false })]])
+  check("typed: so it is with the search's visit off; and with no key mapped the keys are Vim's, which keeps it", {
+    unvisited,
+    place("zC", "2zo"),
+  }, { "4:6 heading 10 [4..5]", "4:6 heading 10 [4..5]" })
+  session.lua([[require("crease").setup()]])
   session.stop()
 end)

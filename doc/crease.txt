@@ -199,6 +199,13 @@ own they are on `require("crease.ranges")`:
                         closes every region around the line.
 `close_all()`           Closes every region around the line.
 
+A fold closed around the cursor has the caret (|crease-caret|): on the
+cursor's character where the fold line shows it, else on the line's first.
+The place the cursor had is kept, as Vim keeps it. A fold command typed
+while the caret has not been moved acts from that place: `zo` after `zc`
+comes back to it, and `2zo` after `zC` opens the two levels around it. Once
+the caret is moved, or the text changed, the place is the caret's.
+
 They count as Vim's own keys do, and on a line in no region they say what
 Vim says (`E490: No fold found`). With folding switched off (`zn`) they
 switch it on and act as Vim's do: every fold counts as open then, so `za`
