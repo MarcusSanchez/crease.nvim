@@ -260,4 +260,23 @@ lib.run(function(t)
   vim.treesitter.foldexpr, vim.notify = treesitter_foldexpr, notify
   fill(lua, "lua")
   check("the fold expression works again once the cause is gone", crease.foldexpr(1), ">1")
+
+  -- KNOWN LIMIT, not the behaviour wanted. Vim does not work the folds of
+  -- an expression out again when Insert mode is left: a line whose level
+  -- was taken while it was blank keeps it until the folds are next worked
+  -- out (zx). Vim's own indent method has no such gap.
+  vim.cmd("bwipeout!")
+  vim.fn.writefile({ "a", "\tbcd", "\tefg", "z" }, "stale.txt")
+  vim.cmd.edit("stale.txt")
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 2, 2 })
+  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("ciwZ<Esc>", true, false, true), "x", false)
+  local stale = { vim.fn.foldlevel(2), vim.fn.foldlevel(3) }
+  vim.cmd("normal! zx")
+  check("known limit: a word replaced in Insert mode on an indented line leaves its level stale until zx", {
+    vim.fn.getline(2),
+    stale,
+    { vim.fn.foldlevel(2), vim.fn.foldlevel(3) },
+  }, { "\tZ", { 0, 1 }, { 1, 1 } })
+  vim.cmd("bwipeout!")
 end)
