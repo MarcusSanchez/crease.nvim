@@ -242,12 +242,14 @@ local function run_in_copy(buf, run, copy, lnum, col)
 end
 
 --- A closed fold as the word motions see it (cells computed unless given).
+--- Where a motion is not to open what it meets (`cross` false) the dots
+--- are blanks to it: no word to land on, and it passes them by.
 ---@return crease.caret.Drawn
-local function drawn(buf, start, stop, cells)
+local function drawn(buf, start, stop, cells, cross)
   cells = cells or cells_of(buf, start, stop)
   local chars = {}
   for i, c in ipairs(cells) do
-    chars[i] = c.ch
+    chars[i] = (cross == false and not visible(c)) and (" "):rep(#c.ch) or c.ch
   end
   return { start = start, stop = stop, text = table.concat(chars), cells = cells }
 end
@@ -484,14 +486,13 @@ local places =
 
 --- `h`/`l` wrapping onto buffer line `lnum` ('whichwrap'): onto a closed
 --- fold, the caret on its last (`edge` -1) or first (1) drawn character;
---- onto an open line, its last or first character. With `cross` false a
---- fold whose line ends in hidden text is not opened by it.
-local function land(win, buf, lnum, edge, cross)
+--- onto an open line, its last or first character.
+local function land(win, buf, lnum, edge)
   local fs = vim.fn.foldclosed(lnum)
   if fs ~= -1 then
     local fe = vim.fn.foldclosedend(lnum)
     local cells = cells_of(buf, fs, fe)
-    if cross ~= false and edge < 0 and #cells > 0 and dim(cells[#cells]) then
+    if edge < 0 and #cells > 0 and dim(cells[#cells]) then
       -- the line ends in hidden text (`import ...`, `{ ... }`): stepping
       -- back onto it is stepping into the fold, which opens at its end
       open_end(win, buf, fs, fe, cells, -1)
@@ -513,15 +514,14 @@ end
 --- motion from below a folded function onto it lands on the fold line's
 --- last word, with the caret. With `cross`, a ` ... ` on the way (landed
 --- on or passed) opens what it hides, and the motion runs again from
---- where it started, into the revealed text; without, the hidden text
---- is skipped over, and only landing on the dots opens them. `depth`
---- counts the reruns.
+--- where it started, into the revealed text; without, the dots are
+--- blanks to it and nothing opens. `depth` counts the reruns.
 local function word(win, buf, start, stop, cells, at, run, cross, depth)
   local folds = {} ---@type crease.caret.Drawn[]
   local real = api.nvim_win_get_cursor(win) -- the buffer position it starts from
   local origin = real -- ...in the drawn buffer
   if start then
-    folds[1] = drawn(buf, start, stop, cells)
+    folds[1] = drawn(buf, start, stop, cells, cross)
     local col = 0
     for i = 1, at - 1 do
       col = col + #cells[i].ch
@@ -571,8 +571,15 @@ local function word(win, buf, start, stop, cells, at, run, cross, depth)
       if not crossed then
         if visible(landed.cells[target]) then
           place(win, buf, landed.start, landed.stop, landed.cells, target)
-        else
+        elseif cross then
           open_segment(win, buf, landed.start, landed.stop, landed.cells, target, dir)
+        else
+          -- (not to open anything, and in the dots all the same: a motion
+          -- of the user's own. The nearest character drawn.)
+          local near = nearest(landed.cells, target, dir) or nearest(landed.cells, target, -dir)
+          if near then
+            place(win, buf, landed.start, landed.stop, landed.cells, near)
+          end
         end
         return
       end
@@ -597,7 +604,7 @@ local function word(win, buf, start, stop, cells, at, run, cross, depth)
       api.nvim_win_set_cursor(win, { line, col })
       return
     end
-    folds[#folds + 1] = drawn(buf, closed, vim.fn.foldclosedend(line)) -- redo, with it drawn
+    folds[#folds + 1] = drawn(buf, closed, vim.fn.foldclosedend(line), nil, cross) -- redo, with it drawn
   end
 end
 
@@ -668,7 +675,7 @@ function M.motion(key, run, cross)
       -- drawn character, not a hidden line
       local c = api.nvim_win_get_cursor(win)
       if step and vim.fn.foldclosed(c[1]) ~= -1 then
-        land(win, buf, c[1], step[1], cross)
+        land(win, buf, c[1], step[1])
       elseif step and c[1] == was[1] and c[2] == was[2] then
         fail()
       end
@@ -687,19 +694,19 @@ function M.motion(key, run, cross)
   local target ---@type integer? cell to land on
   if step and step[1] > 0 then
     if at + count > #cells and wraps(step[2]) and stop < vim.fn.line("$") then
-      return land(win, buf, stop + 1, 1, cross) -- off the end: the line below
+      return land(win, buf, stop + 1, 1) -- off the end: the line below
     end
     target = math.min(at + count, #cells)
   elseif step then
     if at - count < 1 and wraps(step[2]) and start > 1 then
-      return land(win, buf, start - 1, -1, cross) -- off the start: the line above
+      return land(win, buf, start - 1, -1) -- off the start: the line above
     end
     target = math.max(at - count, 1)
   elseif name == "$" or name == "<End>" then
-    if cross and dim(cells[#cells]) then
+    if dim(cells[#cells]) then
       return open_end(win, buf, start, stop, cells, 1) -- the end is in the fold: into its content
     end
-    target = #cells -- (in the dots, where it is not to open them: the character before, below)
+    target = #cells
   elseif name == "^" or name == "_" then
     target = 1
     while cells[target] and cells[target].ch:match("^%s$") do
@@ -720,22 +727,12 @@ function M.motion(key, run, cross)
   local cell = cells[target]
   if not visible(cell) then
     local dir = target >= at and 1 or -1
-    -- (a blank that hides nothing is stepped over, onto what is beyond
-    -- it; and so are a fold's dots, where the key is not to open them)
-    local beyond = (not cross or hides_nothing(cells, target)) and nearest(cells, target, dir)
+    -- (a blank that hides nothing is stepped over, onto what is beyond it)
+    local beyond = hides_nothing(cells, target) and nearest(cells, target, dir)
     if beyond then
       place(win, buf, start, stop, cells, beyond)
-    elseif cross then
-      open_segment(win, buf, start, stop, cells, target, dir)
-    elseif not step then
-      local back = nearest(cells, target, -1) -- (a place in the dots: the character before them)
-      if back then
-        place(win, buf, start, stop, cells, back)
-      end
-    elseif dir > 0 and wraps(step[2]) and stop < vim.fn.line("$") then
-      land(win, buf, stop + 1, 1, cross) -- the dots end the line: on to the line below
     else
-      fail() -- nowhere to go, as at a line's end
+      open_segment(win, buf, start, stop, cells, target, dir)
     end
     return
   end

@@ -165,6 +165,21 @@ lib.run(function(t)
     #keys.left,
   }, { "crease: close the region here, or the one around the closed fold", true, true, 0 })
   vim.g.mapleader = nil
+  -- a mapping for one buffer only does not hold the key: the plugin's is
+  -- mapped for every buffer, and that one's own wins where it is
+  crease.setup({ keys = false })
+  vim.keymap.set("n", "zc", "<Nop>", { buffer = 0, desc = "this buffer's" })
+  crease.setup()
+  local here_map = vim.fn.maparg("zc", "n", false, true).desc
+  vim.cmd("new")
+  local there_map = vim.fn.maparg("zc", "n", false, true).desc
+  vim.cmd("bwipeout!")
+  vim.keymap.del("n", "zc", { buffer = 0 })
+  check("a key mapped for one buffer only: the plugin's is mapped all the same, and that buffer keeps its own", {
+    here_map,
+    there_map,
+    #keys.left,
+  }, { "this buffer's", "crease: close the region here, or the one around the closed fold", 0 })
   -- a later setup() takes back what an earlier one mapped, and nothing else
   vim.keymap.set("n", "l", "h", { desc = "mine, made after" })
   crease.setup({ keys = false })

@@ -69,8 +69,8 @@ Every option is optional. The defaults: >lua
         end,
       },
       -- a caret that stands on the fold line as it is drawn; Vim's own
-      -- cursor hidden while it shows; a motion that meets a fold's dots
-      -- opens the fold (|crease-caret|)
+      -- cursor hidden while it shows; a word motion that meets a fold's
+      -- dots opens the fold (|crease-caret|)
       caret = { enabled = true, hide_cursor = true, cross = true },
       -- a search opens the closed fold its match is in only for as long
       -- as the cursor stays in it (|crease-search|)
@@ -534,16 +534,15 @@ stops a macro as Vim's own does.
 `caret.hide_cursor`     While the caret shows, Vim's own cursor is made a
                         thin bar in the fold line's colour, by 'guicursor'.
                         Off, both show.
-`caret.cross`           A motion that meets a fold's dots opens the fold: a
-                        word motion that passes them goes on inside it, `h`
-                        or `l` stepping onto them opens it, and `$` on a
-                        line that ends in the fold goes into it. Off, a word
-                        motion passes the fold by, `h` and `l` step over the
-                        dots to the next character drawn, and `$` stops on
-                        the last one. A key can say either for itself: in
-                        `keys` (|crease-keys|), or as the third argument of
-                        `motion`. A word motion that lands on the dots
-                        opens the fold whatever is said.
+`caret.cross`           A word motion that meets a fold's dots opens the
+                        fold and goes on inside it. Off, the dots are
+                        blanks to it: it goes over them to the next word
+                        drawn, and the fold stays closed. A key can say
+                        either for itself: in `keys` (|crease-keys|), or as
+                        the third argument of `motion`. It is for the
+                        motions that jump only: `h` and `l` stepping onto
+                        the dots open the fold, and so does `$` on a line
+                        that ends in the fold, whatever is said.
 
 With the caret on, `hor` is out of 'foldopen': a sideways motion would open
 the fold the caret walks. It is put back when the caret is switched off, if
@@ -621,7 +620,7 @@ Each can be given another key, several, or none: >lua
         caret = {
           w = false,              -- not mapped
           ["<S-h>"] = "_",        -- a key that stands for another
-          e = { cross = false },  -- a motion that opens no fold it meets
+          e = { cross = false },  -- a word motion that opens no fold
         },
       },
     })
