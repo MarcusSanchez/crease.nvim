@@ -1273,7 +1273,9 @@ end
 --- levels of that place); the caret takes the real cursor to the cell it
 --- stands on. So the place is kept here, and given back just before a fold
 --- command acts, as long as the caret has not been moved since.
----@type table<integer, { buf: integer, tick: integer, place: table, at: integer[] }>
+--- (The caret has moved when it is on another cell: a tab is several
+--- cells, all standing for one position of the cursor.)
+---@type table<integer, { buf: integer, tick: integer, place: table, at: integer[], cell: integer }>
 local homes = {}
 
 --- The place just given back, until the command it was given back for is
@@ -1292,8 +1294,9 @@ function M.home()
   if not h or h.buf ~= api.nvim_get_current_buf() or h.tick ~= api.nvim_buf_get_changedtick(h.buf) then
     return
   end
-  local c = api.nvim_win_get_cursor(win)
-  if c[1] == h.at[1] and c[2] == h.at[2] and vim.fn.foldclosed(c[1]) ~= -1 then
+  local c, st = api.nvim_win_get_cursor(win), states[win]
+  local unmoved = st ~= nil and st.cell == h.cell and c[1] == h.at[1] and c[2] == h.at[2]
+  if unmoved and vim.fn.foldclosed(c[1]) ~= -1 then
     vim.fn.winrestview(h.place)
     resting = { win = win, buf = h.buf, tick = h.tick, place = h.place }
   end
@@ -1310,7 +1313,7 @@ local function rest()
   end
   local at = api.nvim_win_get_cursor(win)
   if r.buf == api.nvim_get_current_buf() and r.tick == api.nvim_buf_get_changedtick(r.buf) then
-    homes[win] = { buf = r.buf, tick = r.tick, place = r.place, at = at }
+    homes[win] = { buf = r.buf, tick = r.tick, place = r.place, at = at, cell = states[win].cell }
   end
 end
 
@@ -1329,8 +1332,9 @@ function M.refresh(place)
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   caret_at_cursor(win, buf)
   local at = api.nvim_win_get_cursor(win)
-  if place and active(win) and vim.fn.foldclosed(at[1]) ~= -1 then
-    homes[win] = { buf = buf, tick = api.nvim_buf_get_changedtick(buf), place = place, at = at }
+  if place and states[win] and vim.fn.foldclosed(at[1]) ~= -1 then
+    homes[win] =
+      { buf = buf, tick = api.nvim_buf_get_changedtick(buf), place = place, at = at, cell = states[win].cell }
   end
 end
 

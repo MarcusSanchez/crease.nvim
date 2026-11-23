@@ -657,6 +657,22 @@ lib.run(function(t)
     place("zC", "l", "zo"),
     place("zC", "x", "zo"),
   }, { "2:1 heading 2 [3..6]", "2:0 heading 1 [3..6]" })
+  -- (a tab is as many cells as it is wide, all standing for the one
+  -- character: the caret moved along it has moved, though the cursor has not)
+  session.typed("<Esc>")
+  session.lua(
+    "Served(...)",
+    { "a", "\tb", "\t\tc", "\t\t\td", "\t\t\td2", "\t\tc2", "\tb2", "a2" },
+    { { 1, 6 }, { 2, 5 }, { 3, 4 } }
+  )
+  session.lua("vim.api.nvim_win_set_cursor(0, { 4, 3 })")
+  session.typed("zC")
+  session.typed("l")
+  session.typed("zo")
+  check("typed: the caret moved from one cell of a tab to the next has moved: the place is the caret's", {
+    session.lua("return vim.api.nvim_win_get_cursor(0)"),
+    session.lua("return Closed()"),
+  }, { { 2, 0 }, "3..6" })
   -- (a fold opened by something that is no key: the place is not gone back to)
   session.typed("<Esc>")
   session.lua("Served(...)", nested, { { 1, 6 }, { 2, 5 }, { 3, 4 } })
