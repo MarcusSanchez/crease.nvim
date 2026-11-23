@@ -994,7 +994,7 @@ lib.run(function(t)
   local given_up = typing({ "/three", "<Esc>" }, 5, 4)
   local failed = typing("n", 5, 0, "zzz")
   local said = session.messages()
-  session.lua("vim.cmd('messages clear')")
+  session.forget({ "^E486: Pattern not found: zzz$" }) -- (the search that fails, asked for)
   check("typed: a search given up, and one that finds nothing, on a closed fold: the fold stays closed", {
     { given_up[4], given_up[5], given_up[6] },
     { failed[4], failed[5], failed[6] },
@@ -1048,7 +1048,7 @@ lib.run(function(t)
   session.lua("return 1")
   t.wait(60)
   local eaten = session.lua("return vim.fn.getline(1)")
-  session.lua("vim.cmd('messages clear')")
+  session.forget({ "^E486: Pattern not found: foo$" }) -- (the search that fails, asked for)
   check("typed: a macro stops at the search that fails, as at Vim's own", eaten, "oo a")
   -- With no key mapped: a search's jump is followed all the same, whoever
   -- made it, as long as it is Vim's own key in the end.
@@ -1169,7 +1169,7 @@ lib.run(function(t)
     replayed,
     typing({ "qq", "q", "n" }, 1, 0, "gamma"),
   }, { { "n", "3:4", "3:4", -1, 5, 1 }, { "n", "3:4", "3:4", -1, 5, 1 } })
-  session.lua("vim.cmd('messages clear')")
+  session.forget({ "^E486: Pattern not found: foo$" }) -- (the search that fails, asked for)
   session.stop()
 
   -- switched off: nothing of it is left, and the function is Vim's own key
@@ -1222,4 +1222,48 @@ lib.run(function(t)
   vim.o.foldopen = foldopen
   require("crease").setup()
   check("switched on again", { has_search(), listening() > 0 }, { false, true })
+
+  -- Typed, in a session of its own: the other keys Vim opens a fold for
+  -- under `search`, and the keys that take the next one.
+  local session = lib.child({
+    init = [[
+      vim.o.shiftwidth = 4
+      require("crease").setup()
+      function Fresh(lnum, col)
+        vim.cmd("silent! %bwipeout!")
+        vim.fn.writefile({ "top", "    begin none", "    speling needle", "end" }, "spelt.txt")
+        vim.cmd.edit("spelt.txt")
+        vim.cmd("setlocal spell spelllang=en | normal! zR")
+        vim.api.nvim_win_set_cursor(0, { 2, 0 })
+        vim.cmd("foldclose")
+        vim.api.nvim_win_set_cursor(0, { lnum, col })
+        vim.fn.setreg("/", "needle")
+        vim.cmd("messages clear")
+      end
+      function Seen()
+        local c = vim.api.nvim_win_get_cursor(0)
+        return ("%d:%d %s%s"):format(c[1], c[2], vim.fn.foldclosed(2) == -1 and "open" or "closed", vim.trim(vim.fn.execute("messages")))
+      end
+    ]],
+  })
+  local function after(lnum, col, ...)
+    session.typed("<Esc>")
+    session.lua("Fresh(...)", lnum, col)
+    for _, keys in ipairs({ ... }) do
+      session.typed(keys)
+    end
+    return session.lua("return Seen()")
+  end
+  check("typed: ]s and [s to a misspelled word in a closed fold are followed, and the fold closes behind them", {
+    after(1, 0, "]s"),
+    after(1, 0, "]s", "gg"),
+    after(4, 0, "[s"),
+    after(4, 0, "[s", "G"),
+  }, { "3:4 open", "1:2 closed", "3:4 open", "4:2 closed" }) -- (gg and G keep the column)
+  check("typed, on a fold line: the n that t, T and F look for is no search", {
+    after(2, 0, "4l", "tn"),
+    after(2, 0, "12l", "Fn"),
+    after(2, 0, "12l", "Tn"),
+  }, { "2:7 closed", "2:10 closed", "2:11 closed" })
+  session.stop()
 end)

@@ -99,6 +99,8 @@ local function read(key)
     if by_hand[k] then
       visits[win] = nil -- (a visited fold opened or closed by hand stays as it is put)
     end
+  elseif (was == "[" or was == "]") and (k == "s" or k == "S") then
+    pending = win -- (to a misspelled word: Vim opens a fold for it as for a search)
   elseif was then
     return -- (what the key before acts on)
   elseif jumps[k] then
