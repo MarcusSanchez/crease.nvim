@@ -261,10 +261,13 @@ lib.run(function(t)
   }, { true, "12..14 20..22" })
   vim.cmd("setlocal nofoldenable")
   ranges.toggle()
-  check("on a region that was closed all along, it switches folding on and leaves the region closed", {
+  -- (with folding off Vim takes every fold for open, and its za closes:
+  -- the fold closed underneath, so the region around it)
+  check("on a region that was closed all along, it switches folding on and closes the one around it, as Vim's za", {
     vim.wo.foldenable,
     closed(),
-  }, { true, "12..14 20..22" })
+  }, { true, "12..14 18..22" })
+  toggled(13, 21)
   vim.cmd("setlocal nofoldenable")
   vim.api.nvim_win_set_cursor(0, { 19, 0 })
   ranges.toggle()
@@ -504,4 +507,92 @@ lib.run(function(t)
     own({ "close" }, { "toggle_all" }),
   }, { "4..5", "3..6 4..5", "2..7 3..6 4..5", "3..6 4..5", "3..6 4..5", "2..7 3..6 4..5", "" })
   vim.cmd("enew!")
+
+  -- Typed, in a session of its own: where the window does not fold the
+  -- plugin's way, and with folding switched off.
+  local session = lib.child({
+    init = ([[
+      Here = %q
+      vim.o.shiftwidth = 2
+      require("crease").setup()
+      function Served(lines, ranges)
+        vim.cmd("silent! only | silent! %%bwipeout!")
+        local standin = dofile(Here .. "/server.lua")
+        Server = Server or standin.new()
+        Server.ranges = standin.ranges(ranges)
+        vim.fn.writefile(lines, "served.txt")
+        vim.cmd.edit("served.txt")
+        Server.attach(vim.api.nvim_get_current_buf())
+        vim.wait(2000, function()
+          return require("crease.ranges").has(0)
+        end, 5)
+        vim.cmd("setlocal foldenable | normal! zR")
+        vim.cmd("messages clear")
+      end
+      function Closed()
+        local seen, out = {}, {}
+        for l = 1, vim.fn.line("$") do
+          local s = vim.fn.foldclosed(l)
+          if s ~= -1 and not seen[s] then
+            seen[s] = true
+            out[#out + 1] = s .. ".." .. vim.fn.foldclosedend(l)
+          end
+        end
+        return (vim.wo.foldenable and "" or "off ") .. table.concat(out, " ") .. vim.trim(vim.fn.execute("messages"))
+      end
+    ]]):format(here),
+  })
+  local many = {}
+  for i = 1, 30 do
+    many[i] = "line " .. i
+  end
+  local function diffed(keys)
+    session.lua("Served(...)", many, { { 2, 25 } })
+    session.lua(
+      [[
+      vim.cmd("diffthis | vnew | setlocal buftype=nofile")
+      local lines = { ... }
+      lines[15] = "another"
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+      vim.cmd("diffthis | wincmd p | normal! zR")
+      vim.api.nvim_win_set_cursor(0, { 3, 0 })
+      vim.cmd("messages clear")
+    ]],
+      unpack(many)
+    )
+    session.typed(keys)
+    local left = session.lua("return { vim.wo.foldmethod, Closed() }")
+    session.lua("vim.cmd('diffoff! | only')")
+    return left
+  end
+  check("typed, in a window that folds by its differences: the fold keys are Vim's own there", {
+    diffed("zc"),
+    diffed("za"),
+    diffed("zC"),
+    diffed("zczo"),
+  }, { { "diff", "1..8" }, { "diff", "1..8" }, { "diff", "1..8" }, { "diff", "" } })
+  local nested = { "a", "  b", "    c", "      d", "      d2", "    c2", "  b2", "a2" }
+  local function off(...)
+    session.lua("Served(...)", nested, { { 1, 6 }, { 2, 5 }, { 3, 4 } })
+    session.lua("vim.api.nvim_win_set_cursor(0, { 4, 6 })")
+    for _, keys in ipairs({ ... }) do
+      session.typed(keys)
+    end
+    return session.lua("return Closed()")
+  end
+  -- (with folding off Vim takes every fold for open, and what a command
+  -- then does it does: each of these is what Vim's own keys leave on the
+  -- same nesting made by indentation)
+  check("typed, folding switched off over a fold closed before: the commands act, as Vim's do", {
+    off("zc", "zn"),
+    off("zc", "zn", "zc"),
+    off("zc", "zn", "za"),
+    off("zc", "zn", "zA"),
+    off("zc", "zc", "zn", "zc"),
+    off("zc", "zn", "zC", "zo"),
+    off("zn", "zc"),
+    off("zn", "2zc"),
+    off("zC", "zn", "za"),
+  }, { "off ", "3..6", "3..6", "2..7", "2..7", "3..6", "4..5", "3..6", "2..7" })
+  session.stop()
 end)

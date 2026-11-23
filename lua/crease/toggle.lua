@@ -150,22 +150,23 @@ end
 
 --- A fold command at the cursor: Vim's own key where the folds are not a
 --- server's, else `act`, with folding switched on first as Vim's own
---- commands switch it on. (Switched on just now, the fold the cursor is
---- in was closed all along: that is the change, and all of it.)
+--- commands switch it on. `act` is told if it was off: Vim takes every
+--- fold for open then, and a command that closes or opens closes.
 local function at_cursor(key, count, act)
   local buf, win = api.nvim_get_current_buf(), api.nvim_get_current_win()
   local lnum = api.nvim_win_get_cursor(win)[1]
   local st = states[buf]
-  if not (st and st.levels) then
+  -- (the regions are of use only where the window folds by them: one
+  -- that folds another way, by its differences say, has Vim's own key)
+  local ours = vim.wo[win].foldmethod == "expr" and vim.wo[win].foldexpr == require("crease.options").foldexpr
+  if not (st and st.levels and ours) then
     return vims(key, count)
   end
-  if not vim.wo.foldenable then
+  local off = not vim.wo.foldenable
+  if off then
     vim.cmd("setlocal foldenable")
-    if vim.fn.foldclosed(lnum) ~= -1 then
-      return
-    end
   end
-  if act(buf, win, st, lnum) == false then
+  if act(buf, win, st, lnum, off) == false then
     refuse("E490: No fold found")
   end
 end
@@ -176,8 +177,8 @@ end
 ---@param count? integer
 function M.toggle(count)
   count = count or 1
-  at_cursor("za", count, function(buf, win, st, lnum)
-    if vim.fn.foldclosed(lnum) ~= -1 then
+  at_cursor("za", count, function(buf, win, st, lnum, off)
+    if not off and vim.fn.foldclosed(lnum) ~= -1 then
       vim.cmd(("normal! %dzo"):format(count))
       return
     end
@@ -198,8 +199,8 @@ end
 --- `zA`: on a closed fold open every level of it, else close every
 --- region around the line.
 function M.toggle_all()
-  at_cursor("zA", 1, function(buf, win, st, lnum)
-    if vim.fn.foldclosed(lnum) ~= -1 then
+  at_cursor("zA", 1, function(buf, win, st, lnum, off)
+    if not off and vim.fn.foldclosed(lnum) ~= -1 then
       vim.cmd("normal! zO")
       return
     end
