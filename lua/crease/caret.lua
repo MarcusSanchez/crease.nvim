@@ -728,6 +728,12 @@ local function arrive()
   if start == -1 or M.cell_at(win, buf, start) then
     return
   end
+  -- (a search has brought the cursor into this fold and is about to open
+  -- it for its visit: the cursor stays on the match)
+  local opening = require("crease.folds").opening
+  if opening and opening(win) then
+    return
+  end
   local stop = vim.fn.foldclosedend(cur[1])
   local cells = cells_of(buf, start, stop)
   if #cells == 0 then

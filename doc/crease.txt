@@ -11,6 +11,7 @@ CONTENTS                                                              *crease*
     Languages ........................... |crease-languages|
     Remembered folds .................... |crease-persist|
     The caret ........................... |crease-caret|
+    Searches ............................ |crease-search|
     Functions ........................... |crease-functions|
 
 ==============================================================================
@@ -69,16 +70,18 @@ Every option is optional. The defaults: >lua
       -- cursor hidden while it shows; a word motion that passes a fold's
       -- dots opens the fold (|crease-caret|)
       caret = { enabled = true, hide_cursor = true, cross = true },
+      -- a search opens the closed fold its match is in only for as long
+      -- as the cursor stays in it (|crease-search|)
+      search = { visit = true },
     })
 <
 A name that is no option, or a value of the wrong kind, is an error, and
 setup() then changes nothing. `options` also takes true or false, for all
 of its switches at once.
 
-These belong to parts of the plugin that are not written yet. They are
-accepted and do nothing: >lua
+This belongs to a part of the plugin that is not written yet. It is
+accepted and does nothing: >lua
 
-      search = { visit = true },
       integrations = { flash = "auto" }, -- "auto" | true | false
 <
 ==============================================================================
@@ -87,7 +90,8 @@ VIM OPTIONS                                               *crease-vim-options*
 The plugin sets four options, in the windows it takes over. With the caret
 on it changes two that are no window's: `hor` is taken out of 'foldopen',
 and 'guicursor' is changed for as long as the caret shows (|crease-caret|).
-It sets no others.
+With `search.visit` on, `search` is taken out of 'foldopen' too
+(|crease-search|). It sets no others.
 ('fillchars' is not one of them: see |crease-line|.)
 `options = false` leaves every window alone.
 
@@ -505,6 +509,37 @@ line is not the plugin's: these functions are Vim's own keys there.
 With the caret on, `hor` is out of 'foldopen': a sideways motion would open
 the fold the caret walks. It is put back when the caret is switched off, if
 it was there.
+
+==============================================================================
+SEARCHES                                                      *crease-search*
+
+Vim opens every closed fold a search lands in, and leaves it open: a few
+presses of `n` and the file is unfolded. With `search.visit` on, a search
+that lands in a closed fold opens it for the visit only. When the cursor
+leaves the fold it is closed again, with the folds inside it that were
+opened for the match, unless the text was changed meanwhile. A fold the
+search only passed over is never opened. While it is visited the fold still
+counts as closed for what is remembered of the file (|crease-persist|).
+
+`/` and `?` are followed by themselves. The keys that repeat a search or
+start one from the word under the cursor are not: the plugin maps none so
+far, and a configuration can map them to the function they will call: >lua
+
+    local search = require("crease.search")
+    for _, key in ipairs({ "n", "N", "*", "#" }) do
+      vim.keymap.set("n", key, function()
+        search.motion(key)
+      end)
+    end
+<
+The key is Vim's own, with its count: `n` and `N` go the way of the last
+search, and a pattern that is not found is Vim's error.
+
+`search.visit`          Off, searches open folds as 'foldopen' says, and
+                        `motion` is the key and no more.
+
+With the visit on, `search` is out of 'foldopen'. It is put back when the
+visit is switched off, if it was there.
 
 ==============================================================================
 FUNCTIONS                                                   *crease-functions*

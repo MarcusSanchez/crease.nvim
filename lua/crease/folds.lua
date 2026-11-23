@@ -13,6 +13,13 @@ local M = {}
 ---@type (fun(win: integer): crease.Fold[])?
 M.visiting = nil
 
+--- Whether the closed fold the cursor has just been brought into is about
+--- to be opened (by a search, for its visit): nobody is to settle the
+--- cursor on that fold's line meanwhile. Whoever opens such folds sets
+--- this.
+---@type (fun(win: integer): boolean)?
+M.opening = nil
+
 --- A way to close a fold that no line reaches: one with no line of its
 --- own, every line of it lying in a fold inside it (the chain of an if and
 --- its else). Whoever makes such folds sets this: called in the fold's

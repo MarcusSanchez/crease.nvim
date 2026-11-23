@@ -7,6 +7,7 @@ local line = require("crease.line")
 local options = require("crease.options")
 local persist = require("crease.persist")
 local ranges = require("crease.ranges")
+local search = require("crease.search")
 
 --- Configure the plugin and switch it on. Every option is optional; see
 --- |crease-options|.
@@ -18,6 +19,7 @@ function M.setup(opts)
   persist.setup()
   line.setup()
   caret.setup()
+  search.setup()
 end
 
 --- What 'foldexpr' calls: the fold level of line `lnum` (v:lnum if not
