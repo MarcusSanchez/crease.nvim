@@ -409,7 +409,7 @@ lib.run(function(t)
   vim.fn.setreg("/", "2$")
   vim.api.nvim_win_set_cursor(0, { 4, 0 })
   key("n") -- line 5, the fold's first
-  vim.cmd("normal! zc")
+  vim.cmd("foldclose") -- (by a command, which no key tells of)
   vim.api.nvim_exec_autocmds("User", { pattern = "CreaseFolded", data = { buf = vim.api.nvim_get_current_buf() } })
   check(
     "folds built anew with nothing closed again: a visited fold closed by hand is not opened",
@@ -536,7 +536,7 @@ lib.run(function(t)
   }, { -1, 3, 6, 1 })
   held("hand.sfx", { { 1, 4 }, { 2, 3 }, { 9, 10 } })
   typed("/one line 2<CR>")
-  vim.cmd("normal! zc") -- closed by hand, the cursor in it
+  vim.cmd("foldclose") -- closed by hand, the cursor in it (by a command, which no key tells of)
   answer()
   check("a visited fold closed by hand, then the first answer: it is not opened again", {
     vim.fn.foldclosed(2),
