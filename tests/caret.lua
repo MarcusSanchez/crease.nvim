@@ -60,6 +60,11 @@ lib.run(function(t)
     caret.hidden(),
     vim.o.guicursor ~= guicursor,
   }, { true, guicursor, true })
+  crease.setup({ caret = { hide_cursor = false } })
+  check("hide_cursor switched off while the caret shows: Vim's cursor is back at once", {
+    caret.hidden(),
+    vim.o.guicursor,
+  }, { nil, guicursor })
   closed({ caret = { hide_cursor = false } })
   check("hide_cursor off: the caret shows, and the cursor is as it was", {
     caret.state(vim.api.nvim_get_current_win()) ~= nil,
@@ -238,20 +243,20 @@ lib.run(function(t)
   })
   vim.cmd("silent! bwipeout!")
   -- a word motion that meets two closed folds: each is its drawn line to
-  -- it. (It comes to the first by landing in the second's hidden text.)
-  vim.fn.writefile({ "a", "\tb", "\tc c2 c3", "\td", "e", "\tf", "\tg", "h" }, "words.txt")
-  vim.cmd.edit("words.txt")
+  -- it. (It comes to the first by landing in hidden text beyond it.)
+  vim.fn.writefile({ "a1 a2", "\tb1 b2", "\tc1 c2", "d1 d2", "\te1 e2", "\tf1 f2", "g1 g2" }, "two.txt")
+  vim.cmd.edit("two.txt")
   vim.cmd("normal! zR")
-  vim.cmd("normal! 6Gzc")
+  vim.cmd("normal! 5Gzc")
   vim.cmd("normal! 2Gzc")
-  assert(vim.fn.foldclosedend(2) == 4 and vim.fn.foldclosedend(6) == 7, "no folds of the indented lines")
+  assert(vim.fn.foldclosedend(2) == 3 and vim.fn.foldclosedend(5) == 6, "no folds of the indented lines")
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
-  press("3w")
-  check("3w from above two closed folds: three words as they are drawn, `b`, the dots, `e`", {
+  press("5w")
+  check("5w from above two closed folds: five words as they are drawn, `a2`, `b1`, `b2`, the dots, `d1`", {
     vim.fn.foldclosed(2),
-    vim.fn.foldclosed(6),
+    vim.fn.foldclosed(5),
     cursor(),
-  }, { 2, 6, "5:0" })
+  }, { 2, 5, "4:0" })
   vim.cmd("silent! bwipeout!")
   -- a word is what 'iskeyword' makes it in the buffer
   vim.fn.writefile({ "a", "\tfoo-bar baz", "\tc", "d" }, "kw.txt")
