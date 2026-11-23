@@ -102,40 +102,116 @@ function M.fold(buf, win, s, e)
   return r.s + 1, r.e + 1
 end
 
---- Open the closed fold at the cursor, else fold the region there.
-function M.toggle()
+--- What Vim says of a fold command that finds no fold, said as Vim says
+--- its own: an error message, which stops what was typed ahead.
+local function refuse(message)
+  api.nvim_echo({ { message } }, true, { err = true })
+end
+
+--- Vim's own fold key with its count, where the folds are not a server's
+--- (treesitter's, or by indentation): there is no region to choose.
+local function vims(key, count)
+  local ok, err = pcall(vim.cmd, ("normal! %d%s"):format(count, key))
+  if not ok then
+    refuse((tostring(err):gsub("^.-Vim%(normal%):", "")))
+  end
+end
+
+--- Close `count` regions at the line, each around the last: the region
+--- the line belongs to first, or the one around the closed fold the line
+--- is in. False if the line is in no region and in no closed fold.
+local function close(buf, win, st, lnum, count)
+  local span ---@type { s: integer, e: integer }? the rows closed last
+  local start = vim.fn.foldclosed(lnum)
+  if start ~= -1 then
+    span = { s = start - 1, e = vim.fn.foldclosedend(lnum) - 1 }
+  end
+  local found = span ~= nil
+  while count > 0 do
+    local r
+    if span then
+      r = parent_of(st, span)
+    else
+      r = range_at(st, lnum - 1)
+    end
+    if not r then
+      break
+    end
+    local s, e = M.fold(buf, win, r.s, r.e)
+    if s and folds.close_exact(s, e) then
+      found, count = true, count - 1
+      span = { s = s - 1, e = e - 1 }
+    else
+      span = r -- (no fold is to be made of it: the region around it, then)
+    end
+  end
+  return found
+end
+
+--- A fold command at the cursor: Vim's own key where the folds are not a
+--- server's, else `act`, with folding switched on first as Vim's own
+--- commands switch it on. (Switched on just now, the fold the cursor is
+--- in was closed all along: that is the change, and all of it.)
+local function at_cursor(key, count, act)
   local buf, win = api.nvim_get_current_buf(), api.nvim_get_current_win()
   local lnum = api.nvim_win_get_cursor(win)[1]
   local st = states[buf]
   if not (st and st.levels) then
-    -- treesitter's or indent folds: Vim's toggle. Where there is no fold
-    -- Vim has an error for it, and the plugin says what it says elsewhere
-    if not pcall(vim.cmd, "normal! za") then
-      vim.notify("Nothing to fold here", vim.log.levels.INFO, { title = "Fold" })
-    end
-    return
+    return vims(key, count)
   end
-  -- as Vim's own `za` and `zc` do, folding a region switches folding on
-  local off = not vim.wo.foldenable
-  if off then
+  if not vim.wo.foldenable then
     vim.cmd("setlocal foldenable")
-  end
-  if vim.fn.foldclosed(lnum) ~= -1 then
-    if not off then -- (switched on just now, the fold the cursor is in was closed all along)
-      vim.cmd("normal! zo")
+    if vim.fn.foldclosed(lnum) ~= -1 then
+      return
     end
-    return
   end
-  local r = range_at(st, lnum - 1)
-  local s, e
-  if r then
-    s, e = M.fold(buf, win, r.s, r.e)
+  if act(buf, win, st, lnum) == false then
+    refuse("E490: No fold found")
   end
-  if not s then
-    vim.notify("Nothing to fold here", vim.log.levels.INFO, { title = "Fold" })
-    return
-  end
-  folds.close_exact(s, e)
+end
+
+--- `za`: open the closed fold at the cursor (`count` levels of it), else
+--- close the region the line belongs to (`count` of them, each around
+--- the last).
+---@param count? integer
+function M.toggle(count)
+  count = count or 1
+  at_cursor("za", count, function(buf, win, st, lnum)
+    if vim.fn.foldclosed(lnum) ~= -1 then
+      vim.cmd(("normal! %dzo"):format(count))
+      return
+    end
+    return close(buf, win, st, lnum, count)
+  end)
+end
+
+--- `zc`: close the region the line belongs to; on a closed fold, the
+--- region around it. `count` of them, each around the last.
+---@param count? integer
+function M.close(count)
+  count = count or 1
+  at_cursor("zc", count, function(buf, win, st, lnum)
+    return close(buf, win, st, lnum, count)
+  end)
+end
+
+--- `zA`: on a closed fold open every level of it, else close every
+--- region around the line.
+function M.toggle_all()
+  at_cursor("zA", 1, function(buf, win, st, lnum)
+    if vim.fn.foldclosed(lnum) ~= -1 then
+      vim.cmd("normal! zO")
+      return
+    end
+    return close(buf, win, st, lnum, math.huge)
+  end)
+end
+
+--- `zC`: close every region around the line.
+function M.close_all()
+  at_cursor("zC", 1, function(buf, win, st, lnum)
+    return close(buf, win, st, lnum, math.huge)
+  end)
 end
 
 return M

@@ -7,6 +7,7 @@ CONTENTS                                                              *crease*
     Setup ............................... |crease-setup|
     Options ............................. |crease-options|
     Vim options ......................... |crease-vim-options|
+    Closing and opening ................. |crease-fold|
     The fold line ....................... |crease-line|
     Languages ........................... |crease-languages|
     Remembered folds .................... |crease-persist|
@@ -161,6 +162,39 @@ window is given back.
 Saved sessions and views record the fold options of their windows. One saved
 before the plugin was installed is taken over when it is loaded; one saved
 with the plugin set up loads the plugin's expression, and needs the plugin.
+
+==============================================================================
+CLOSING AND OPENING                                             *crease-fold*
+
+Vim's `zc` closes the fold the cursor's line is in. Where two regions share
+a line (`} else {` ends the if and starts the else), that is one of the two
+by Vim's count of levels, and not always the one meant. Four functions do
+what `za`, `zc`, `zA` and `zC` do, by region: the shared line goes to the
+region that is closed, so an else closes without its if; and where the
+neighbour that holds the line is closed already, the two close as one. The
+plugin maps no key so far; a configuration maps them: >lua
+
+    local ranges = require("crease.ranges")
+    vim.keymap.set("n", "za", function() ranges.toggle(vim.v.count1) end)
+    vim.keymap.set("n", "zc", function() ranges.close(vim.v.count1) end)
+    vim.keymap.set("n", "zA", ranges.toggle_all)
+    vim.keymap.set("n", "zC", ranges.close_all)
+<
+`toggle({count})`       On a closed fold, opens it: {count} levels. Else
+                        closes the region the line belongs to; with a
+                        {count} that many, each around the last.
+`close({count})`        Closes the region the line belongs to; on a closed
+                        fold, the region around it. With a {count} that
+                        many, and no further than there are.
+`toggle_all()`          On a closed fold opens every level of it; else
+                        closes every region around the line.
+`close_all()`           Closes every region around the line.
+
+They count as Vim's own keys do, and on a line in no region they say what
+Vim says (`E490: No fold found`). Where a file's folds are not a language
+server's (treesitter's, or by indentation) there are no regions to choose
+between, and each is Vim's own key. Every other `z` command is Vim's own
+everywhere.
 
 ==============================================================================
 THE FOLD LINE                                                    *crease-line*

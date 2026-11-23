@@ -43,6 +43,7 @@ local apply, ask, supports = server.apply, server.ask, server.supports
 M.closing_keyword, M.opens_block = normalise.closing_keyword, normalise.opens_block
 M.normalize, M.resolve, M.levels = normalise.normalize, normalise.resolve, normalise.levels
 M.foldexpr, M.fold, M.toggle = expr.foldexpr, toggle.fold, toggle.toggle
+M.close, M.toggle_all, M.close_all = toggle.close, toggle.toggle_all, toggle.close_all
 
 --- The buffer's normalised server ranges, 1-based `{ start, stop }` pairs
 --- (for tests and :lua inspection); nil without server folds.

@@ -162,15 +162,88 @@ lib.run(function(t)
   check("else if, else, if: the whole chain", toggled(8, 10, 6), "5..11")
   check("Vim's folds agree with the fold expression after all that", out_of_step(), {})
 
+  --- What Vim says of a fold command that finds no fold: its error.
+  local function refused(code)
+    local ok, err = pcall(vim.api.nvim_exec2, "lua " .. code, { output = true })
+    return ok and "" or (tostring(err):gsub("^.-Vim%(lua%):", ""))
+  end
+  -- the fold commands, as Vim's own count them ------------------------------------------------------------
+
+  --- The closed folds at the line, outermost first (each opened in turn
+  --- to see the one inside it: what is closed is spent by the look).
+  local function nested(line)
+    local seen = {}
+    for _ = 1, 9 do
+      local s = vim.fn.foldclosed(line)
+      if s == -1 then
+        break
+      end
+      seen[#seen + 1] = s .. ".." .. vim.fn.foldclosedend(line)
+      vim.cmd(("silent! %dfoldopen"):format(line))
+    end
+    return table.concat(seen, " ")
+  end
+  --- From everything open, with the cursor on the line: the commands in
+  --- turn (a name, or a name and its count), and what is closed there.
+  local function commands(line, ...)
+    vim.cmd("normal! zR")
+    vim.api.nvim_win_set_cursor(0, { line, 0 })
+    for _, c in ipairs({ ... }) do
+      if type(c) == "table" then
+        ranges[c[1]](c[2])
+      else
+        ranges[c]()
+      end
+    end
+    return nested(line)
+  end
+  local whole = "1..15 4..15 5..11 5..7"
+  check("close: the region the line belongs to; again, the one around it; and so on outwards", {
+    commands(6, "close"),
+    commands(6, "close", "close"),
+    commands(6, "close", "close", "close"),
+    commands(6, "close", "close", "close", "close"),
+    commands(6, "close", "close", "close", "close", "close"),
+  }, { "5..7", "5..11 5..7", "4..15 5..11 5..7", whole, whole })
+  check("close with a count: that many regions, each around the last, and no further than there are", {
+    commands(6, { "close", 2 }),
+    commands(6, { "close", 3 }),
+    commands(6, { "close", 9 }),
+  }, { "5..11 5..7", "4..15 5..11 5..7", whole })
+  check("close_all: every region around the line", commands(6, "close_all"), whole)
+  check("toggle: closes one region, and opens one level of a closed fold; with a count, that many", {
+    commands(6, "toggle"),
+    commands(6, "toggle", "toggle"),
+    commands(6, { "toggle", 2 }),
+    commands(6, "close_all", "toggle"),
+    commands(6, "close_all", { "toggle", 2 }),
+  }, { "5..7", "", "5..11 5..7", "4..15 5..11 5..7", "5..11 5..7" })
+  check("toggle_all: closes every region around the line; on a closed fold, opens every level", {
+    commands(6, "toggle_all"),
+    commands(6, "toggle_all", "toggle_all"),
+    commands(6, "close", "toggle_all"),
+  }, { whole, "", "" })
+  local where = {}
+  for _, name in ipairs({ "close", "close_all", "toggle_all" }) do
+    vim.cmd("normal! zR")
+    vim.api.nvim_win_set_cursor(0, { 16, 0 })
+    where[#where + 1] = refused(([[require("crease.ranges").%s()]]):format(name))
+  end
+  check("each on a line in no region: Vim's own error", where, {
+    "E490: No fold found",
+    "E490: No fold found",
+    "E490: No fold found",
+  })
+  check("Vim's folds agree with the fold expression after the commands", out_of_step(), {})
+  vim.cmd("normal! zR")
+
   -- what the toggle leaves alone ---------------------------------------------------------------------
 
-  local said, notify = {}, vim.notify
-  vim.notify = function(message, level)
-    said[#said + 1] = { message, level }
-  end
-  check("where there is nothing to fold, nothing closes", toggled(16), "")
-  vim.notify = notify
-  check("and that is said, as information", said, { { "Nothing to fold here", vim.log.levels.INFO } })
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 16, 0 })
+  local nothing = refused([[require("crease.ranges").toggle()]])
+  check("where there is nothing to fold, nothing closes", closed(), "")
+  check("and that is said as Vim says it: its own error", nothing, "E490: No fold found")
   vim.cmd("normal! zR")
   vim.api.nvim_win_set_cursor(0, { 13, 3 })
   ranges.toggle()
@@ -248,7 +321,7 @@ lib.run(function(t)
     local before = folds.closed(0)
     local was = vim.fn.foldclosed(line)
     vim.api.nvim_win_set_cursor(0, { line, 0 })
-    ranges.toggle()
+    refused([[require("crease.ranges").toggle()]]) -- (on a line in no region Vim's error is said)
     local after = folds.closed(0)
     if #out_of_step() > 0 then
       return "Vim's folds out of step at " .. table.concat(out_of_step(), ",")
@@ -304,7 +377,6 @@ lib.run(function(t)
     end
     return nil
   end
-  vim.notify = function() end
   local wrong, tried = {}, 0
   for first = 1, last do
     for second = 1, last do
@@ -337,7 +409,6 @@ lib.run(function(t)
     end
   end
   check("150 runs of eight toggles on lines picked at random", { tried, #wrong, wrong[1] }, { 1200, 0, nil })
-  vim.notify = notify
   vim.cmd("normal! zR")
 
   -- a second window on the buffer: who has a shared line is the buffer's ---------------------------------
@@ -381,18 +452,11 @@ lib.run(function(t)
   vim.cmd("enew!")
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { "one", "two", "three" })
   vim.wo[0][0].foldmethod = "manual"
-  said = {}
-  vim.notify = function(message, level)
-    said[#said + 1] = { message, level }
-  end
-  local quiet, err = pcall(ranges.toggle)
-  vim.notify = notify
-  check("no server's folds and no fold at the line: nothing closes, no error, and it is said", {
-    quiet,
-    err,
+  local none = refused([[require("crease.ranges").toggle()]])
+  check("no server's folds and no fold at the line: nothing closes, and Vim's own error is said", {
     vim.fn.foldclosed(1),
-    said,
-  }, { true, nil, -1, { { "Nothing to fold here", vim.log.levels.INFO } } })
+    none,
+  }, { -1, "E490: No fold found" })
   vim.cmd("1,2fold")
   vim.cmd("normal! zR")
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
@@ -402,4 +466,42 @@ lib.run(function(t)
     vim.fn.foldclosed(1) .. ".." .. vim.fn.foldclosedend(1),
     "1..2"
   )
+  -- and each command is Vim's own key there, with its count
+  vim.cmd("enew!")
+  vim.o.shiftwidth = 4
+  vim.api.nvim_buf_set_lines(
+    0,
+    0,
+    -1,
+    false,
+    { "a", "    b", "        c", "            d", "            d2", "        c2", "    b2", "a2" }
+  )
+  vim.wo[0][0].foldmethod = "indent"
+  local function own(...)
+    vim.cmd("normal! zR")
+    vim.api.nvim_win_set_cursor(0, { 4, 0 })
+    for _, c in ipairs({ ... }) do
+      ranges[c[1]](c[2])
+    end
+    local seen = {}
+    for _ = 1, 9 do
+      local s = vim.fn.foldclosed(4)
+      if s == -1 then
+        break
+      end
+      seen[#seen + 1] = s .. ".." .. vim.fn.foldclosedend(4)
+      vim.cmd("silent! 4foldopen")
+    end
+    return table.concat(seen, " ")
+  end
+  check("no server's folds: close, toggle and their forms are Vim's own keys, with their counts", {
+    own({ "close" }),
+    own({ "close", 2 }),
+    own({ "close_all" }),
+    own({ "close_all" }, { "toggle" }),
+    own({ "toggle", 2 }),
+    own({ "toggle_all" }),
+    own({ "close" }, { "toggle_all" }),
+  }, { "4..5", "3..6 4..5", "2..7 3..6 4..5", "3..6 4..5", "3..6 4..5", "2..7 3..6 4..5", "" })
+  vim.cmd("enew!")
 end)

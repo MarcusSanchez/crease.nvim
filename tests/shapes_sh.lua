@@ -86,15 +86,16 @@ lib.suite({ server = "bashls", dir = "sh", file = "script.sh", timeout = 90000 }
   s.shape("a case, from one of its patterns", 18, "16..20", '  case "$1" in ... esac')
   s.shape("a function, from its own line", 3, "3..21", "check() { ... }")
   s.shape("a function whose body is a subshell", 24, "23..26", "run() ( ... )")
-  -- where treesitter folds nothing the toggle says so, and throws nothing
-  local said, notify = {}, vim.notify
-  vim.notify = function(message)
-    said[#said + 1] = message
-  end
+  -- where treesitter folds nothing the toggle says so, as Vim says it
   vim.cmd("normal! zR")
-  local quiet = pcall(s.fold, 22)
-  vim.notify = notify
-  check("a toggle on a line in no fold: said, and no error", { quiet, said }, { true, { "Nothing to fold here" } })
+  function _G.crease_test_fold()
+    s.fold(22)
+  end
+  local ok, said = pcall(vim.api.nvim_exec2, "lua crease_test_fold()", { output = true })
+  check("a toggle on a line in no fold: Vim's own error", { ok, (tostring(said):gsub("^.-Vim%(lua%):", "")) }, {
+    false,
+    "E490: No fold found",
+  })
   local _, unsound, count = s.sweep()
   check("every fold line of the file reads as what is in the buffer", { count > 5, unsound }, { true, {} })
   done(buf, "more.sh")

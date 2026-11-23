@@ -88,8 +88,11 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
 
   -- every line, then every pair of lines: what closes is a whole region
   -- around the cursor, and Vim's folds stay in step
-  local notify = vim.notify
-  vim.notify = function() end
+  --- The toggle, where a line in no region gets Vim's own error: read, not
+  --- printed.
+  local function toggle()
+    pcall(vim.api.nvim_exec2, [[lua require("crease.ranges").toggle()]], { output = true })
+  end
   local wrong, last = {}, vim.api.nvim_buf_line_count(buf)
   local covered = {} -- the lines that are in some region
   for _, r in ipairs(ranges.ranges(0)) do
@@ -101,7 +104,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
     for second = 0, last do
       vim.cmd("normal! zR")
       vim.api.nvim_win_set_cursor(0, { first, 0 })
-      ranges.toggle()
+      toggle()
       local once = folds.closed(0)
       local fault
       if
@@ -113,7 +116,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
       elseif second > 0 then
         local was = vim.fn.foldclosed(second) ~= -1
         vim.api.nvim_win_set_cursor(0, { second, 0 })
-        ranges.toggle()
+        toggle()
         local twice = folds.closed(0)
         for _, f in ipairs(twice) do
           if not is_range[spans({ f })] then
@@ -132,6 +135,5 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
       end
     end
   end
-  vim.notify = notify
   check("a toggle on every line, and then on every other", { #wrong, wrong[1] }, { 0, nil })
 end)
