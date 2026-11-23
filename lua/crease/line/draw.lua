@@ -116,6 +116,11 @@ function M.render(chunks, cursor, leftcol, labels)
         else
           local m = marks[seen + n]
           local drawn, hl = m and m.text or ch, m and m.hl
+          if m and m.text and columns > 1 then
+            -- (a label narrower than the character it stands on is given
+            -- the rest of its columns: what follows keeps its place)
+            drawn = drawn .. (" "):rep(columns - vim.fn.strwidth(drawn))
+          end
           if skip > 0 then -- two columns wide, and the window's edge between them
             drawn, hl, skip = string.rep("<", columns - skip), "NonText", 0
           end

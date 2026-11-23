@@ -179,6 +179,13 @@ lib.run(function(t)
     }),
     { { "ab", "A" }, { "x", "CreaseCaret" }, { "d", "B" }, { " ... ", "D" }, { "}", "D" } }
   )
+  check("a label on a character two columns wide takes both, so that what follows keeps its place", {
+    render(mixed, nil, 0, { [2] = { "q", "L" } }),
+    render(mixed, nil, 0, { [2] = { "qq", "L" } }),
+  }, {
+    { { "x", "A" }, { "q ", "L" }, { "y", "A" }, { "e\204\129z", "B" } },
+    { { "x", "A" }, { "qq", "L" }, { "y", "A" }, { "e\204\129z", "B" } },
+  })
   check("a label one past the last cell is drawn after the line, unless that place is scrolled off", {
     render(abcd, nil, 0, { [11] = { "z", "L" } }),
     render(abcd, nil, 10, { [11] = { "z", "L" } }),
