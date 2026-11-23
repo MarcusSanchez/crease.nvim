@@ -600,6 +600,14 @@ local function word(win, buf, start, stop, cells, at, run, cross, depth)
   end
 end
 
+--- What Vim does when a key cannot be carried out: nothing is said, and
+--- what was typed ahead is dropped (a macro that goes on until `l` fails
+--- at a line's end stops there). A key run for the user is run by an Ex
+--- command, which keeps its failing to itself.
+local function fail()
+  api.nvim_echo({ { "" } }, false, { err = true })
+end
+
 --- Whether Vim opens the closed fold the cursor is in for the key, typed,
 --- where 'foldopen' holds `hor`: for a step that moved the cursor, and for
 --- `$`, End, `^` and `0` (not for `_`, Home, `|` or a word motion). Where
@@ -640,7 +648,10 @@ function M.motion(key, run, cross)
   if not active(win) then
     local was = api.nvim_win_get_cursor(win)
     run()
-    if unfolds(name, was, win) then
+    local now = api.nvim_win_get_cursor(win)
+    if steps[name] and now[1] == was[1] and now[2] == was[2] then
+      fail()
+    elseif unfolds(name, was, win) then
       vim.cmd("silent! foldopen!")
     end
     return
@@ -650,12 +661,15 @@ function M.motion(key, run, cross)
   local step = steps[name]
   if start == -1 then
     if step or places[name] then
+      local was = api.nvim_win_get_cursor(win)
       run()
       -- a step wrapped onto a closed fold ('whichwrap'): its last or first
       -- drawn character, not a hidden line
       local c = api.nvim_win_get_cursor(win)
       if step and vim.fn.foldclosed(c[1]) ~= -1 then
         land(win, buf, c[1], step[1])
+      elseif step and c[1] == was[1] and c[2] == was[2] then
+        fail()
       end
     else
       word(win, buf, nil, nil, nil, nil, run, cross)

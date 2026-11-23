@@ -1483,6 +1483,41 @@ lib.run(function(t)
     deleting(),
   }, { { "top", "end" }, { "top", "end" } })
   session.lua([[vim.keymap.del("o", "l")]])
+  -- A key that fails stops what was typed ahead, as the key itself does: a
+  -- macro that goes on until `l` fails at the line's end stops there. With
+  -- no caret, and with the caret on and the cursor on an open line.
+  local function ahead()
+    local left = {}
+    for _, try in ipairs({ { 1, 2, "lx" }, { 1, 0, "hx" }, { 4, 2, "wx" }, { 5, 0, "xiZ" }, { 1, 0, "lx" } }) do
+      session.lua("Fresh(0)")
+      session.lua("vim.cmd('normal! zR'); vim.api.nvim_buf_set_lines(0, 4, 4, false, { '' })")
+      session.lua("vim.api.nvim_win_set_cursor(0, { ... })", try[1], try[2])
+      session.lua("vim.fn.setreg('q', ...)", try[3])
+      session.lua("vim.api.nvim_input('@q<Esc>')")
+      session.lua("return 1")
+      left[#left + 1] = try[3] .. ": " .. session.lua("return vim.fn.getline(...)", try[1])
+    end
+    return left
+  end
+  session.lua("Mapped(false)")
+  local stops = ahead()
+  session.lua("Mapped(true)")
+  local off = ahead()
+  session.lua([[require("crease").setup()]])
+  local on = ahead()
+  session.lua([[require("crease").setup({ caret = { enabled = false } })]])
+  -- (an x with nothing to take does not: Vim goes on)
+  check("typed: a key that fails stops the macro it is in (l, h and w where there is nowhere to go)", stops, {
+    "lx: top",
+    "hx: top",
+    "wx: end",
+    "xiZ: Z",
+    "lx: tp", -- (and one that has somewhere to go goes on)
+  })
+  check("typed: and so does each through its function, with no caret and with the caret on", { off, on }, {
+    stops,
+    stops,
+  })
   -- Vim's refusal stops what was typed ahead, also where vim.notify is not
   -- Neovim's own: off a fold and on a caret
   session.lua([[
