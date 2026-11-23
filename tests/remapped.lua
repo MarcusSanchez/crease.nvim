@@ -32,7 +32,7 @@ return function()
     end
     map("x", lhs, run)
     map("n", lhs, function()
-      caret.motion(lhs, run, false)
+      caret.motion(lhs, run, true)
     end)
   end
   -- W, E and B are Vim's own WORD motions on other keys: these open a
@@ -40,7 +40,7 @@ return function()
   for lhs, key in pairs({ W = "B", E = "W", B = "E" }) do
     map("x", lhs, key)
     map("n", lhs, function()
-      caret.motion(key, nil, true)
+      caret.motion(key, nil, false)
     end)
   end
   -- insert mode is left where the insert ended, not a column back: by a

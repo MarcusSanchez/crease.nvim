@@ -109,16 +109,23 @@ lib.run(function(t)
     local function word()
       vim.fn.search([[\w\+]], "")
     end
-    caret.motion("e", word, false)
+    caret.motion("e", word, true)
     assert(cursor() == "1:5", "not on the `h`: " .. cursor())
     caret.motion("e", word, cross)
     return { vim.fn.foldclosed(1), cursor() }
   end
-  check("a word motion that crosses the dots opens the fold, and goes on inside", after(nil, true), { -1, "2:1" })
-  check("one that does not passes them by, the fold closed", after(nil, false), { 1, "4:3" })
-  check("a motion that does not say crosses", after(nil), { -1, "2:1" })
-  check("`cross` off: one that does not say passes the dots by", after({ caret = { cross = false } }), { 1, "4:3" })
-  check("one that says it crosses does, whatever the option", after({ caret = { cross = false } }, true), { -1, "2:1" })
+  check("a word motion that crosses over the dots passes the fold by, the fold closed", after(nil, true), { 1, "4:3" })
+  check("one that does not opens the fold, and goes on inside", after(nil, false), { -1, "2:1" })
+  check("a motion that does not say opens the fold", after(nil), { -1, "2:1" })
+  check("`cross` on: one that does not say crosses over", after({ caret = { cross = true } }), { 1, "4:3" })
+  check(
+    "one that says it does not cross opens the fold, whatever the option",
+    after({ caret = { cross = true } }, false),
+    {
+      -1,
+      "2:1",
+    }
+  )
 
   -- Vim's own word motions run in a copy of the buffer, each closed fold
   -- its one drawn line. Nothing is folded in the copy, whatever the window
@@ -139,11 +146,11 @@ lib.run(function(t)
     return cursor()
   end
   check("Vim's own W from the first word of a fold line: onto the next", own(), "1:5")
-  -- (its next stop would be the dots themselves: to a motion that is not
-  -- to open the fold they are blanks, and it goes over them)
-  caret.motion("W", nil, false)
+  -- (its next stop would be the dots themselves: to a motion that crosses
+  -- over the fold they are blanks, and it goes over them)
+  caret.motion("W", nil, true)
   check(
-    "W again, saying it does not cross: over the dots, onto the `)`, the fold closed",
+    "W again, told to cross over: over the dots, onto the `)`, the fold closed",
     { vim.fn.foldclosed(1), cursor() },
     { 1, "4:0" }
   )
@@ -1400,7 +1407,7 @@ lib.run(function(t)
   }, { -1, 2, "2:1", 2 })
 
   -- `cross` is for the motions that jump, the word motions. A step and $
-  -- open the fold they come to, whatever is said of crossing.
+  -- open the fold they come to, whatever is said of crossing over.
   vim.cmd("silent! bwipeout!")
   server.ranges = standin.ranges({ { 0, 2 }, { 3, 4 } })
   vim.cmd.edit("sig.sfx")
@@ -1413,15 +1420,15 @@ lib.run(function(t)
     caret.motion(key, nil, cross)
     return at()
   end
-  check("l onto the dots, and h back onto them, open the fold though told not to cross", {
-    moved(1, 6, "l", false),
-    moved(4, 0, "h", false),
+  check("l onto the dots, and h back onto them, open the fold though told to cross over", {
+    moved(1, 6, "l", true),
+    moved(4, 0, "h", true),
   }, { { -1, "2:1" }, { -1, "3:6" } })
-  check("w, b and e told not to cross go over the dots, also where they would have landed on them", {
-    moved(1, 6, "w", false),
-    moved(4, 0, "b", false),
-    moved(1, 5, "e", false),
-    moved(1, 6, "e", false),
+  check("w, b and e told to cross over go over the dots, also where they would have landed on them", {
+    moved(1, 6, "w", true),
+    moved(4, 0, "b", true),
+    moved(1, 5, "e", true),
+    moved(1, 6, "e", true),
     moved(1, 6, "w", nil),
   }, { { 1, "4:0" }, { 1, "1:6" }, { 1, "1:6" }, { 1, "4:0" }, { -1, "2:1" } })
   -- (a motion of the user's own that lands in the dots all the same: the
@@ -1429,13 +1436,13 @@ lib.run(function(t)
   from(1, 6)
   caret.motion("w", function()
     vim.fn.search([[\s\{3}]], "W")
-  end, false)
-  check("a motion run by a function, told not to cross, that lands in the dots: the next character drawn", at(), {
+  end, true)
+  check("a motion run by a function, told to cross over, that lands in the dots: the next character drawn", at(), {
     1,
     "4:0",
   })
-  crease.setup({ caret = { cross = false } })
-  check("and so with `caret.cross` off, for a key that does not say; l opens the fold all the same", {
+  crease.setup({ caret = { cross = true } })
+  check("and so with `caret.cross` on, for a key that does not say; l opens the fold all the same", {
     moved(1, 6, "w", nil),
     moved(1, 6, "l", nil),
   }, { { 1, "4:0" }, { -1, "2:1" } })
@@ -1448,40 +1455,40 @@ lib.run(function(t)
     caret.motion(key, nil, cross)
     return { vim.fn.foldclosed(2), cursor() }
   end
-  check("on a line that ends in the fold: w told not to cross goes by to the line below, b comes back onto it", {
-    ending("w", false, 2, 1),
-    ending("b", false, 4, 0),
+  check("on a line that ends in the fold: w told to cross over goes by to the line below, b comes back onto it", {
+    ending("w", true, 2, 1),
+    ending("b", true, 4, 0),
   }, { { 2, "4:0" }, { 2, "2:1" } })
   -- (with a count, from the line below: the dots are no word on the way)
   vim.keymap.set("n", "b", function()
-    caret.motion("b", nil, false)
+    caret.motion("b", nil, true)
   end)
   closed()
   vim.api.nvim_win_set_cursor(0, { 4, 0 })
   vim.api.nvim_feedkeys("2b", "x", false)
   vim.keymap.del("n", "b")
   vim.cmd("normal! m'")
-  check("2b from the line below, told not to cross: two words back, the dots none of them", {
+  check("2b from the line below, told to cross over: two words back, the dots none of them", {
     vim.fn.foldclosed(2),
     cursor(),
   }, { 2, "1:0" })
   -- (and from the line above: the end of the second word on is beyond the
   -- fold, the dots no word between)
   vim.keymap.set("n", "e", function()
-    caret.motion("e", nil, false)
+    caret.motion("e", nil, true)
   end)
   closed()
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
   vim.api.nvim_feedkeys("2e", "x", false)
   vim.keymap.del("n", "e")
   vim.cmd("normal! m'")
-  check("2e from the line above, told not to cross: the end of the second word, beyond the fold", {
+  check("2e from the line above, told to cross over: the end of the second word, beyond the fold", {
     vim.fn.foldclosed(2),
     cursor(),
   }, { 2, "4:0" })
-  check("and $ and End open the fold, though told not to cross", {
-    ending("$", false)[1],
-    ending("<End>", false)[1],
+  check("and $ and End open the fold, though told to cross over", {
+    ending("$", true)[1],
+    ending("<End>", true)[1],
   }, { -1, -1 })
   vim.cmd("silent! bwipeout!")
 

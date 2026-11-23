@@ -242,14 +242,15 @@ local function run_in_copy(buf, run, copy, lnum, col)
 end
 
 --- A closed fold as the word motions see it (cells computed unless given).
---- Where a motion is not to open what it meets (`cross` false) the dots
---- are blanks to it: no word to land on, and it passes them by.
+--- Where a motion is not to open what it meets (`opens` false: it crosses
+--- over) the dots are blanks to it: no word to land on, and it passes
+--- them by.
 ---@return crease.caret.Drawn
-local function drawn(buf, start, stop, cells, cross)
+local function drawn(buf, start, stop, cells, opens)
   cells = cells or cells_of(buf, start, stop)
   local chars = {}
   for i, c in ipairs(cells) do
-    chars[i] = (cross == false and not visible(c)) and (" "):rep(#c.ch) or c.ch
+    chars[i] = (opens == false and not visible(c)) and (" "):rep(#c.ch) or c.ch
   end
   return { start = start, stop = stop, text = table.concat(chars), cells = cells }
 end
@@ -512,16 +513,17 @@ end
 --- cell `at`) or from an open line (none of those): run over the buffer
 --- as drawn: every closed fold it lands in is its one drawn line, so a
 --- motion from below a folded function onto it lands on the fold line's
---- last word, with the caret. With `cross`, a ` ... ` on the way (landed
+--- last word, with the caret. With `opens`, a ` ... ` on the way (landed
 --- on or passed) opens what it hides, and the motion runs again from
---- where it started, into the revealed text; without, the dots are
---- blanks to it and nothing opens. `depth` counts the reruns.
-local function word(win, buf, start, stop, cells, at, run, cross, depth)
+--- where it started, into the revealed text; without, the motion
+--- crosses over: the dots are blanks to it and nothing opens. `depth`
+--- counts the reruns.
+local function word(win, buf, start, stop, cells, at, run, opens, depth)
   local folds = {} ---@type crease.caret.Drawn[]
   local real = api.nvim_win_get_cursor(win) -- the buffer position it starts from
   local origin = real -- ...in the drawn buffer
   if start then
-    folds[1] = drawn(buf, start, stop, cells, cross)
+    folds[1] = drawn(buf, start, stop, cells, opens)
     local col = 0
     for i = 1, at - 1 do
       col = col + #cells[i].ch
@@ -559,7 +561,7 @@ local function word(win, buf, start, stop, cells, at, run, cross, depth)
       end
       local dir = target >= from and 1 or -1
       local crossed
-      if cross then
+      if opens then
         for i = from + dir, target, dir do
           if landed.cells[i] and not visible(landed.cells[i]) and not hides_nothing(landed.cells, i) then
             crossed = i
@@ -590,18 +592,18 @@ local function word(win, buf, start, stop, cells, at, run, cross, depth)
       api.nvim_win_set_cursor(win, real)
       local fs = vim.fn.foldclosed(real[1])
       if fs == -1 then
-        return word(win, buf, nil, nil, nil, nil, run, cross, (depth or 0) + 1)
+        return word(win, buf, nil, nil, nil, nil, run, opens, (depth or 0) + 1)
       end
       local fe = vim.fn.foldclosedend(real[1])
       local cs = cells_of(buf, fs, fe)
-      return word(win, buf, fs, fe, cs, current_cell(win, buf, fs, cs), run, cross, (depth or 0) + 1)
+      return word(win, buf, fs, fe, cs, current_cell(win, buf, fs, cs), run, opens, (depth or 0) + 1)
     end
     local closed = vim.fn.foldclosed(line)
     if closed == -1 then
       api.nvim_win_set_cursor(win, { line, col })
       return
     end
-    folds[#folds + 1] = drawn(buf, closed, vim.fn.foldclosedend(line), nil, cross) -- redo, with it drawn
+    folds[#folds + 1] = drawn(buf, closed, vim.fn.foldclosedend(line), nil, opens) -- redo, with it drawn
   end
 end
 
@@ -632,14 +634,16 @@ end
 --- Backspace and Space step the line's cells; `^` `_` `0` `|` `$`, Home
 --- and End go to a place of it; any other key is a word motion, run by
 --- `run` (Vim's own `normal!` motion without one) over the drawn line:
---- crossing a ` ... ` opens it with `cross`, skips over it without.
+--- meeting a ` ... ` opens the fold and goes on inside, or with `cross`
+--- crosses over it and leaves it closed.
 ---@param key string as typed, or by its name (`"<Left>"`)
 ---@param run? fun() performs the motion in the current window
----@param cross? boolean a ` ... ` the motion passes opens, the motion going on inside
+---@param cross? boolean a word motion crosses over a fold whose dots it meets, and leaves it closed
 function M.motion(key, run, cross)
   if cross == nil then
     cross = config.options.caret.cross
   end
+  local opens = not cross
   local count = vim.v.count
   local typed = api.nvim_replace_termcodes(key, true, false, true)
   local name = vim.fn.keytrans(typed)
@@ -677,7 +681,7 @@ function M.motion(key, run, cross)
         fail()
       end
     else
-      word(win, buf, nil, nil, nil, nil, run, cross)
+      word(win, buf, nil, nil, nil, nil, run, opens)
     end
     return
   end
@@ -715,7 +719,7 @@ function M.motion(key, run, cross)
   elseif name == "|" then
     target = cell_in(cells, count - 1) -- (the column counted on the fold line as drawn)
   else
-    word(win, buf, start, stop, cells, at, run, cross)
+    word(win, buf, start, stop, cells, at, run, opens)
     return
   end
   if not target then

@@ -78,7 +78,7 @@ lib.run(function(t)
   })
   -- the caret's: a key off, another key for a motion, a motion that does
   -- not open the dots it meets
-  crease.setup({ keys = { caret = { w = false, ["<S-h>"] = "_", e = { cross = false }, Q = { "W", cross = true } } } })
+  crease.setup({ keys = { caret = { w = false, ["<S-h>"] = "_", e = { cross = true }, Q = { "W", cross = false } } } })
   local function runs(lhs) -- what the expression gives on a closed fold
     vim.cmd("enew!")
     vim.o.shiftwidth = 4
@@ -98,8 +98,8 @@ lib.run(function(t)
   }, {
     nil,
     "<Cmd>lua require('crease.caret').motion(\"_\")<CR>",
-    "<Cmd>lua require('crease.caret').motion(\"e\", nil, false)<CR>",
-    "<Cmd>lua require('crease.caret').motion(\"W\", nil, true)<CR>",
+    "<Cmd>lua require('crease.caret').motion(\"e\", nil, true)<CR>",
+    "<Cmd>lua require('crease.caret').motion(\"W\", nil, false)<CR>",
     "<Cmd>lua require('crease.caret').motion(\"h\")<CR>",
   })
   check(
