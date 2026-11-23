@@ -557,43 +557,31 @@ the match is in, for the visit only. Each is closed again when the cursor
 leaves it, unless the text was changed meanwhile (a write is no change). A
 fold the search only passed over is never opened. While it is visited a fold
 still counts as closed for what is remembered of the file (|crease-persist|).
-A visited fold closed by hand is no longer of the visit. One opened by hand
-(`zo`, `zR`) was open already, and is closed all the same when the cursor
-leaves it.
+A visited fold closed by hand, or opened by hand (`zo`, `zO`, `zR`), is no
+longer of the visit: it stays as it was put.
 
-`/` and `?` are followed by themselves. The keys that repeat a search or
-start one from the word under the cursor are not, and with the visit on Vim
-no longer opens a fold for them either: until they are mapped, a match they
-land on in a closed fold stays hidden. The plugin maps none so far; a
-configuration maps them to the function they will call: >lua
+Every search that jumps is followed, and no key is mapped for it: `/` and
+`?`, and `n`, `N`, `*`, `#`, `g*`, `g#`, `gn`, `gN`, `gd` and `gD`, typed or
+at the end of a mapping of yours or of another plugin's, as long as the jump
+is Vim's own key in the end. In Visual mode too: the fold opens for the
+selection. A count is Vim's own, and a fold a counted search passes over
+stays closed.
 
-    local search = require("crease.search")
-    local function follow(modes, keys)
-      for _, key in ipairs(keys) do
-        vim.keymap.set(modes, key, function()
-          search.motion(key)
-        end)
-      end
-    end
-    follow("n", { "*", "#", "g*", "g#" })
-    -- n and N in Visual mode too, where they stretch the selection
-    follow({ "n", "x" }, { "n", "N" })
-    -- gn and gN also as the motion of an operator (dgn, cgn)
-    follow({ "n", "x", "o" }, { "gn", "gN" })
+As the motion of an operator a search is Vim's own, and to Vim's operators a
+closed fold is one thing: `d/word` or `dn` into a closed fold takes the
+fold. A search begun with the cursor on a closed fold goes on from that
+fold's end, which is Vim's own way: a match hidden in that fold is not the
+next one.
+
+A mapping can also have a key run and followed in one call: >lua
+
+    vim.keymap.set("n", "n", function()
+      require("crease.search").motion("n")
+    end)
 <
 The key is Vim's own, with its count: `n` and `N` go the way of the last
 search, and a pattern that is not found is Vim's error, which stops a macro
 as Vim's own does.
-
-`/` and `?` are followed in Visual mode too, and `n`, `N`, `gn` and `gN`
-where they are mapped there: the fold opens for the selection. Neovim's own
-`*` and `#` in Visual mode are not followed: they end in Vim's own `n`,
-which no mapping reaches, and a match in a closed fold stays hidden until
-the fold is opened. As the motion of an operator `/` and `?` are Vim's own,
-and to Vim's operators a closed fold is one thing: `d/word` into a closed
-fold takes the fold. A search begun with the cursor on a closed fold goes on
-from that fold's end, which is Vim's own way: a match hidden in that fold is
-not the next one.
 
 `search.visit`          Off, searches open folds as 'foldopen' says, and
                         `motion` is the key, opening a fold as it would.

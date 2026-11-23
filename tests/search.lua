@@ -423,9 +423,8 @@ lib.run(function(t)
   vim.fn.setreg("/", "2$")
   vim.api.nvim_win_set_cursor(0, { 4, 0 })
   key("n")
-  vim.cmd("silent edit way2.txt")
-  vim.cmd("normal! zR")
-  vim.cmd("normal! gg")
+  vim.cmd("silent edit way2.txt") -- (its folds are open, as a file's are when it is first shown)
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
   vim.api.nvim_exec_autocmds("CursorMoved", {})
   check("another file shown in the window during a visit: the visit is over, and no fold of that file is closed", {
     #search.visiting(vim.api.nvim_get_current_win()),
@@ -706,6 +705,15 @@ lib.run(function(t)
     selecting,
     at(),
   }, { { "v", { "3:4", -1, 5 }, 1, "1:0" }, { "1:4", 2, 5 } })
+  -- a typed search followed when the cursor moved is not followed a second
+  -- time by what was put off: by then the cursor may be elsewhere
+  star()
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  key("/gamma<CR>")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  vim.api.nvim_win_set_cursor(0, { 5, 0 }) -- (into the other closed fold, and nobody is told)
+  t.wait(50)
+  check("a search followed at the cursor's move is not followed again later", vim.fn.foldclosed(5), 5)
   -- / as the motion of an operator moves nothing: no visit
   star()
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
@@ -826,18 +834,18 @@ lib.run(function(t)
     { "1:8", 2, 5 },
   })
   -- Neovim's own * in Visual mode searches for the selection and ends in
-  -- Vim's own n, which a mapping of n does not reach: the cursor is in
-  -- the closed fold (on its first line, where Vim puts it), unfollowed
+  -- Vim's own n, which no mapping reaches: followed all the same, by the
+  -- key itself as it is read
   star()
   vim.api.nvim_win_set_cursor(0, { 4, 0 })
   key("viw*")
   vim.api.nvim_exec_autocmds("CursorMoved", {})
   t.wait(50)
-  check("known limit: * in Visual mode, Neovim's own, is not followed into a closed fold", {
+  check("* in Visual mode, Neovim's own, which ends in Vim's own n: followed into a closed fold", {
     vim.api.nvim_get_mode().mode,
     at(),
     visited(),
-  }, { "n", { "5:4", 2, 5 }, 0 })
+  }, { "n", { "6:4", 2, -1 }, 1 })
   -- cgn, repeated: each `.` goes through the mapping again
   star()
   vim.fn.setreg("/", "alpha")
@@ -898,6 +906,13 @@ lib.run(function(t)
         follow({ "n", "x", "o" }, { "gn", "gN" })
       end
       Mapped()
+      function Unmapped()
+        for mode, keys in pairs({ n = { "*", "#", "g*", "g#", "n", "N", "gn", "gN" }, x = { "n", "N", "gn", "gN" }, o = { "gn", "gN" } }) do
+          for _, key in ipairs(keys) do
+            pcall(vim.keymap.del, mode, key)
+          end
+        end
+      end
       function Fresh(lnum, col, pattern, visit, lines)
         vim.cmd("silent! bwipeout!")
         require("crease").setup({ search = { visit = visit ~= false } })
@@ -971,18 +986,31 @@ lib.run(function(t)
   -- as the motion of an operator a search is Vim's own: what is left is
   -- what is left with the visit switched off
   local operators = {}
-  for _, try in ipairs({ { "y?beta<CR>", 4, 0 }, { "d?beta<CR>", 4, 0 }, { "c/gamma<CR>X<Esc>", 1, 6 } }) do
-    local with = typing(try[1], try[2], try[3])
+  local under = {
+    { "y?beta<CR>", 4, 0 },
+    { "d?beta<CR>", 4, 0 },
+    { "c/gamma<CR>X<Esc>", 1, 6 },
+    { "dn", 1, 0, "gamma" },
+    { "yN", 4, 0, "gamma" },
+  }
+  for _, try in ipairs(under) do
+    local with = typing(try[1], try[2], try[3], try[4])
     local text = session.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)")
-    local without = typing(try[1], try[2], try[3], "", false)
+    local without = typing(try[1], try[2], try[3], try[4] or "", false)
     local stock = session.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)")
     operators[#operators + 1] = { vim.deep_equal(with, without), vim.deep_equal(text, stock), with[6] }
   end
-  check("typed: y?, d? and c/ into a closed fold are Vim's own: no fold is opened, nothing is visited", operators, {
-    { true, true, 0 },
-    { true, true, 0 },
-    { true, true, 0 },
-  })
+  check(
+    "typed: y?, d?, c/, dn and yN into a closed fold are Vim's own: no fold is opened, nothing is visited",
+    operators,
+    {
+      { true, true, 0 },
+      { true, true, 0 },
+      { true, true, 0 },
+      { true, true, 0 },
+      { true, true, 0 },
+    }
+  )
   -- with the visit switched off the function is the key: the fold is
   -- opened as 'foldopen' says, as for the key itself
   local off = typing("n", 1, 0, "gamma", false)
@@ -1005,6 +1033,89 @@ lib.run(function(t)
   local eaten = session.lua("return vim.fn.getline(1)")
   session.lua("vim.cmd('messages clear')")
   check("typed: a macro stops at the search that fails, as at Vim's own", eaten, "oo a")
+  -- With no key mapped: a search's jump is followed all the same, whoever
+  -- made it, as long as it is Vim's own key in the end.
+  session.lua("Unmapped()")
+  check("typed, nothing mapped: n, N, * and # into a closed fold open it for the visit, and leaving closes it", {
+    typing("n", 1, 0, "gamma"),
+    typing("N", 4, 0, "gamma"),
+    typing("*", 1, 0),
+    typing("#", 4, 0),
+    typing({ "n", "gg" }, 1, 0, "gamma"),
+  }, {
+    { "n", "3:4", "3:4", -1, 5, 1 },
+    { "n", "3:4", "3:4", -1, 5, 1 },
+    { "n", "2:9", "2:9", -1, 5, 1 },
+    { "n", "2:9", "2:9", -1, 5, 1 },
+    { "n", "1:4", "1:4", 2, 5, 0 },
+  })
+  check("typed, nothing mapped: a count passes a fold over; a part of a word; gn selects in the fold", {
+    typing("2n", 1, 0, "alpha"),
+    typing("g*", 4, 0),
+    typing("gn", 1, 6, "alpha"),
+  }, {
+    { "n", "4:0", "4:0", 2, 5, 0 },
+    { "n", "6:4", "6:4", 2, -1, 1 },
+    { "v", "2:13", "2:9", -1, 5, 1 },
+  })
+  session.lua([[vim.keymap.set("n", "n", "'Nn'[v:searchforward].'zv'", { expr = true })]])
+  local zv = { typing("n", 1, 0, "gamma"), typing({ "n", "gg" }, 1, 0, "gamma") }
+  session.lua([[vim.keymap.set("n", "n", "nzz")]])
+  local zz = { typing("n", 1, 0, "gamma"), typing({ "n", "gg" }, 1, 0, "gamma") }
+  session.lua([[vim.keymap.del("n", "n")]])
+  local visit = { { "n", "3:4", "3:4", -1, 5, 1 }, { "n", "1:4", "1:4", 2, 5, 0 } }
+  check("typed: n mapped by another (an expression that ends in zv; nzz): followed the same", { zv, zz }, {
+    visit,
+    visit,
+  })
+  check("typed: Neovim's own * in Visual mode, which ends in n: followed", typing("viw*", 4, 0), {
+    "n",
+    "6:4",
+    "6:4",
+    2,
+    -1,
+    1,
+  })
+  -- a key that is another's argument is no search: f and n on a caret's
+  -- fold line take the caret along it, and open nothing
+  session.lua("Fresh(...)", 2, 0, "gamma", true, { "top", "    been gone", "    gamma", "end" })
+  session.lua("vim.cmd('normal! 2Gzc'); vim.api.nvim_win_set_cursor(0, { 2, 0 }); require('crease.caret').refresh()")
+  session.lua("vim.api.nvim_input('fn')")
+  session.lua("return 1")
+  t.wait(60)
+  local argument = session.lua("return Seen()")
+  check(
+    "typed: fn on a closed fold's line is no search: the fold stays closed",
+    { argument[2], argument[4], argument[6] },
+    {
+      "2:7",
+      2,
+      0,
+    }
+  )
+  -- a search that moved nothing leaves nothing awaited: not for the next
+  -- key (typed after it, or in one go with it), nor for a move of the
+  -- cursor that no key made
+  local unmoved = { typing({ "n", "k" }, 7, 0, "omega"), typing("nk", 7, 0, "omega") }
+  typing("n", 7, 0, "omega")
+  session.lua("vim.api.nvim_win_set_cursor(0, { 6, 0 })")
+  session.lua("return 1")
+  t.wait(60)
+  unmoved[3] = session.lua("return Seen()")
+  local nothing = {}
+  for _, seen in ipairs(unmoved) do
+    nothing[#nothing + 1] = { seen[4], seen[5], seen[6] }
+  end
+  check("typed: a search that moved nothing leaves nothing awaited: a closed fold come to next stays closed", nothing, {
+    { 2, 5, 0 },
+    { 2, 5, 0 },
+    { 2, 5, 0 },
+  })
+  check("typed: zo on a visited fold ends the visit (it stays open); zv does not", {
+    typing({ "/gamma<CR>", "zo", "gg" }, 1, 0),
+    typing({ "/gamma<CR>", "zv", "gg" }, 1, 0),
+  }, { { "n", "1:4", "1:4", -1, 5, 0 }, { "n", "1:4", "1:4", 2, 5, 0 } })
+  session.lua("vim.cmd('messages clear')")
   session.stop()
 
   -- switched off: nothing of it is left, and the function is Vim's own key

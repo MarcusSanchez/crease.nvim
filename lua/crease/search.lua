@@ -59,6 +59,53 @@ end
 --- fold's end.
 local awaited ---@type integer?
 
+--- The window a key that jumps by a search was just read in (`n`, `*`,
+--- `gd` ...: Vim's own, typed or at the end of somebody's mapping), until
+--- its jump is followed: at the cursor's next move, as a typed search's.
+--- No key is mapped for it.
+local pending ---@type integer?
+
+--- The key read before, where it says what the next one is: `g` and `z`
+--- begin a command of two keys, and after `f`, `r`, `m`, `q` and their
+--- like the next key is no command but what they act on.
+local before ---@type string?
+
+local jumps = { n = true, N = true, ["*"] = true, ["#"] = true }
+local after_g = { n = true, N = true, ["*"] = true, ["#"] = true, d = true, D = true }
+local opened_by_hand = { o = true, O = true, R = true }
+local takes = { ["<C-W>"] = true } ---@type table<string, true> keys whose next key is theirs
+for key in ("fFtTrmq@'`\"[]"):gmatch(".") do
+  takes[key] = true
+end
+
+--- Every key as it is read, before it is run.
+local function read(key)
+  local mode = vim.api.nvim_get_mode().mode
+  local visual = mode:find("^[vV\22]") ~= nil
+  if mode ~= "n" and not visual then
+    before = nil -- (an operator is pending, or text is being typed: Vim's own)
+    return
+  end
+  local win, k, was = vim.api.nvim_get_current_win(), vim.fn.keytrans(key), before
+  before = nil
+  if pending and k ~= "z" and was ~= "z" then
+    pending = nil -- (the jump was not followed by a move of the cursor: nothing is awaited)
+  end
+  if was == "g" then
+    pending = after_g[k] and win or pending
+  elseif was == "z" then
+    if opened_by_hand[k] then
+      visits[win] = nil -- (a visited fold opened by hand is open for good)
+    end
+  elseif was then
+    return -- (what the key before acts on)
+  elseif jumps[k] then
+    pending = win
+  elseif k == "g" or k == "z" or takes[k] or (visual and (k == "i" or k == "a")) then
+    before = k
+  end
+end
+
 --- The window left last: a window made from it (a split) is given its
 --- folds as they are, the ones a visit has open among them.
 local from ---@type integer?
@@ -191,6 +238,7 @@ function M.motion(key)
   if config.options.search.visit then
     leave() -- the fold the previous match was in, if this one left it
     reveal()
+    pending = nil -- (followed here: the key was run by this function)
   elseif vim.list_contains(vim.opt.foldopen:get(), "search") then
     -- (the key was not typed here, and 'foldopen' acts on typed keys only)
     vim.cmd("silent! foldopen!")
@@ -199,6 +247,8 @@ end
 
 --- Whether `search` was taken out of 'foldopen' here, to be given back.
 local took_search = false
+
+local keys = vim.api.nvim_create_namespace("crease_search_keys")
 
 --- The buffers whose folds are being built anew with what is closed kept:
 --- a visited fold is closed in that, and is opened again after it.
@@ -213,7 +263,8 @@ function M.setup()
     for win in pairs(visits) do
       visits[win] = nil
     end
-    awaited, from = nil, nil
+    awaited, from, pending, before = nil, nil, nil, nil
+    vim.on_key(nil, keys)
     if took_search then
       vim.opt.foldopen:append("search")
       took_search = false
@@ -222,8 +273,9 @@ function M.setup()
   end
   folds.visiting = M.visiting
   folds.opening = function(win)
-    return awaited == win
+    return awaited == win or pending == win
   end
+  vim.on_key(read, keys)
   if vim.list_contains(vim.opt.foldopen:get(), "search") then
     vim.opt.foldopen:remove("search")
     took_search = true
@@ -255,10 +307,17 @@ function M.setup()
     group = group,
     callback = function()
       leave()
-      if awaited == vim.api.nvim_get_current_win() then
-        awaited = nil
-        reveal() -- the typed search has jumped
+      local win = vim.api.nvim_get_current_win()
+      if awaited == win or pending == win then
+        awaited, pending = nil, nil
+        reveal() -- the search has jumped
       end
+    end,
+  })
+  vim.api.nvim_create_autocmd("SafeState", {
+    group = group,
+    callback = function()
+      pending, before = nil, nil -- (Vim waits for a key: no jump is under way)
     end,
   })
   vim.api.nvim_create_autocmd("WinLeave", {
