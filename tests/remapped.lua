@@ -46,6 +46,12 @@ return function()
   -- insert mode is left where the insert ended, not a column back: by a
   -- jump to the mark of that place
   map("i", "<Esc>", "<Esc>`^")
+  -- a search visits a closed fold its match is in (N is another key's)
+  for _, key in ipairs({ "n", "*", "#" }) do
+    map("n", key, function()
+      require("crease.search").motion(key)
+    end)
+  end
   -- the key that folds: a fold closed around the cursor gets the caret
   map("n", ",d", function()
     ranges.toggle()
