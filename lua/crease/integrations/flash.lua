@@ -90,15 +90,17 @@ function M.labeler(matches, state)
   state._fold_labeler(matches, state)
 end
 
---- Flash's label text (`label.format`): none for a match on a drawn
---- character: its label is drawn into the fold line instead, where an
---- extmark can't put it.
----@param opts Flash.Format
-function M.format(opts)
-  if opts.match.cell then
-    return {}
+--- Flash's label text (`label.format`), for the format flash would have
+--- used: none for a match on a drawn character, whose label is drawn into
+--- the fold line instead, where an extmark can't put it.
+---@param theirs fun(opts: Flash.Format): string[][]
+local function formatted(theirs)
+  return function(opts)
+    if opts.match.cell then
+      return {}
+    end
+    return theirs(opts)
   end
-  return { { opts.match.label, opts.hl_group } }
 end
 
 -- the labels on fold lines ---------------------------------------------------------
@@ -182,30 +184,128 @@ local function jump(orig, match, state, opts)
   require("crease.caret").jump(match.win, match.pos[1], match.pos[2])
 end
 
-local installed = false
+-- the wiring ---------------------------------------------------------------------
 
---- Hook into flash: labels onto fold lines after it draws (and off when
---- it clears), the jump through the caret. The matcher, labeler and
---- label format are set through flash's options.
-function M.setup()
-  if installed then
-    return
+--- Whether the hooks are in flash, and whether they act: once in they
+--- stay, and with the integration switched off each is flash's own again.
+local installed, on = false, false
+
+--- What became of the integration, for the health check: nil if it was
+--- never looked for, else "on", "off", "flash is not loaded", or what of
+--- flash is not as the hooks need it.
+---@type string?
+M.status = nil
+
+--- What the hooks stand on, by module: each a function there.
+local needs = {
+  ["flash.config"] = { "get" },
+  ["flash.highlight"] = { "update", "clear" },
+  ["flash.jump"] = { "_jump" },
+  ["flash.search"] = { "new" },
+  ["flash.labeler"] = { "new" },
+}
+
+--- What of flash is not as the hooks need it, or nil.
+---@return string?
+local function unfit()
+  for name, fields in pairs(needs) do
+    local ok, mod = pcall(require, name)
+    if not ok or type(mod) ~= "table" then
+      return ("`%s` is not there"):format(name)
+    end
+    for _, field in ipairs(fields) do
+      if type(rawget(mod, field)) ~= "function" then
+        return ("`%s` has no `%s`"):format(name, field)
+      end
+    end
   end
-  installed = true
-  line.labels = M.labels
-  local Highlight, Jump = require("flash.highlight"), require("flash.jump")
-  local update, clear, _jump = Highlight.update, Highlight.clear, Jump._jump
+end
+
+--- Hook into flash: its options with the matcher, the labeler and the
+--- label's format above wherever nobody gave one (a mode with a matcher
+--- of its own keeps it); the labels onto fold lines after it draws, and
+--- off when it clears; the jump through the caret.
+local function install()
+  local Config, Highlight, Jump = require("flash.config"), require("flash.highlight"), require("flash.jump")
+  local get, update, clear, _jump = Config.get, Highlight.update, Highlight.clear, Jump._jump
+  Config.get = function(...)
+    local opts = get(...)
+    if on then
+      opts.matcher = opts.matcher or M.matcher
+      opts.labeler = opts.labeler or M.labeler
+      if opts.label and type(opts.label.format) == "function" then
+        opts.label.format = formatted(opts.label.format)
+      end
+    end
+    return opts
+  end
   Highlight.update = function(state)
     update(state)
-    M.publish(state)
+    M.publish(state) -- (switched off, no match has a cell: nothing is published)
   end
   Highlight.clear = function(ns)
     clear(ns)
     M.unpublish()
   end
   Jump._jump = function(match, state, opts)
-    return jump(_jump, match, state, opts)
+    if on then
+      return jump(_jump, match, state, opts)
+    end
+    return _jump(match, state, opts)
   end
+  installed = true
+end
+
+--- Switch the integration as `integrations.flash` says: off; on, with
+--- flash loaded for it if need be; or "auto", on once flash is loaded,
+--- by whoever loads it. Called by setup(); to be called again after
+--- flash was loaded in a way nothing tells of.
+function M.setup()
+  local want = require("crease.config").options.integrations.flash
+  local group = api.nvim_create_augroup("crease_flash", { clear = true })
+  on = false
+  line.labels = nil
+  M.unpublish()
+  if want == false then
+    M.status = "off"
+    return
+  end
+  local function try()
+    if not installed then
+      local why = unfit()
+      if why then
+        M.status = why
+        return
+      end
+      install()
+    end
+    on = true
+    line.labels = M.labels
+    M.status = "on"
+  end
+  if want == true then
+    if not pcall(require, "flash") then
+      M.status = "flash is not installed"
+      vim.notify("crease: `integrations.flash` is on, and flash is not installed", vim.log.levels.WARN)
+      return
+    end
+    return try()
+  end
+  if package.loaded["flash"] then
+    return try()
+  end
+  -- not loaded yet: at the end of startup, and when a plugin manager says
+  -- it has loaded something late
+  M.status = "flash is not loaded"
+  api.nvim_create_autocmd({ "VimEnter", "User" }, {
+    group = group,
+    callback = function(ev)
+      if (ev.event == "VimEnter" or ev.match == "LazyLoad") and package.loaded["flash"] then
+        try()
+        return true
+      end
+    end,
+  })
 end
 
 return M

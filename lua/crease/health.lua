@@ -48,6 +48,17 @@ function M.check()
       "To give it to the plugin all the same, name it in `keys` (|crease-keys|).",
     })
   end
+  -- flash: whether its matches on a fold line are the drawn line's
+  local flash = require("crease.integrations.flash").status
+  if flash == "on" then
+    vim.health.ok("flash: matches on a closed fold are the fold line's, labelled there")
+  elseif flash == "off" or flash == "flash is not loaded" or flash == nil then
+    vim.health.info("flash: " .. (flash == "off" and "switched off (`integrations.flash`)" or "not loaded"))
+  else
+    vim.health.warn(("flash: not hooked into, since %s; on a closed fold flash is on its own"):format(flash), {
+      "This version of flash is not one the plugin knows: please report it.",
+    })
+  end
   -- what Neovim would have swallowed
   local guard = require("crease.guard")
   local errors = guard.errors

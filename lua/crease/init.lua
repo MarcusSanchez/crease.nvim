@@ -22,6 +22,7 @@ function M.setup(opts)
   caret.setup()
   search.setup()
   keys.setup()
+  require("crease.integrations.flash").setup()
 end
 
 --- What 'foldexpr' calls: the fold level of line `lnum` (v:lnum if not

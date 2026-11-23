@@ -13,6 +13,7 @@ CONTENTS                                                              *crease*
     Remembered folds .................... |crease-persist|
     The caret ........................... |crease-caret|
     Searches ............................ |crease-search|
+    Flash ............................... |crease-flash|
     Keys ................................ |crease-keys|
     Functions ........................... |crease-functions|
 
@@ -600,6 +601,33 @@ as Vim's own does.
 
 With the visit on, `search` is out of 'foldopen'. It is put back when the
 visit is switched off, if it was there.
+
+==============================================================================
+FLASH                                                           *crease-flash*
+
+With flash.nvim, a closed fold is to flash what it is on the screen. A match
+on a character the fold line draws is labelled there, and a jump to it puts
+the caret on that character with the fold closed. A match in the text the
+fold hides is no match. So it is for flash's jump, for the `f`, `F`, `t`,
+`T`, `;` and `,` flash takes over, and for any mode on flash's own matcher;
+a mode with a matcher of its own keeps it. (By itself flash labels one match
+a fold, at the fold line's first column, and opens the fold on the jump.)
+
+Nothing is to be given to flash for it: the plugin puts its matcher, its
+labeler and its label format into flash's options wherever none was given.
+
+`integrations.flash`    "auto": on once flash is loaded, whenever that is:
+                        by the end of startup, or later when lazy.nvim says
+                        it has loaded a plugin. true: flash is loaded for
+                        it at setup(). false: flash is on its own.
+
+Where flash is loaded late in some other way, call
+`require("crease.integrations.flash").setup()` after it.
+
+The plugin hooks into parts of flash that are not its public interface.
+Where a version of flash has moved them nothing is hooked: flash works as
+it does without the plugin, and |:checkhealth| `crease` says what was
+missing.
 
 ==============================================================================
 KEYS                                                             *crease-keys*
