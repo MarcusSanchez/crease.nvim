@@ -32,6 +32,11 @@ lib.run(function(t)
     feeding = vim.api.nvim_replace_termcodes(k, true, false, true)
     vim.api.nvim_exec2("lua crease_test_feed()", { output = true })
   end
+  --- What Vim says of keys that fail: its error, as the message words it.
+  local function refused(k)
+    local ok, err = pcall(key, k)
+    return ok and "" or (tostring(err):gsub("^.-Vim%(lua%):", ""))
+  end
   vim.api.nvim_win_set_cursor(0, { 3, 0 })
   key(",d") -- the inner block, then the outer around it
   vim.api.nvim_win_set_cursor(0, { 2, 0 })
@@ -86,7 +91,7 @@ lib.run(function(t)
   vim.api.nvim_exec_autocmds("CursorMoved", {})
   check("an edited fold stays open", vim.fn.foldclosed(4), -1)
   check("and from the edit on it no longer counts as closed", counted, 0)
-  check("'foldopen' no longer opens on search", vim.opt.foldopen:get().search, nil)
+  check("'foldopen' no longer opens on search", vim.list_contains(vim.opt.foldopen:get(), "search"), false)
 
   -- n and N go the way of the last search, as Vim's own do
   local search = require("crease.search")
@@ -129,25 +134,24 @@ lib.run(function(t)
   -- stays closed
   fresh()
   vim.api.nvim_win_set_cursor(0, { 5, 0 })
-  pcall(key, "/zzz<CR>")
+  local nothing = refused("/zzz<CR>")
   vim.wait(100, function()
     return vim.fn.foldclosed(5) == -1
   end, 10)
-  check("a search that finds nothing, from a closed fold: the fold stays closed", vim.fn.foldclosed(5), 5)
-
-  -- a pattern that is not found is said as Vim says it
-  local said = {}
-  local notify = vim.notify
-  ---@diagnostic disable-next-line: duplicate-set-field
-  vim.notify = function(msg, level)
-    said[#said + 1] = { msg, level }
-  end
-  vim.fn.setreg("/", "zzz")
-  key("n")
-  vim.notify = notify
-  check("a pattern that is not found: Vim's error, as Vim words it", said, {
-    { "E486: Pattern not found: zzz", vim.log.levels.ERROR },
+  check("a search that finds nothing, from a closed fold: the fold stays closed", { nothing, vim.fn.foldclosed(5) }, {
+    "E486: Pattern not found: zzz",
+    5,
   })
+
+  -- a pattern that is not found is said as Vim says it, whatever it holds
+  vim.fn.setreg("/", "zzz")
+  check("a pattern that is not found: Vim's error, as Vim words it", refused("n"), "E486: Pattern not found: zzz")
+  vim.fn.setreg("/", "Vim(normal):x")
+  check(
+    "and a pattern that reads like the start of an error is said whole",
+    refused("n"),
+    "E486: Pattern not found: Vim(normal):x"
+  )
 
   -- A visit outlives the server's first answer: the folds are built anew
   -- then, and what counts as closed is closed again, the visited fold with
@@ -287,13 +291,301 @@ lib.run(function(t)
   vim.wait(500, function()
     return vim.fn.getline(1) == "a 1 changed"
   end, 10)
+  local over = #search.visiting(vim.api.nvim_get_current_win()) -- (at once: before the cursor has left)
   vim.cmd("normal! gg")
   vim.api.nvim_exec_autocmds("CursorMoved", {})
   check("a file read again during a visit: the visit is over, with no error", {
     vim.fn.getline(1),
+    over,
     #search.visiting(vim.api.nvim_get_current_win()),
     vim.v.errmsg,
-  }, { "a 1 changed", 0, "" })
+  }, { "a 1 changed", 0, 0, "" })
+  -- and read again by hand, the text as it was
+  fresh()
+  vim.fn.setreg("/", "2$")
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  key("n")
+  local visiting = #search.visiting(vim.api.nvim_get_current_win())
+  vim.cmd("silent edit!")
+  check("a file read again by hand during a visit: the visit is over", {
+    visiting,
+    #search.visiting(vim.api.nvim_get_current_win()),
+  }, { 1, 0 })
+  vim.cmd("silent! bwipeout!")
+
+  -- a write is no edit: the visit goes on across it, and the fold it has
+  -- open is still saved as closed
+  fresh()
+  vim.cmd("normal! ggA!") -- (an edit elsewhere, before the visit: the buffer has something to write)
+  vim.fn.setreg("/", "2$")
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  key("n")
+  vim.cmd("silent write")
+  local across = #search.visiting(vim.api.nvim_get_current_win())
+  key("gg")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  check("a write during a visit is no edit: the fold counts as closed still, and closes when it is left", {
+    across,
+    vim.fn.foldclosed(5),
+  }, { 1, 5 })
+
+  -- a window split from one with a visit takes the visit with the open
+  -- fold, in the tab page and in a new one
+  fresh()
+  vim.fn.setreg("/", "2$")
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  key("n")
+  local halves = {}
+  for _, how in ipairs({ "split", "tab split" }) do
+    vim.cmd(how)
+    local taken = #search.visiting(vim.api.nvim_get_current_win())
+    vim.cmd("normal! gg")
+    vim.api.nvim_exec_autocmds("CursorMoved", {})
+    halves[#halves + 1] = { taken, vim.fn.foldclosed(5) }
+    vim.cmd(how == "split" and "close" or "tabclose")
+    halves[#halves + 1] = vim.fn.foldclosed(5) -- (the window it was split from: open still)
+  end
+  check("a window split from one with a visit: the fold closes there too when it is left there", halves, {
+    { 1, 5 },
+    -1,
+    { 1, 5 },
+    -1,
+  })
+  key("gg")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+
+  -- a search that fails with the cursor on a closed fold opens nothing
+  fresh()
+  vim.fn.setreg("/", "zzz")
+  vim.api.nvim_win_set_cursor(0, { 5, 0 })
+  pcall(key, "n")
+  check("n with no match, on a closed fold: the fold stays closed, and nothing is visited", {
+    vim.fn.foldclosed(5),
+    #search.visiting(vim.api.nvim_get_current_win()),
+  }, { 5, 0 })
+
+  -- a visited fold closed by hand is no longer of the visit: opened again,
+  -- it stays open
+  fresh()
+  vim.fn.setreg("/", "2$")
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  key("n")
+  key("n") -- (line 6: closing the fold moves the cursor, as a session says)
+  vim.cmd("normal! zc")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  vim.cmd("normal! zo")
+  key("gg")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  check(
+    "a visited fold closed by hand and opened again is no longer of the visit: it stays open",
+    vim.fn.foldclosed(5),
+    -1
+  )
+
+  -- and so are the folds of the visit inside one closed by hand
+  vim.cmd("silent! bwipeout!")
+  vim.fn.writefile({ "a 1", "    b 2", "        c x", "        d 2", "    e 2", "f 1" }, "inside.txt")
+  vim.cmd.edit("inside.txt")
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 3Gzc")
+  vim.cmd("normal! 2Gzc")
+  vim.fn.setreg("/", "x$")
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  key("n") -- line 3: both folds opened
+  local both = #search.visiting(vim.api.nvim_get_current_win())
+  vim.cmd("2foldclose") -- the outer one, the cursor in the inner
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  vim.cmd("2foldopen")
+  key("gg")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  check("the outer of two visited folds closed by hand and opened again: neither is of the visit any more", {
+    both,
+    vim.fn.foldclosed(2),
+    vim.fn.foldclosed(3),
+  }, { 2, -1, -1 })
+  -- a visited fold closed by hand where that moves no cursor, and the
+  -- folds built anew with nothing closed again: it is not opened
+  fresh()
+  vim.fn.setreg("/", "2$")
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  key("n") -- line 5, the fold's first
+  vim.cmd("normal! zc")
+  vim.api.nvim_exec_autocmds("User", { pattern = "CreaseFolded", data = { buf = vim.api.nvim_get_current_buf() } })
+  check(
+    "folds built anew with nothing closed again: a visited fold closed by hand is not opened",
+    vim.fn.foldclosed(5),
+    5
+  )
+  -- another file shown in the window: the visit is over, and no fold of
+  -- that file is closed for it
+  fresh()
+  vim.fn.writefile(vim.fn.readfile("way.txt"), "way2.txt")
+  vim.fn.setreg("/", "2$")
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  key("n")
+  vim.cmd("silent edit way2.txt")
+  vim.cmd("normal! zR")
+  vim.cmd("normal! gg")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  check("another file shown in the window during a visit: the visit is over, and no fold of that file is closed", {
+    #search.visiting(vim.api.nvim_get_current_win()),
+    vim.fn.foldclosed(5),
+  }, { 0, -1 })
+  vim.cmd("silent! bwipeout!")
+  -- a visit whose text was changed is not taken by a window split from its
+  -- window: the fold stays open there too
+  fresh()
+  vim.fn.setreg("/", "2$")
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  key("n")
+  vim.cmd("normal! A!")
+  vim.cmd("split")
+  vim.cmd("normal! gg")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  local parted = vim.fn.foldclosed(5)
+  vim.cmd("close")
+  check("a window split from one whose visit is over (the text changed): the fold stays open there", parted, -1)
+
+  -- When the folds are built anew for a server's first answer, only the
+  -- visit's own folds are opened again, and only what is a fold still is
+  -- of the visit.
+  local function held(name, ranges)
+    server.ranges = standin.ranges(ranges)
+    server.held = true
+    vim.cmd("silent! bwipeout!")
+    vim.fn.writefile(vim.fn.readfile("search.txt"), name)
+    vim.cmd.edit(name)
+    vim.cmd("normal! zR")
+    vim.cmd("normal! 3Gzc")
+    vim.cmd("normal! 2Gzc")
+    assert(
+      vim.fn.foldclosedend(2) == 5 and not require("crease.ranges").has(0),
+      "the file is not folded by indentation"
+    )
+    vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  end
+  local function answer()
+    server.held = false
+    server.release()
+    vim.wait(2000, function()
+      return require("crease.ranges").has(0)
+    end, 5)
+    t.wait(50)
+  end
+  local function typed(keys)
+    key(keys)
+    vim.api.nvim_exec_autocmds("CursorMoved", {})
+    t.wait(50)
+  end
+  local function visit()
+    return #search.visiting(vim.api.nvim_get_current_win())
+  end
+  held("inner.sfx", { { 1, 4 }, { 2, 3 }, { 9, 10 } })
+  typed("/one line 2<CR>") -- in the outer fold only: the inner one stays closed
+  local outer = { line(), vim.fn.foldclosed(2), vim.fn.foldclosed(3) }
+  vim.cmd("normal! 3G") -- onto the closed inner fold
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  answer()
+  check("known limit: a fold closed inside the visited one is open after the first answer, and not of the visit", {
+    outer,
+    require("crease.ranges").has(0),
+    vim.fn.foldclosed(2),
+    vim.fn.foldclosed(3),
+    visit(),
+  }, { { 5, -1, 3 }, true, -1, -1, 1 })
+  -- folds built anew with nothing closed again (any later answer): no fold
+  -- is opened, the visit's or another
+  vim.cmd("silent! bwipeout!")
+  vim.fn.writefile(
+    { "top", "    a", "        a1", "        a2 x", "    b", "        b1", "        b2 x", "end" },
+    "later.txt"
+  )
+  vim.cmd.edit("later.txt")
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 3Gzc")
+  vim.cmd("normal! 6Gzc")
+  vim.cmd("normal! 2Gzc")
+  assert(vim.fn.foldclosedend(2) == 7, "no fold of the lines 2..7")
+  vim.fn.setreg("/", "x$")
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  key("n") -- line 4: the outer fold and the first one inside it
+  vim.cmd("normal! 6G") -- onto the second one inside, closed, and none of the visit's
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  vim.api.nvim_exec_autocmds("User", { pattern = "CreaseFolded", data = { buf = vim.api.nvim_get_current_buf() } })
+  check("folds built anew with nothing closed again: the closed fold under the cursor is not opened", {
+    vim.fn.foldclosed(2),
+    vim.fn.foldclosed(3),
+    vim.fn.foldclosed(6),
+    visit(),
+  }, { -1, 3, 6, 1 })
+  held("hand.sfx", { { 1, 4 }, { 2, 3 }, { 9, 10 } })
+  typed("/one line 2<CR>")
+  vim.cmd("normal! zc") -- closed by hand, the cursor in it
+  answer()
+  check("a visited fold closed by hand, then the first answer: it is not opened again", {
+    vim.fn.foldclosed(2),
+    visit(),
+  }, { 2, 0 })
+  held("other.sfx", { { 0, 3 } }) -- the server folds the lines 1..4 and nothing else
+  typed("/2$<CR>")
+  local was = visit()
+  answer()
+  check("the first answer with other folds: what is no fold any more is no longer of the visit, nor kept", {
+    was,
+    visit(),
+    require("crease.folds").closed(vim.api.nvim_get_current_win()),
+  }, { 2, 0, {} })
+  -- a visit that has ended, the cursor then on another closed fold, and
+  -- the first answer: nothing is opened
+  server.ranges = standin.ranges({ { 1, 2 }, { 4, 5 } })
+  server.held = true
+  vim.cmd("silent! bwipeout!")
+  vim.fn.writefile({ "a 1", "    b 2", "    c x", "d 1", "    e 2", "    f 2", "g 1" }, "ended.sfx")
+  vim.cmd.edit("ended.sfx")
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 2Gzc")
+  vim.cmd("normal! 5Gzc")
+  assert(vim.fn.foldclosedend(2) == 3 and vim.fn.foldclosedend(5) == 6, "no folds of the indented lines")
+  vim.fn.setreg("/", "x$")
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  key("n")
+  local during = { line(), vim.fn.foldclosed(3) }
+  vim.cmd("normal! 5G")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  local ended = { vim.fn.foldclosed(2), vim.fn.foldclosed(5) }
+  answer()
+  check("a visit that has ended, then the first answer: the closed fold under the cursor stays closed", {
+    during,
+    ended,
+    require("crease.ranges").has(0),
+    vim.fn.foldclosed(5),
+  }, { { 3, -1 }, { 2, 5 }, true, 5 })
+  vim.cmd("silent! bwipeout!")
+  -- a visit of an inner fold with the outer one open, every fold closed
+  -- (zM), and n round the file to the same match: the outer fold joins the
+  -- visit after the inner one, and leaving closes both
+  vim.fn.writefile({ "a 1", "    b 2", "        c x", "        d 2", "    e 2", "f 1" }, "order.txt")
+  vim.cmd.edit("order.txt")
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 3Gzc")
+  assert(vim.fn.foldclosedend(3) == 4 and vim.fn.foldclosed(2) == -1, "no fold of the lines 3..4 alone")
+  vim.fn.setreg("/", "x$")
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  key("n")
+  local first = { line(), vim.fn.foldclosed(3), visit() }
+  vim.cmd("normal! zM")
+  key("n")
+  local round = { line(), vim.fn.foldclosed(2), vim.fn.foldclosed(3) }
+  key("gg")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  local gone = { vim.fn.foldclosed(2) }
+  vim.cmd("normal! 2Gzo")
+  gone[2] = vim.fn.foldclosed(3)
+  check("a fold that joins the visit after the one inside it: leaving closes both", { first, round, gone }, {
+    { 3, -1, 1 },
+    { 3, -1, -1 },
+    { 2, 3 },
+  })
   vim.cmd("silent! bwipeout!")
 
   -- The keys a stock user searches with, mapped as the help file says
@@ -303,9 +595,16 @@ lib.run(function(t)
       search.motion(lhs)
     end)
   end
-  vim.keymap.set({ "n", "o" }, "gn", function()
-    search.motion("gn")
-  end)
+  for _, lhs in ipairs({ "n", "N" }) do -- (in Visual mode too)
+    vim.keymap.set("x", lhs, function()
+      search.motion(lhs)
+    end)
+  end
+  for _, lhs in ipairs({ "gn", "gN" }) do
+    vim.keymap.set({ "n", "x", "o" }, lhs, function()
+      search.motion(lhs)
+    end)
+  end
   local function star()
     vim.cmd("silent! bwipeout!")
     vim.fn.writefile({
@@ -369,23 +668,15 @@ lib.run(function(t)
     { "1:0", 2, 5 },
   })
   -- what Vim says of a search that cannot go on is said as Vim says it
-  local words = {}
-  local notify_was = vim.notify
-  ---@diagnostic disable-next-line: duplicate-set-field
-  vim.notify = function(msg, level)
-    words[#words + 1] = { msg, level }
-  end
   vim.o.wrapscan = false
   vim.fn.setreg("/", "alpha")
   vim.api.nvim_win_set_cursor(0, { 7, 6 })
-  key("n")
+  local bottom = refused("n")
   vim.o.wrapscan = true
   vim.api.nvim_win_set_cursor(0, { 8, 0 })
-  key("*")
-  vim.notify = notify_was
-  check("n at the last match with 'nowrapscan', and * on an empty line: Vim's errors", words, {
-    { "E385: Search hit BOTTOM without match for: alpha", vim.log.levels.ERROR },
-    { "E348: No string under cursor", vim.log.levels.ERROR },
+  check("n at the last match with 'nowrapscan', and * on an empty line: Vim's errors", { bottom, refused("*") }, {
+    "E385: Search hit BOTTOM without match for: alpha",
+    "E348: No string under cursor",
   })
   -- / in Visual mode is followed as in Normal mode
   star()
@@ -402,7 +693,8 @@ lib.run(function(t)
       vim.wait(200, function()
         return vim.fn.foldclosed(2) == -1
       end, 10)
-      selecting = { vim.api.nvim_get_mode().mode, at(), visited() }
+      local from = vim.fn.getpos("v")
+      selecting = { vim.api.nvim_get_mode().mode, at(), visited(), from[2] .. ":" .. (from[3] - 1) }
     end
     vim.api.nvim_exec2("lua crease_test_select()", { output = true })
   end
@@ -413,7 +705,7 @@ lib.run(function(t)
   check("v, then / to a match in a closed fold: the fold opens for the selection, and closes when it is left", {
     selecting,
     at(),
-  }, { { "v", { "3:4", -1, 5 }, 1 }, { "1:4", 2, 5 } })
+  }, { { "v", { "3:4", -1, 5 }, 1, "1:0" }, { "1:4", 2, 5 } })
   -- / as the motion of an operator moves nothing: no visit
   star()
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
@@ -439,7 +731,7 @@ lib.run(function(t)
   check("gn to a match in a closed fold: the fold opens for the selection, and closes when it is left", {
     chosen,
     at(),
-  }, { { "v", { "2:13", -1, 5 }, 1 }, { "1:8", 2, 5 } })
+  }, { { "v", { "2:13", -1, 5 }, 1, "2:9" }, { "1:8", 2, 5 } })
   vim.api.nvim_win_set_cursor(0, { 1, 6 })
   key("dgn")
   check("dgn: the match is taken, not the fold, and the fold is left open", {
@@ -493,11 +785,227 @@ lib.run(function(t)
     { "2:4", -1, 5 },
     1,
   })
+  -- a search with an offset: the fold opened is the one the cursor comes
+  -- to rest in, wherever the match is
+  local offsets = {}
+  for _, typed in ipairs({ "/gamma/e", "/alpha two/+1", "/gamma/+1" }) do
+    star()
+    vim.api.nvim_win_set_cursor(0, { 1, 0 })
+    key(typed .. "<CR>")
+    vim.api.nvim_exec_autocmds("CursorMoved", {})
+    t.wait(50)
+    offsets[#offsets + 1] = { at(), visited() }
+  end
+  check("a search with an offset: the fold the cursor comes to rest in opens, wherever the match is", offsets, {
+    { { "3:8", -1, 5 }, 1 },
+    { { "5:0", 2, -1 }, 1 },
+    { { "4:0", 2, 5 }, 0 },
+  })
+  -- in Visual mode: ?, and n and gn and gN where they are mapped there
+  local stretched = {}
+  for _, try in ipairs({ { 4, 0, "v?gamma<CR>" }, { 1, 6, "vn" }, { 1, 6, "vgn" }, { 4, 0, "vgN" } }) do
+    star()
+    vim.fn.setreg("/", try[3] == "vn" and "gamma" or "alpha")
+    vim.api.nvim_win_set_cursor(0, { try[1], try[2] })
+    selects(try[3])
+    stretched[#stretched + 1] = selecting
+    key("<Esc>")
+  end
+  key("gg")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  check("v, then ?, n, gn or gN to a match in a closed fold: the selection stands, the fold open for it", {
+    stretched,
+    at(),
+  }, {
+    {
+      { "v", { "3:4", -1, 5 }, 1, "4:0" },
+      { "v", { "3:4", -1, 5 }, 1, "1:6" },
+      { "v", { "2:13", -1, 5 }, 1, "1:6" },
+      { "v", { "2:9", -1, 5 }, 1, "4:0" },
+    },
+    { "1:8", 2, 5 },
+  })
+  -- Neovim's own * in Visual mode searches for the selection and ends in
+  -- Vim's own n, which a mapping of n does not reach: the cursor is in
+  -- the closed fold (on its first line, where Vim puts it), unfollowed
+  star()
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  key("viw*")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  t.wait(50)
+  check("known limit: * in Visual mode, Neovim's own, is not followed into a closed fold", {
+    vim.api.nvim_get_mode().mode,
+    at(),
+    visited(),
+  }, { "n", { "5:4", 2, 5 }, 0 })
+  -- cgn, repeated: each `.` goes through the mapping again
+  star()
+  vim.fn.setreg("/", "alpha")
+  vim.api.nvim_win_set_cursor(0, { 1, 6 })
+  for _, keys in ipairs({ "cgnX<Esc>", ".", "." }) do
+    key(keys)
+    vim.api.nvim_exec_autocmds("CursorMoved", {})
+  end
+  check("cgn, and `.` twice: each match alone is changed, and the folds it was changed in stay open", {
+    vim.fn.getline(2),
+    vim.fn.getline(4),
+    vim.fn.getline(6),
+    vim.fn.line("$"),
+    vim.fn.foldclosed(2),
+    vim.fn.foldclosed(5),
+    visited(),
+  }, { "    beta X", "X two", "    X three", 8, -1, -1, 0 })
+  -- a search given up, with the cursor on a closed fold: nothing is awaited
+  star()
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  key("/gamma<C-c>")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  local awaited = require("crease.folds").opening(vim.api.nvim_get_current_win())
+  t.wait(50)
+  check("a search given up on a closed fold: nothing is awaited, and the fold stays closed", {
+    at(),
+    visited(),
+    awaited,
+  }, { { "2:0", 2, 5 }, 0, false })
   vim.cmd("silent! bwipeout!")
   for _, lhs in ipairs({ "N", "g*", "g#" }) do
     vim.keymap.del("n", lhs)
   end
-  vim.keymap.del({ "n", "o" }, "gn")
+  vim.keymap.del("x", "n")
+  vim.keymap.del("x", "N")
+  vim.keymap.del({ "n", "x", "o" }, "gn")
+  vim.keymap.del({ "n", "x", "o" }, "gN")
+
+  -- In a session of its own, with the keys typed: what fed keys cannot
+  -- show. 'foldopen' acts on typed keys only, Vim stretches a Visual
+  -- selection that ends in a closed fold as it goes round its loop, and an
+  -- error stops what was typed ahead.
+  local session = lib.child({
+    init = [[
+      vim.o.shiftwidth = 4
+      require("crease").setup()
+      local search = require("crease.search")
+      local function follow(modes, keys)
+        for _, key in ipairs(keys) do
+          vim.keymap.set(modes, key, function()
+            search.motion(key)
+          end)
+        end
+      end
+      function Mapped()
+        follow("n", { "*", "#", "g*", "g#" })
+        follow({ "n", "x" }, { "n", "N" })
+        follow({ "n", "x", "o" }, { "gn", "gN" })
+      end
+      Mapped()
+      function Fresh(lnum, col, pattern, visit, lines)
+        vim.cmd("silent! bwipeout!")
+        require("crease").setup({ search = { visit = visit ~= false } })
+        vim.fn.writefile(lines or {
+          "alpha one",
+          "    beta alpha",
+          "    gamma",
+          "alpha two",
+          "    delta",
+          "    alpha three",
+          "omega alphabet",
+          "",
+        }, "typed.txt")
+        vim.cmd.edit("typed.txt")
+        vim.cmd("normal! zR")
+        if not lines then
+          vim.cmd("normal! 5Gzc")
+          vim.cmd("normal! 2Gzc")
+        end
+        vim.fn.setreg("/", pattern or "")
+        vim.api.nvim_win_set_cursor(0, { lnum, col })
+      end
+      function Seen()
+        local c, v = vim.api.nvim_win_get_cursor(0), vim.fn.getpos("v")
+        return {
+          vim.api.nvim_get_mode().mode,
+          c[1] .. ":" .. c[2],
+          v[2] .. ":" .. (v[3] - 1),
+          vim.fn.foldclosed(2),
+          vim.fn.foldclosed(5),
+          #search.visiting(vim.api.nvim_get_current_win()),
+        }
+      end
+    ]],
+  })
+  --- Keys typed in the session after `Fresh` with the arguments given;
+  --- what is seen when the session has done with them.
+  local function typing(keys, ...)
+    session.lua("vim.api.nvim_input('<Esc>')")
+    session.lua("return 1")
+    session.lua("Fresh(...)", ...)
+    for _, k in ipairs(type(keys) == "table" and keys or { keys }) do
+      session.lua("vim.api.nvim_input(...)", k)
+      session.lua("return 1") -- (answered when what was typed has been run)
+      t.wait(60) -- (and what the plugin put off)
+    end
+    return session.lua("return Seen()")
+  end
+  check("typed: v, then / or ? or n into a closed fold: the selection ends on the match, the fold open", {
+    typing("v/gamma<CR>", 1, 0),
+    typing("v?gamma<CR>", 4, 0),
+    typing("vn", 1, 6, "gamma"),
+  }, {
+    { "v", "3:4", "1:0", -1, 5, 1 },
+    { "v", "3:4", "4:0", -1, 5, 1 },
+    { "v", "3:4", "1:6", -1, 5, 1 },
+  })
+  check("typed: / into a closed fold and away again: the fold is closed again", {
+    typing("/gamma<CR>", 1, 0),
+    typing({ "/gamma<CR>", "gg" }, 1, 0),
+  }, { { "n", "3:4", "3:4", -1, 5, 1 }, { "n", "1:4", "1:4", 2, 5, 0 } })
+  local given_up = typing({ "/three", "<Esc>" }, 5, 4)
+  local failed = typing("n", 5, 0, "zzz")
+  local said = session.messages()
+  session.lua("vim.cmd('messages clear')")
+  check("typed: a search given up, and one that finds nothing, on a closed fold: the fold stays closed", {
+    { given_up[4], given_up[5], given_up[6] },
+    { failed[4], failed[5], failed[6] },
+    said,
+  }, { { 2, 5, 0 }, { 2, 5, 0 }, "E486: Pattern not found: zzz" })
+  -- as the motion of an operator a search is Vim's own: what is left is
+  -- what is left with the visit switched off
+  local operators = {}
+  for _, try in ipairs({ { "y?beta<CR>", 4, 0 }, { "d?beta<CR>", 4, 0 }, { "c/gamma<CR>X<Esc>", 1, 6 } }) do
+    local with = typing(try[1], try[2], try[3])
+    local text = session.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)")
+    local without = typing(try[1], try[2], try[3], "", false)
+    local stock = session.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)")
+    operators[#operators + 1] = { vim.deep_equal(with, without), vim.deep_equal(text, stock), with[6] }
+  end
+  check("typed: y?, d? and c/ into a closed fold are Vim's own: no fold is opened, nothing is visited", operators, {
+    { true, true, 0 },
+    { true, true, 0 },
+    { true, true, 0 },
+  })
+  -- with the visit switched off the function is the key: the fold is
+  -- opened as 'foldopen' says, as for the key itself
+  local off = typing("n", 1, 0, "gamma", false)
+  session.lua("vim.keymap.del('n', 'n')")
+  local own = typing("n", 1, 0, "gamma", false)
+  session.lua("Mapped()")
+  check("typed: with the visit off, n through the function is n itself: the fold is opened for good", { off, own }, {
+    { "n", "3:4", "3:4", -1, 5, 0 },
+    { "n", "3:4", "3:4", -1, 5, 0 },
+  })
+  -- an error stops what was typed ahead, also where vim.notify is not
+  -- Neovim's own
+  session.lua("vim.notify = function() end")
+  local macro = { "foo a", "bar b", "foo c", "bar d", "baz e", "qux f" }
+  session.lua("Fresh(...)", 1, 4, "foo", true, macro)
+  session.lua("vim.fn.setreg('q', 'nx')")
+  session.lua("vim.api.nvim_input('10@q')")
+  session.lua("return 1")
+  t.wait(60)
+  local eaten = session.lua("return vim.fn.getline(1)")
+  session.lua("vim.cmd('messages clear')")
+  check("typed: a macro stops at the search that fails, as at Vim's own", eaten, "oo a")
+  session.stop()
 
   -- switched off: nothing of it is left, and the function is Vim's own key
   local function has_search()
@@ -520,24 +1028,32 @@ lib.run(function(t)
     visited,
     has_search(),
     listening(),
-    require("crease.folds").visiting,
+    require("crease.folds").visiting == nil and require("crease.folds").opening == nil,
     #search.visiting(vim.api.nvim_get_current_win()),
-  }, { 1, true, 0, nil, 0 })
+  }, { 1, true, 0, true, 0 })
   fresh()
   vim.fn.setreg("/", "2$")
   vim.api.nvim_win_set_cursor(0, { 4, 0 })
   key("n")
-  check("and n into a closed fold is Vim's own: no visit", {
+  check("and n into a closed fold opens it as 'foldopen' says, for good: no visit", {
     line(),
     vim.fn.foldclosed(5),
     #search.visiting(vim.api.nvim_get_current_win()),
-  }, { 5, 5, 0 })
+  }, { 5, -1, 0 })
   -- (given back only if it was taken)
   local foldopen = vim.o.foldopen
   vim.o.foldopen = "block,mark"
   require("crease").setup()
   require("crease").setup({ search = { visit = false } })
   check("a 'foldopen' that had no `search` gets none when the visit is switched off", vim.o.foldopen, "block,mark")
+  fresh()
+  vim.fn.setreg("/", "2$")
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  key("n")
+  check("and n into a closed fold then leaves it closed, as the key itself does", { line(), vim.fn.foldclosed(5) }, {
+    5,
+    5,
+  })
   vim.o.foldopen = foldopen
   require("crease").setup()
   check("switched on again", { has_search(), listening() > 0 }, { false, true })
