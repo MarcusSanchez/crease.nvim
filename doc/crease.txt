@@ -482,8 +482,11 @@ Every other key that changes text is Vim's own, and to Vim's operators a
 closed fold is one thing: on a caret `dw`, `cw`, `s` and `D` take the whole
 fold, as they do on any closed fold.
 
-Where 'wrap' is on, a fold line longer than the window is cut off at the
-window's edge, and a caret beyond it is not brought into view.
+A fold line longer than the window scrolls sideways with the window where
+'wrap' is off. Where it is on, Vim scrolls no line sideways and cuts a fold
+line off at the window's edge: while the caret is beyond the edge the fold
+line is drawn from further along, and from its start again when the caret
+has left it.
 
 There is no caret where it is switched off, nor in a window whose fold
 line is not the plugin's: these functions are Vim's own keys there.

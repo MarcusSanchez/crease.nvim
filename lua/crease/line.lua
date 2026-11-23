@@ -11,8 +11,10 @@
 local M = {}
 
 --- The caret cell to draw in a fold line, if any: (win, buf, first line)
---- -> cell index. Set by whoever keeps a caret on fold lines.
----@type fun(win: integer, buf: integer, start: integer): integer?
+--- -> cell index, and the column to draw the line from where the window
+--- does not scroll it into view by itself. Set by whoever keeps a caret
+--- on fold lines.
+---@type fun(win: integer, buf: integer, start: integer): integer?, integer?
 M.caret = nil
 
 --- Set to a function returning labels to draw over a fold line's cells
@@ -74,14 +76,19 @@ end
 
 --- 'foldtext': the fold line of the fold being drawn, with the caret
 --- where the `caret` hook says there is one in this window, scrolled
---- sideways as far as the window is.
+--- sideways as far as the window is, or drawn from the column the hook
+--- names.
 function M.text()
   local buf, win = vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_win()
   local chunks = M.build(buf, vim.v.foldstart, vim.v.foldend)
+  local cell, shift ---@type integer?, integer?
+  if M.caret then
+    cell, shift = M.caret(win, buf, vim.v.foldstart)
+  end
   local drawn = M.render(
     chunks,
-    M.caret and M.caret(win, buf, vim.v.foldstart) or nil,
-    vim.fn.winsaveview().leftcol,
+    cell,
+    vim.fn.winsaveview().leftcol + (shift or 0),
     M.labels and M.labels(win, buf, vim.v.foldstart) or nil
   )
   -- Vim fills the rest of the row with a character of its own, a dot

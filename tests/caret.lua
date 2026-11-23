@@ -440,7 +440,7 @@ lib.run(function(t)
   check("a tab inserted at the caret: the caret on the tab's last cell, as Vim's cursor is", {
     span(),
     vim.fn.getline(2),
-    caret.cell_at(vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf(), 2),
+    (caret.cell_at(vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf(), 2)),
   }, { "2..3", "\tb\tcd", 16 })
   vim.keymap.del("n", "v")
   -- Vim's own cursor, hidden while the caret shows: back when the fold is
@@ -773,7 +773,7 @@ lib.run(function(t)
   t.wait(300)
   check("after the server's answer for it: the fold closed, the caret there", {
     vim.fn.foldclosed(1),
-    caret.cell_at(vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf(), 1),
+    (caret.cell_at(vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf(), 1)),
   }, { 1, 1 })
   put(1, "func h(")
   -- a change Vim refuses leaves the fold closed, and is said as Vim says
@@ -823,16 +823,106 @@ lib.run(function(t)
     0,
   })
   vim.wo.wrap = true
-  -- KNOWN LIMIT, not the behaviour wanted. With 'wrap' on, which is Vim's
-  -- own value, a fold line longer than the window is cut off at the
-  -- window's edge, and nothing brings a caret beyond it into view.
+  -- With 'wrap' on, which is Vim's own value, Vim scrolls no line sideways
+  -- and cuts a fold line off at the window's edge. The fold line is drawn
+  -- from further along while the caret is beyond the edge: read off the
+  -- screen, on a fold line of 168 columns in a window of 80 with a `Q` at
+  -- its 163rd.
+  put(4, ") (int, error, " .. ("y"):rep(135) .. "Q" .. ("y"):rep(14) .. ") {")
+  local function shift()
+    local record = caret.state(vim.api.nvim_get_current_win())
+    return record and record.shift
+  end
+  --- The character the screen shows in a column (from 0) of the fold's row.
+  local function shown(col)
+    vim.cmd("redraw")
+    local info = vim.fn.getwininfo(vim.api.nvim_get_current_win())[1]
+    return vim.fn.screenstring(vim.fn.screenpos(0, 1, 1).row, info.wincol + info.textoff + col)
+  end
   from(4, 150)
-  check("known limit: with 'wrap' on, a caret beyond the window's edge is not brought into view", {
+  check("with 'wrap' on, a caret beyond the window's edge: the fold line is drawn from where it comes into view", {
     vim.wo.wrap,
+    vim.api.nvim_win_get_width(0),
     vim.fn.winsaveview().leftcol,
+    shift(),
+    shown(79),
+    shown(78),
+    shown(0),
+  }, { true, 80, 0, 83, "Q", "y", "y" })
+  press("3h")
+  check("steps back that stay in view leave the line where it is", { cursor(), shift(), shown(79), shown(76) }, {
+    "4:147",
+    83,
+    "Q",
+    "y",
+  })
+  press("^")
+  check("back at its start, the fold line is drawn from its start", { cursor(), shift(), shown(0), shown(3) }, {
+    "1:0",
+    0,
+    "f",
+    "c",
+  })
+  from(4, 150)
+  vim.cmd("normal! j")
+  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+  check("the cursor off the fold: its line is drawn from its start again", { shift(), shown(0), shown(79) }, {
+    nil,
+    "f",
+    "y",
+  })
+  vim.cmd("normal! k")
+  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+  check("and back onto it by a line move: the caret at the column kept, the line drawn from there", {
     cursor(),
-    vim.api.nvim_win_get_width(0) < 150,
-  }, { true, 0, "4:150", true })
+    shift(),
+    shown(79),
+  }, { "4:150", 83, "Q" })
+  -- the window's own columns (a number column) and 'sidescrolloff' count
+  -- as they do for a line Vim scrolls
+  vim.wo.number = true
+  from(4, 150)
+  local textoff = vim.fn.getwininfo(vim.api.nvim_get_current_win())[1].textoff
+  check("with a number column: the fold line's part of the window is that much narrower", {
+    textoff > 0,
+    shift() - 83,
+    shown(79 - textoff),
+  }, { true, textoff, "Q" })
+  vim.wo.number = false
+  vim.wo.sidescrolloff = 5
+  from(4, 150)
+  check("with 'sidescrolloff' 5: five columns are kept in view beyond the caret", { shift(), shown(74) }, { 88, "Q" })
+  vim.wo.sidescrolloff = 0
+  -- the place a fold line is drawn from is that fold line's, in that window
+  from(4, 150)
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 5, 1 })
+  vim.cmd("normal! zc")
+  caret.refresh()
+  check("the caret put on another fold: that one's line is drawn from its start", {
+    vim.fn.foldclosed(5) ~= 1 and vim.fn.foldclosed(5) ~= -1,
+    shift(),
+  }, { true, 0 })
+  from(4, 150)
+  vim.cmd("split")
+  vim.cmd("redraw")
+  -- (the new window has the same fold closed and no caret of its own yet)
+  local first = vim.fn.win_getid(vim.fn.winnr("#"))
+  local there = vim.fn.getwininfo(first)[1]
+  check("a second window on the buffer: its fold line from the start, the first one's as it was", {
+    shown(0),
+    vim.fn.screenstring(vim.fn.screenpos(first, 1, 1).row, there.wincol + there.textoff + 79),
+  }, { "f", "Q" })
+  vim.cmd("close")
+  vim.wo.wrap = false
+  from(4, 150)
+  local scrolled = vim.fn.winsaveview().leftcol
+  check("with 'nowrap' the window is scrolled instead, and the caret keeps no place of its own to draw from", {
+    shift(),
+    scrolled > 0,
+    shown(162 - scrolled),
+  }, { nil, true, "Q" })
+  vim.wo.wrap = true
   fresh()
   -- With the caret switched off, and in a window whose fold line is not
   -- the plugin's, there is no caret and the functions are Vim's own keys.

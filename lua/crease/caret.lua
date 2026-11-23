@@ -23,6 +23,7 @@ local config = require("crease.config")
 ---@field lnum integer buffer position the cell stands for...
 ---@field col integer ...and the real cursor was placed on
 ---@field tick integer changedtick then
+---@field shift integer? with 'wrap' on: the column the fold line is drawn from
 
 local states = {} ---@type table<integer, crease.caret.State>
 
@@ -58,8 +59,9 @@ end
 
 --- The caret cell to draw in the fold starting at `start` of the window,
 --- if the caret is still there: the real cursor still where the caret
---- put it, and that cell still standing for that position.
----@return integer?
+--- put it, and that cell still standing for that position. And the
+--- column to draw the fold line from, where the caret keeps one.
+---@return integer?, integer?
 function M.cell_at(win, buf, start)
   local st = states[win]
   if not st or st.buf ~= buf or st.start ~= start then
@@ -87,7 +89,7 @@ function M.cell_at(win, buf, start)
     end
     st.stop, st.tick = stop, tick
   end
-  return st.cell
+  return st.cell, st.shift
 end
 
 --- The caret's cell: the one it was left on, else the cell standing for
@@ -416,22 +418,31 @@ function place(win, buf, start, stop, cells, target, curswant)
   local cell = cells[target]
   trace(("place: cell %d at %d:%d"):format(target, cell.lnum, cell.col))
   api.nvim_win_set_cursor(win, { cell.lnum, cell.col })
+  local shift ---@type integer?
   api.nvim_win_call(win, function()
     -- the drawn column is the caret's: keep it in view sideways the way
     -- Vim keeps a cursor on a long line (Vim doesn't scroll for a cursor
-    -- in a closed fold, and the fold line scrolls with the window)
+    -- in a closed fold, and the fold line scrolls with the window). With
+    -- 'wrap' on Vim scrolls no line sideways, and cuts a fold's line off
+    -- at the window's edge: the fold line is then drawn from a column
+    -- the caret keeps for it, by the same rule.
     local view = vim.fn.winsaveview()
-    local col, leftcol = column_of(cells, target), view.leftcol
-    if not vim.wo[win].wrap then
-      local width = api.nvim_win_get_width(win) - vim.fn.getwininfo(win)[1].textoff
-      local margin = math.min(vim.wo[win].sidescrolloff, math.floor((width - 1) / 2))
-      if col < leftcol + margin then
-        leftcol = math.max(0, col - margin)
-      elseif col >= leftcol + width - margin then
-        leftcol = col - width + margin + 1
-      end
+    local wraps = vim.wo[win].wrap
+    local was = states[win]
+    local col = column_of(cells, target)
+    local from = view.leftcol
+    if wraps then
+      from = was and was.buf == buf and was.start == start and was.shift or 0
     end
-    vim.fn.winrestview({ curswant = curswant or col, leftcol = leftcol })
+    local width = api.nvim_win_get_width(win) - vim.fn.getwininfo(win)[1].textoff
+    local margin = math.min(vim.wo[win].sidescrolloff, math.floor((width - 1) / 2))
+    if col < from + margin then
+      from = math.max(0, col - margin)
+    elseif col >= from + width - margin then
+      from = col - width + margin + 1
+    end
+    vim.fn.winrestview({ curswant = curswant or col, leftcol = wraps and view.leftcol or from })
+    shift = wraps and from or nil
   end)
   states[win] = {
     buf = buf,
@@ -441,6 +452,7 @@ function place(win, buf, start, stop, cells, target, curswant)
     lnum = cell.lnum,
     col = cell.col,
     tick = api.nvim_buf_get_changedtick(buf),
+    shift = shift,
   }
   if config.options.caret.hide_cursor then
     hide_cursor(win)
