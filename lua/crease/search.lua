@@ -72,7 +72,9 @@ local before ---@type string?
 
 local jumps = { n = true, N = true, ["*"] = true, ["#"] = true }
 local after_g = { n = true, N = true, ["*"] = true, ["#"] = true, d = true, D = true }
-local opened_by_hand = { o = true, O = true, R = true }
+--- (after `z`: the fold commands that open or close at the cursor, and
+--- `zR`. Not `zv`: mappings of `n` end in it.)
+local by_hand = { o = true, O = true, R = true, c = true, C = true, a = true, A = true }
 local takes = { ["<C-W>"] = true } ---@type table<string, true> keys whose next key is theirs
 for key in ("fFtTrmq@'`\"[]"):gmatch(".") do
   takes[key] = true
@@ -94,8 +96,8 @@ local function read(key)
   if was == "g" then
     pending = after_g[k] and win or pending
   elseif was == "z" then
-    if opened_by_hand[k] then
-      visits[win] = nil -- (a visited fold opened by hand is open for good)
+    if by_hand[k] then
+      visits[win] = nil -- (a visited fold opened or closed by hand stays as it is put)
     end
   elseif was then
     return -- (what the key before acts on)

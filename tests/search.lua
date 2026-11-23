@@ -445,6 +445,23 @@ lib.run(function(t)
   vim.cmd("close")
   check("a window split from one whose visit is over (the text changed): the fold stays open there", parted, -1)
 
+  -- the fold commands on a visited fold: closed by one and opened by one,
+  -- it is in the user's hands
+  fresh()
+  vim.fn.setreg("/", "2$")
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  key("n")
+  local ranges = require("crease.ranges")
+  ranges.close()
+  local shut = vim.fn.foldclosed(5)
+  ranges.toggle()
+  key("gg")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  check("a visited fold closed by the fold command and opened by it again: it stays open", {
+    shut,
+    vim.fn.foldclosed(5),
+  }, { 5, -1 })
+
   -- When the folds are built anew for a server's first answer, only the
   -- visit's own folds are opened again, and only what is a fold still is
   -- of the visit.
@@ -1115,6 +1132,43 @@ lib.run(function(t)
     typing({ "/gamma<CR>", "zo", "gg" }, 1, 0),
     typing({ "/gamma<CR>", "zv", "gg" }, 1, 0),
   }, { { "n", "1:4", "1:4", -1, 5, 0 }, { "n", "1:4", "1:4", 2, 5, 0 } })
+  -- and so do zO and zR, and a fold closed and opened again by za where
+  -- that moves no cursor (the match on the fold's own first line)
+  check("typed: zO, zR, and za twice on a visited fold: it is in the user's hands, and stays open", {
+    typing({ "/gamma<CR>", "zO", "gg" }, 1, 0),
+    typing({ "/gamma<CR>", "zR", "gg" }, 1, 0),
+    typing({ "/beta<CR>", "za", "za", "gg" }, 1, 0),
+  }, { { "n", "1:4", "1:4", -1, 5, 0 }, { "n", "1:4", "1:4", -1, -1, 0 }, { "n", "1:4", "1:4", -1, 5, 0 } })
+  -- the other keys that jump by a search: on a word that is in a closed
+  -- fold and after it
+  local function word(keys, col)
+    session.lua("vim.api.nvim_input('<Esc>')")
+    session.lua("return 1")
+    session.lua("Fresh(...)", 4, col, "word", true, { "top", "    word here", "    b", "end word" })
+    session.lua("vim.cmd('normal! 2Gzc'); vim.api.nvim_win_set_cursor(0, { 4, ... })", col)
+    session.lua("vim.api.nvim_input(...)", keys)
+    session.lua("return 1")
+    t.wait(60)
+    local seen = session.lua("return Seen()")
+    return { seen[1], seen[2], seen[4], seen[6] }
+  end
+  check("typed, nothing mapped: gd, gD, g# and gN to a word in a closed fold: followed", {
+    word("gd", 4),
+    word("gD", 4),
+    word("g#", 4),
+    word("gN", 0),
+  }, { { "n", "2:4", -1, 1 }, { "n", "2:4", -1, 1 }, { "n", "2:4", -1, 1 }, { "v", "2:4", -1, 1 } })
+  -- in a macro, and right after the q that ends a recording
+  session.lua("Fresh(...)", 1, 0, "gamma")
+  session.lua("vim.fn.setreg('q', 'n')")
+  session.lua("vim.api.nvim_input('@q')")
+  session.lua("return 1")
+  t.wait(60)
+  local replayed = session.lua("return Seen()")
+  check("typed: n from a macro, and n after the q that ends a recording: followed", {
+    replayed,
+    typing({ "qq", "q", "n" }, 1, 0, "gamma"),
+  }, { { "n", "3:4", "3:4", -1, 5, 1 }, { "n", "3:4", "3:4", -1, 5, 1 } })
   session.lua("vim.cmd('messages clear')")
   session.stop()
 
