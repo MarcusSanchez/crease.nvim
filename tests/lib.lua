@@ -104,6 +104,37 @@ function M.child(opts)
   function child.lua(code, ...)
     return vim.rpcrequest(job, "nvim_exec_lua", code, { ... })
   end
+  --- Type keys, and return when they have been run. Keys that leave
+  --- Neovim waiting for more (a count with no command, `r` with no
+  --- character) are an error here, by name: the next request would never
+  --- be answered.
+  function child.typed(keys)
+    vim.rpcrequest(job, "nvim_input", keys)
+    -- (answered when the typeahead is used up, or at once where Neovim
+    -- waits for a key in the middle of a command)
+    if vim.rpcrequest(job, "nvim_get_mode").blocking then
+      vim.rpcrequest(job, "nvim_input", "<C-c>")
+      error(("typed %q: Neovim waits for more"):format(keys), 0)
+    end
+    child.lua("return 1") -- (what was put off has run by now)
+  end
+  --- Forget what the child has said so far, where all of it is expected.
+  --- A line that reads as an error and matches none of `errors` (Lua
+  --- patterns) is not: it is raised here, by its text.
+  function child.forget(errors)
+    for _, line in ipairs(vim.split(child.messages(), "\n")) do
+      if line:find("^E%d+:") or line:find("[Ee]rror") or line:find("traceback") then
+        local expected = false
+        for _, pattern in ipairs(errors or {}) do
+          expected = expected or line:find(pattern) ~= nil
+        end
+        if not expected then
+          error("the child said an error nobody expected: " .. line, 0)
+        end
+      end
+    end
+    child.lua("vim.cmd('messages clear')")
+  end
   function child.messages()
     return vim.trim(child.lua("return vim.fn.execute('messages')"))
   end
