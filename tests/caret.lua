@@ -1399,6 +1399,67 @@ lib.run(function(t)
     inner and inner.start,
   }, { -1, 2, "2:1", 2 })
 
+  -- A step that is not to open the dots (`cross` false: said for the key,
+  -- or for every key): h and l go over a fold's dots to the next drawn
+  -- character, and $ stops on the last one.
+  vim.cmd("silent! bwipeout!")
+  server.ranges = standin.ranges({ { 0, 2 }, { 3, 4 } })
+  vim.cmd.edit("sig.sfx")
+  vim.wait(2000, function()
+    return require("crease.ranges").has(0)
+  end, 5)
+  t.wait(30)
+  local function stepped(lnum, col, key, cross)
+    from(lnum, col)
+    -- (a step with nowhere to go fails as Vim's does: read, not printed)
+    _G.crease_test_step = function()
+      caret.motion(key, nil, cross)
+    end
+    pcall(vim.api.nvim_exec2, "lua crease_test_step()", { output = true })
+    return at()
+  end
+  check("l from the `(` before the dots, not to open them: over them, onto the `)`; h back the same way", {
+    stepped(1, 6, "l", false),
+    stepped(4, 0, "h", false),
+    stepped(1, 6, "l", nil),
+  }, { { 1, "4:0" }, { 1, "1:6" }, { -1, "2:1" } })
+  crease.setup({ caret = { cross = false } })
+  check("and so with `caret.cross` off, for a key that does not say", stepped(1, 6, "l", nil), { 1, "4:0" })
+  crease.setup()
+  -- a fold line that ends in its dots
+  local function ending(key, cross, lnum, col)
+    closed()
+    vim.api.nvim_win_set_cursor(0, { lnum or 2, col or 0 })
+    caret.refresh()
+    _G.crease_test_step = function()
+      caret.motion(key, nil, cross)
+    end
+    pcall(vim.api.nvim_exec2, "lua crease_test_step()", { output = true })
+    return { vim.fn.foldclosed(2), cursor() }
+  end
+  local whichwrap = vim.o.whichwrap
+  check("$ and End on a line that ends in the fold, not to open it: the last drawn character", {
+    ending("$", false),
+    ending("<End>", false),
+    ending("$", nil)[1],
+  }, { { 2, "2:1" }, { 2, "2:1" }, -1 })
+  check(
+    "l on that last character, not to open the fold: nowhere to go, and the fold stays closed",
+    ending("l", false, 2, 1),
+    {
+      2,
+      "2:1",
+    }
+  )
+  vim.o.whichwrap = "b,s,h,l"
+  check("with 'whichwrap': l goes on to the line below the fold, h from there back onto the last drawn character", {
+    ending("l", false, 2, 1),
+    ending("h", false, 4, 0),
+    ending("h", nil, 4, 0)[1],
+  }, { { 2, "4:0" }, { 2, "2:1" }, -1 })
+  vim.o.whichwrap = whichwrap
+  vim.cmd("silent! bwipeout!")
+
   -- In a session of its own, with the keys typed: where there is no caret
   -- the functions are Vim's own keys, and 'foldopen' acts on typed keys
   -- only. Each key through its function does to a closed fold what the
@@ -1541,5 +1602,21 @@ lib.run(function(t)
   end
   session.lua("vim.cmd('messages clear')")
   check("typed: a macro stops at the x Vim refuses, off a fold and on a caret", stopped, { 1, 2 })
+  -- and at an l that is not to open the dots its fold line ends in: there
+  -- is nowhere to go, as at a line's end
+  session.lua([[
+    require("crease").setup({ caret = { cross = false } })
+    vim.notify = nil
+    Mapped(true)
+    Fresh(14)
+    require("crease.caret").refresh()
+    vim.fn.setreg("q", "lx")
+  ]])
+  session.lua("vim.api.nvim_input('@q')")
+  session.lua("return 1")
+  check("typed: l with nowhere to go but the dots, not to open them, stops a macro: the x after it is not run", {
+    session.lua("return vim.fn.getline(2)"),
+    session.lua("return vim.fn.foldclosed(2)"),
+  }, { "    abc def ghi", 2 })
   session.stop()
 end)
