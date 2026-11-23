@@ -1465,6 +1465,20 @@ lib.run(function(t)
     vim.fn.foldclosed(2),
     cursor(),
   }, { 2, "1:0" })
+  -- (and from the line above: the end of the second word on is beyond the
+  -- fold, the dots no word between)
+  vim.keymap.set("n", "e", function()
+    caret.motion("e", nil, false)
+  end)
+  closed()
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.api.nvim_feedkeys("2e", "x", false)
+  vim.keymap.del("n", "e")
+  vim.cmd("normal! m'")
+  check("2e from the line above, told not to cross: the end of the second word, beyond the fold", {
+    vim.fn.foldclosed(2),
+    cursor(),
+  }, { 2, "4:0" })
   check("and $ and End open the fold, though told not to cross", {
     ending("$", false)[1],
     ending("<End>", false)[1],
