@@ -1042,6 +1042,31 @@ local function apply(key, ch, count, reg)
   end
 end
 
+--- Whether the caret has no part in a motion made where the cursor is,
+--- so that the key can be given to Vim as it is: no count (a counted
+--- motion reaches further than can be seen from here), and the nearest
+--- line with text above the cursor and below it open (a step may wrap
+--- onto one, a word motion reach it).
+---@return boolean
+function M.plain()
+  if vim.v.count > 0 then
+    return false
+  end
+  local lnum, last = vim.fn.line("."), vim.fn.line("$")
+  -- (a closed fold has two lines at least: the cursor's own line is in
+  -- one only if a line beside it is)
+  for _, dir in ipairs({ -1, 1 }) do
+    local l = lnum + dir
+    while l >= 1 and l <= last and vim.fn.foldclosed(l) == -1 and vim.fn.getline(l) == "" do
+      l = l + dir
+    end
+    if l >= 1 and l <= last and vim.fn.foldclosed(l) ~= -1 then
+      return false
+    end
+  end
+  return true
+end
+
 --- x / X / r on a caret, and Vim's own off a closed fold: with the count
 --- and the register typed. `.` repeats it.
 function M.edit(key)

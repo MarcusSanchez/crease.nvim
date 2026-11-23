@@ -43,6 +43,16 @@ local M = {}
 ---@class crease.Integrations
 ---@field flash "auto"|boolean
 
+---@alias crease.Key string|string[]|false a key, several, or none
+---@alias crease.CaretKey boolean|string|{ [1]: string?, cross: boolean? } the key itself, the key it stands for, or that with whether its motion opens the dots it meets; false for none
+
+---@class crease.Keys
+---@field toggle crease.Key `za`: open the closed fold at the cursor, else close the region
+---@field close crease.Key `zc`
+---@field toggle_all crease.Key `zA`
+---@field close_all crease.Key `zC`
+---@field caret table<string, crease.CaretKey>|false the caret's keys, by the key pressed
+
 ---@class crease.Config
 ---@field sources crease.Sources
 ---@field options crease.Options
@@ -53,6 +63,7 @@ local M = {}
 ---@field caret crease.Caret
 ---@field search crease.Search
 ---@field integrations crease.Integrations
+---@field keys crease.Keys|false the keys mapped in Normal mode; false for none
 M.defaults = {
   sources = { lsp = true, treesitter = true, indent = true },
   options = { foldexpr = true, foldlevel = true, foldtext = true },
@@ -69,6 +80,39 @@ M.defaults = {
   caret = { enabled = true, hide_cursor = true, cross = true },
   search = { visit = true },
   integrations = { flash = "auto" },
+  keys = {
+    toggle = "za",
+    close = "zc",
+    toggle_all = "zA",
+    close_all = "zC",
+    caret = {
+      h = true,
+      l = true,
+      ["<Left>"] = true,
+      ["<Right>"] = true,
+      ["<BS>"] = true,
+      ["<Space>"] = true,
+      ["0"] = true,
+      ["^"] = true,
+      _ = true,
+      ["<Bar>"] = true,
+      ["$"] = true,
+      ["<Home>"] = true,
+      ["<End>"] = true,
+      w = true,
+      b = true,
+      e = true,
+      ge = true,
+      W = true,
+      B = true,
+      E = true,
+      gE = true,
+      x = true,
+      X = true,
+      r = true,
+      v = true,
+    },
+  },
 }
 
 ---@type crease.Config
@@ -76,6 +120,11 @@ M.options = vim.deepcopy(M.defaults)
 
 --- Whether setup() has been called.
 M.configured = false
+
+--- What setup() was given, as it was given: what somebody asked for is
+--- told from what is so by default.
+---@type table
+M.given = {}
 
 --- What a value is called in a message.
 local function a(value)
@@ -170,6 +219,60 @@ local function validate_languages(languages)
   end
 end
 
+--- Raise an error for the first thing in `keys` that is no key as setup()
+--- takes one: false for no key at all; each command a key, a list of
+--- keys or false; the caret's a table from the key pressed to true, false,
+--- the key it stands for, or a table of that and `cross`.
+local function validate_keys(keys)
+  local function wrong(full, wanted, value)
+    error(("crease: `%s` is to be %s, not %s"):format(full, wanted, a(value)), 0)
+  end
+  if keys == false then
+    return
+  elseif type(keys) ~= "table" then
+    wrong("keys", "a table or false", keys)
+  end
+  for command, lhs in pairs(keys) do
+    local full = "keys." .. tostring(command)
+    if command == "caret" then
+      if lhs ~= false and type(lhs) ~= "table" then
+        wrong(full, "a table or false", lhs)
+      end
+      for key, to in pairs(lhs or {}) do
+        local at = ("%s[%s]"):format(full, a(key))
+        if type(key) ~= "string" or key == "" then
+          wrong(full, "a table from a key to what it does", lhs)
+        elseif type(to) == "table" then
+          for part, value in pairs(to) do
+            if
+              not (
+                (part == 1 and type(value) == "string" and value ~= "")
+                or (part == "cross" and type(value) == "boolean")
+              )
+            then
+              wrong(at, "true, false, a key, or { key, cross = true or false }", to)
+            end
+          end
+        elseif not (type(to) == "boolean" or (type(to) == "string" and to ~= "")) then
+          wrong(at, "true, false, a key, or { key, cross = true or false }", to)
+        end
+      end
+    elseif M.defaults.keys[command] == nil then
+      error(("crease: `%s` is not an option"):format(full), 0)
+    else
+      local list = type(lhs) == "table" and lhs or { lhs }
+      if lhs ~= false and (#list == 0 or not vim.islist(list)) then
+        wrong(full, "a key, a list of keys, or false", lhs)
+      end
+      for _, one in ipairs(lhs ~= false and list or {}) do
+        if type(one) ~= "string" or one == "" then
+          wrong(full, "a key, a list of keys, or false", lhs)
+        end
+      end
+    end
+  end
+end
+
 --- Raise an error for the first thing in `opts` that is no option: a name
 --- there is none of, or a value of another kind than the default's.
 local function validate(opts, defaults, path)
@@ -192,6 +295,8 @@ local function validate(opts, defaults, path)
       elseif not (path:match("^/") or path:match("^%a:")) then
         error(("crease: `%s` is to be a full path, not %s"):format(full, a(value)), 0)
       end
+    elseif full == "keys" then
+      validate_keys(value)
     elseif full == "integrations.flash" then
       if value ~= "auto" and type(value) ~= "boolean" then
         wrong('"auto", true or false', a(value))
@@ -229,6 +334,7 @@ function M.set(opts)
     opts.options = { foldexpr = opts.options, foldlevel = opts.options, foldtext = opts.options }
   end
   M.options = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts)
+  M.given = vim.deepcopy(opts)
   M.configured = true
   return M.options
 end

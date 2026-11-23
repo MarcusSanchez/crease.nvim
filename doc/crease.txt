@@ -13,6 +13,7 @@ CONTENTS                                                              *crease*
     Remembered folds .................... |crease-persist|
     The caret ........................... |crease-caret|
     Searches ............................ |crease-search|
+    Keys ................................ |crease-keys|
     Functions ........................... |crease-functions|
 
 ==============================================================================
@@ -74,6 +75,18 @@ Every option is optional. The defaults: >lua
       -- a search opens the closed fold its match is in only for as long
       -- as the cursor stays in it (|crease-search|)
       search = { visit = true },
+      -- the keys mapped, in Normal mode: Vim's fold keys to the commands
+      -- that choose a region, and the caret's keys on a fold line; false
+      -- for none (|crease-keys| has the caret's list)
+      keys = {
+        toggle = "za",
+        close = "zc",
+        toggle_all = "zA",
+        close_all = "zC",
+        -- each of the caret's keys is true: h l <Left> <Right> <BS>
+        -- <Space> 0 ^ _ <Bar> $ <Home> <End> w b e ge W B E gE x X r v
+        caret = { h = true, l = true },
+      },
     })
 <
 A name that is no option, or a value of the wrong kind, is an error, and
@@ -171,15 +184,10 @@ a line (`} else {` ends the if and starts the else), that is one of the two
 by Vim's count of levels, and not always the one meant. Four functions do
 what `za`, `zc`, `zA` and `zC` do, by region: the shared line goes to the
 region that is closed, so an else closes without its if; and where the
-neighbour that holds the line is closed already, the two close as one. The
-plugin maps no key so far; a configuration maps them: >lua
+neighbour that holds the line is closed already, the two close as one.
+setup() maps them to those four keys (|crease-keys|). For a mapping of your
+own they are on `require("crease.ranges")`:
 
-    local ranges = require("crease.ranges")
-    vim.keymap.set("n", "za", function() ranges.toggle(vim.v.count1) end)
-    vim.keymap.set("n", "zc", function() ranges.close(vim.v.count1) end)
-    vim.keymap.set("n", "zA", ranges.toggle_all)
-    vim.keymap.set("n", "zC", ranges.close_all)
-<
 `toggle({count})`       On a closed fold, opens it: {count} levels. Else
                         closes the region the line belongs to; with a
                         {count} that many, each around the last.
@@ -474,21 +482,10 @@ as it is drawn: it stands on one of its characters, and the real cursor is
 put on the place in the buffer that character stands for. What acts on the
 cursor (a hover, a jump to a definition) acts on what the caret is on.
 
-The caret shows when the cursor comes onto a closed fold. No key moves it
-along the fold line yet: the plugin maps none so far. A configuration can
-map them to the function they will call: >lua
+The caret shows when the cursor comes onto a closed fold, and the keys that
+move along a line move it along the fold line: setup() maps them
+(|crease-keys|), each to `require("crease.caret").motion(key)`.
 
-    local caret = require("crease.caret")
-    for _, key in ipairs({
-      "h", "l", "<Left>", "<Right>", "<BS>", "<Space>",
-      "0", "^", "_", "<Bar>", "$", "<Home>", "<End>",
-      "w", "b", "e", "ge",
-    }) do
-      vim.keymap.set("n", key, function()
-        caret.motion(key)
-      end)
-    end
-<
 `h`, `l`, the arrows, Backspace and Space step along the fold line a
 character at a time, and go on to the next line where 'whichwrap' lets them.
 `0`, `^`, `_`, `|`, `$`, Home and End go to a place of the fold line; `|`
@@ -588,6 +585,54 @@ as Vim's own does.
 
 With the visit on, `search` is out of 'foldopen'. It is put back when the
 visit is switched off, if it was there.
+
+==============================================================================
+KEYS                                                             *crease-keys*
+
+setup() maps these keys, in Normal mode and in no other:
+
+`za` `zc` `zA` `zC`     The fold commands that choose a region, each with
+                        its count (|crease-fold|).
+`h` `l` Left Right Backspace Space
+`0` `^` `_` `|` `$` Home End
+`w` `b` `e` `ge` `W` `B` `E` `gE`
+                        The caret's motions along a fold line
+                        (|crease-caret|). Where the caret has no part (no
+                        count, the cursor's line open and the lines beside
+                        it too) the mapping gives Vim the key itself, and
+                        everything about it is Vim's own.
+`x` `X` `r` `v`         The caret's on a fold line, and Vim's own key off
+                        one, run for you: so `.` after an `x` takes one
+                        character on a fold line too.
+
+No key of a search is mapped (|crease-search|), and every other `z` command
+is Vim's own.
+
+Each can be given another key, several, or none: >lua
+
+    require("crease").setup({
+      keys = {
+        toggle = ",d",            -- a key, a list of keys, or false
+        caret = {
+          w = false,              -- not mapped
+          ["<S-h>"] = "_",        -- a key that stands for another
+          e = { cross = false },  -- a motion that opens no fold it meets
+        },
+      },
+    })
+<
+`keys = false` maps nothing and `keys.caret = false` none of the caret's;
+with the caret switched off its keys are not mapped either. The functions
+stay, for mappings of your own: `toggle(count)` and its three kin on
+`require("crease.ranges")`, and `motion(key, run, cross)`, `edit(key)` and
+`visual()` on `require("crease.caret")`. A motion run by a function of your
+own (`run`) is such a mapping: give its key `false` here.
+
+A default key that is mapped already when setup() runs is left alone, and so
+is the leader key; |:checkhealth| `crease` lists them with what holds each.
+A key named in `keys` is mapped whatever held it. A mapping made after
+setup() wins, as mappings do. A later setup() takes back the keys an earlier
+one mapped.
 
 ==============================================================================
 FUNCTIONS                                                   *crease-functions*

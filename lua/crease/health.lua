@@ -31,6 +31,18 @@ function M.check()
       { "Take it out: `set sessionoptions-=folds`", "Or let the plugin keep the folds: `persist.enabled = true`" }
     )
   end
+  -- the keys: which of the defaults somebody else holds
+  local keys = require("crease.keys")
+  if not require("crease.config").options.keys then
+    vim.health.ok("No key is mapped (`keys = false`)")
+  elseif #keys.left == 0 then
+    vim.health.ok("Every default key is the plugin's")
+  end
+  for _, left in ipairs(keys.left) do
+    vim.health.warn(("`%s` is left alone: it is %s"):format(left.lhs, left.by), {
+      "To give it to the plugin all the same, name it in `keys` (|crease-keys|).",
+    })
+  end
   -- what Neovim would have swallowed
   local guard = require("crease.guard")
   local errors = guard.errors

@@ -3,6 +3,7 @@ local M = {}
 local caret = require("crease.caret")
 local config = require("crease.config")
 local guard = require("crease.guard")
+local keys = require("crease.keys")
 local line = require("crease.line")
 local options = require("crease.options")
 local persist = require("crease.persist")
@@ -20,6 +21,7 @@ function M.setup(opts)
   line.setup()
   caret.setup()
   search.setup()
+  keys.setup()
 end
 
 --- What 'foldexpr' calls: the fold level of line `lnum` (v:lnum if not
