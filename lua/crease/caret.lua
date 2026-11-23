@@ -641,9 +641,9 @@ local took_hor = false
 local opening = { ["$"] = true, ["<End>"] = true, ["^"] = true, ["0"] = true }
 local function unfolds(name, was, win)
   -- (the user's own 'foldopen': `hor` taken out of it for the caret is
-  -- theirs still)
-  local open = vim.opt.foldopen:get()
-  local hor = took_hor or vim.list_contains(open, "hor") or vim.list_contains(open, "all")
+  -- theirs still. With `all` in it Vim opens the fold at the cursor by
+  -- itself, after every command.)
+  local hor = took_hor or vim.list_contains(vim.opt.foldopen:get(), "hor")
   if vim.fn.state("o") ~= "" or not hor then
     return false
   end

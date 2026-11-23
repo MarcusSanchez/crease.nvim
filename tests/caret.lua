@@ -1752,13 +1752,60 @@ lib.run(function(t)
     macro({ "one", "    a", "    b" }, 2, "2$x"),
     macro({ "one", "    a", "    b" }, 2, "lx"),
   }, { "    a", "    a", "   a" }) -- (and a step that has somewhere to go goes on)
-  -- 'foldopen' with `all` holds `hor` too
-  keyed.lua([[vim.o.foldopen = "all"; require("crease").setup()]])
-  check(
-    "typed, in a window whose folds are not the plugin's, 'foldopen' all: l opens the fold",
-    foreign("l"),
-    "2:1 open cell -"
-  )
-  keyed.lua([[vim.cmd("set foldopen&"); require("crease").setup()]])
+  -- there too an edit is Vim's own: an x on a closed fold takes the fold
+  foreign("x")
+  check("typed, in a window whose folds are not the plugin's: x on a closed fold is Vim's own", {
+    keyed.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)"),
+  }, { { "top", "end" } })
+  -- 'foldopen' as the user has it: with `all` it holds `hor` too, and
+  -- with `hor` taken out by the user nothing is opened. (The caret is
+  -- switched off first, so that it gives `hor` back and takes none.)
+  local function with(foldopen)
+    keyed.lua(
+      [[
+        require("crease").setup({ caret = { enabled = false } })
+        vim.cmd(...)
+        require("crease").setup()
+      ]],
+      foldopen
+    )
+    local there = foreign("l")
+    keyed.lua([[vim.cmd("set foldopen&"); require("crease").setup()]])
+    return there
+  end
+  check("typed, in such a window: l opens the fold under 'foldopen' all, and leaves it under one without hor", {
+    with("set foldopen=all"),
+    with("set foldopen-=hor"),
+  }, { "2:1 open cell -", "2:1 closed cell -" })
+  -- a motion of the user's own after a key of Vim's that failed is not
+  -- failed for it
+  keyed.typed("<Esc>")
+  keyed.lua("File(...)", { "one two", "    a", "    b", "end", "", "tail" }, 2, 1, 0)
+  keyed.lua([[
+    vim.keymap.set("n", "Q", function()
+      require("crease.caret").motion("w", function()
+        vim.cmd("normal! w")
+      end)
+    end)
+    vim.fn.setreg("q", "Qx")
+  ]])
+  keyed.typed("2b")
+  keyed.typed("@q")
+  check("typed: after a counted b that failed, a motion run by a function of the user's is carried out", {
+    keyed.lua("return vim.fn.getline(1)"),
+  }, { "one wo" })
+  keyed.lua([[vim.keymap.del("n", "Q")]])
+  -- after the one command of Insert mode's CTRL-O nothing is handed on:
+  -- there the key would be Insert mode's own (with 'allowrevins' it
+  -- turns the typing round)
+  keyed.typed("<Esc>")
+  keyed.lua("File(...)", { "one two", "    a", "    b", "end", "", "tail" }, 2, 1, 0)
+  keyed.lua("vim.cmd('set allowrevins')")
+  keyed.typed("i<C-o>2bZ<Esc>")
+  check("typed: a counted key that fails after Insert mode's CTRL-O leaves Insert mode as it was", {
+    keyed.lua("return vim.o.revins"),
+    keyed.lua("return vim.fn.getline(1)"),
+  }, { false, "Zone two" })
+  keyed.lua("vim.cmd('set noallowrevins norevins')")
   keyed.stop()
 end)
