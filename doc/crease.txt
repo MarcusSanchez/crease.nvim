@@ -515,11 +515,11 @@ SEARCHES                                                      *crease-search*
 
 Vim opens every closed fold a search lands in, and leaves it open: a few
 presses of `n` and the file is unfolded. With `search.visit` on, a search
-that lands in a closed fold opens it for the visit only. When the cursor
-leaves the fold it is closed again, with the folds inside it that were
-opened for the match, unless the text was changed meanwhile. A fold the
-search only passed over is never opened. While it is visited the fold still
-counts as closed for what is remembered of the file (|crease-persist|).
+that lands in a closed fold opens it, and the closed folds inside it that
+the match is in, for the visit only. Each is closed again when the cursor
+leaves it, unless the text was changed meanwhile. A fold the search only
+passed over is never opened. While it is visited a fold still counts as
+closed for what is remembered of the file (|crease-persist|).
 
 `/` and `?` are followed by themselves. The keys that repeat a search or
 start one from the word under the cursor are not: the plugin maps none so

@@ -58,9 +58,13 @@ lib.run(function(t)
   check("saving mid-visit keeps the visited fold", saved:find('"start":2', 1, true) ~= nil, true)
   key("n") -- `one line 2`: still inside the outer fold
   check("a match in the same fold keeps it open", vim.fn.foldclosed(5), -1)
-  vim.cmd("normal! k")
+  check("the fold inside it, which the cursor has left, is closed again", vim.fn.foldclosed(3), 3)
+  vim.cmd("normal! k") -- (onto that closed fold: its first line)
   vim.api.nvim_exec_autocmds("CursorMoved", {})
-  check("and so does a move of the cursor within it", { vim.fn.line("."), vim.fn.foldclosed(4) }, { 4, -1 })
+  check("a move of the cursor within the visited fold keeps it open", { vim.fn.line("."), vim.fn.foldclosed(2) }, {
+    3,
+    -1,
+  })
   vim.cmd("normal! j")
   vim.api.nvim_exec_autocmds("CursorMoved", {})
   key("n") -- `two line 2`, outside any fold
@@ -185,6 +189,111 @@ lib.run(function(t)
   vim.cmd("normal! 2Gzo")
   left[2] = vim.fn.foldclosed(3)
   check("and leaving closes it, and the fold inside it", left, { 2, 3 })
+  vim.cmd("silent! bwipeout!")
+
+  -- Two folds side by side inside one closed fold, a match in each: each
+  -- is open while the cursor is in it, the one around them for as long as
+  -- the cursor is in either, and all three are closed when it has left.
+  vim.fn.writefile(
+    { "top", "    a", "        a1", "        a2 x", "    b", "        b1", "        b2 x", "end" },
+    "pair.txt"
+  )
+  vim.cmd.edit("pair.txt")
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 3Gzc")
+  vim.cmd("normal! 6Gzc")
+  vim.cmd("normal! 2Gzc")
+  assert(vim.fn.foldclosedend(2) == 7, "no fold of the lines 2..7")
+  local function inside()
+    return { line(), vim.fn.foldclosed(2), vim.fn.foldclosed(3), vim.fn.foldclosed(6) }
+  end
+  vim.fn.setreg("/", "x$")
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  key("n")
+  check(
+    "a match in the first of two folds inside a closed one: that one and the outer open",
+    inside(),
+    { 4, -1, -1, 6 }
+  )
+  key("n")
+  check("n to the match in the second: the first is closed again, the second open, the outer open still", inside(), {
+    7,
+    -1,
+    3,
+    -1,
+  })
+  key("gg")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  local after = { vim.fn.foldclosed(2) }
+  vim.cmd("normal! 2Gzo")
+  after[2], after[3] = vim.fn.foldclosed(3), vim.fn.foldclosed(6)
+  check("and the cursor gone from all three: all three closed", after, { 2, 3, 6 })
+  vim.cmd("silent! bwipeout!")
+
+  -- two windows on one file, a visit in each: each window's own
+  fresh()
+  vim.cmd("split")
+  local lower = vim.fn.win_getid(vim.fn.winnr("#"))
+  local upper = vim.api.nvim_get_current_win()
+  vim.fn.setreg("/", "2$")
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  key("n")
+  vim.api.nvim_set_current_win(lower)
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  local function closed_in(win)
+    return vim.api.nvim_win_call(win, function()
+      return vim.fn.foldclosed(5)
+    end)
+  end
+  check(
+    "a visit in one window: open there, closed in the other window on the file, and kept while that window is left",
+    {
+      closed_in(upper),
+      closed_in(lower),
+      #search.visiting(upper),
+    },
+    { -1, 5, 1 }
+  )
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  key("n")
+  vim.cmd("normal! gg")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  check(
+    "a visit in the other, left: closed there, the first window's still open",
+    { closed_in(lower), closed_in(upper) },
+    {
+      5,
+      -1,
+    }
+  )
+  vim.api.nvim_set_current_win(upper)
+  vim.cmd("normal! gg")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  check("and the first window's left in its turn: closed", closed_in(upper), 5)
+  vim.cmd("only")
+
+  -- the file read again from disk during a visit: the text is another, the
+  -- visit is over, and nothing is said
+  fresh()
+  vim.o.autoread = true
+  vim.fn.setreg("/", "2$")
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  key("n")
+  local lines = vim.fn.readfile("way.txt")
+  lines[1] = "a 1 changed"
+  vim.fn.writefile(lines, "way.txt")
+  vim.uv.fs_utime("way.txt", os.time() + 10, os.time() + 10)
+  vim.cmd("silent checktime")
+  vim.wait(500, function()
+    return vim.fn.getline(1) == "a 1 changed"
+  end, 10)
+  vim.cmd("normal! gg")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  check("a file read again during a visit: the visit is over, with no error", {
+    vim.fn.getline(1),
+    #search.visiting(vim.api.nvim_get_current_win()),
+    vim.v.errmsg,
+  }, { "a 1 changed", 0, "" })
   vim.cmd("silent! bwipeout!")
 
   -- switched off: nothing of it is left, and the function is Vim's own key

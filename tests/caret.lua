@@ -878,6 +878,17 @@ lib.run(function(t)
     shift(),
     shown(79),
   }, { "4:150", 83, "Q" })
+  -- a character two columns wide cut in half by the place the line is
+  -- drawn from is drawn `<`, as Vim draws one at a scrolled window's edge
+  put(4, ") (int, e, " .. ("\230\151\165"):rep(60) .. "  x) {")
+  from(4, 193)
+  check("a wide character cut by the left edge of a fold line drawn from further along", {
+    vim.fn.getline(4):sub(194, 194),
+    shift() % 2,
+    shown(0),
+    shown(79),
+  }, { "x", 0, "<", "x" })
+  put(4, ") (int, error, " .. ("y"):rep(135) .. "Q" .. ("y"):rep(14) .. ") {")
   -- the window's own columns (a number column) and 'sidescrolloff' count
   -- as they do for a line Vim scrolls
   vim.wo.number = true

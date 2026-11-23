@@ -25,44 +25,67 @@ local awaited ---@type integer?
 --- After a search motion: the closed folds the cursor landed in, if any,
 --- open for the visit, one level at a time, so each is known and can be
 --- put back exactly (opening all at once would leave inner folds open
---- behind a re-closed outer one).
+--- behind a re-closed outer one). They join the visit there is, if the
+--- text is as it was: a match in another fold inside one already visited.
 local function reveal()
-  local win = vim.api.nvim_get_current_win()
+  local win, buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
   local lnum = vim.api.nvim_win_get_cursor(win)[1]
   if vim.fn.foldclosed(lnum) == -1 then
     return
   end
-  local v = { buf = vim.api.nvim_get_current_buf(), folds = {}, tick = vim.api.nvim_buf_get_changedtick(0) }
+  local tick = vim.api.nvim_buf_get_changedtick(buf)
+  local v = visits[win]
+  if not (v and v.buf == buf and v.tick == tick) then
+    v = { buf = buf, folds = {}, tick = tick }
+  end
   for _ = 1, 20 do -- one nesting level per zo
     local start = vim.fn.foldclosed(lnum)
     if start == -1 then
       break
     end
-    v.folds[#v.folds + 1] = { start = start, stop = vim.fn.foldclosedend(lnum) }
+    local stop = vim.fn.foldclosedend(lnum)
+    local known = false
+    for _, f in ipairs(v.folds) do -- (one of the visit's, closed again when the folds were built anew)
+      known = known or (f.start == start and f.stop == stop)
+    end
+    if not known then
+      v.folds[#v.folds + 1] = { start = start, stop = stop }
+    end
     vim.cmd("silent! normal! zo")
   end
+  table.sort(v.folds, function(a, b)
+    return a.stop - a.start > b.stop - b.start -- outermost first
+  end)
   visits[win] = v
 end
 
 --- On every cursor move: a visited fold the cursor has left closes again,
---- innermost first, unless the text was edited meanwhile.
+--- innermost first, unless the text was edited meanwhile: the visit is
+--- over then, and what it opened stays open.
 local function leave()
   local win = vim.api.nvim_get_current_win()
   local v = visits[win]
   if not v then
     return
   end
-  local lnum = vim.api.nvim_win_get_cursor(win)[1]
-  local outer = v.folds[1]
-  if vim.api.nvim_get_current_buf() == v.buf and lnum >= outer.start and lnum <= outer.stop then
+  if vim.api.nvim_get_current_buf() ~= v.buf or vim.api.nvim_buf_get_changedtick(0) ~= v.tick then
+    visits[win] = nil
     return
   end
-  visits[win] = nil
-  if vim.api.nvim_get_current_buf() == v.buf and vim.api.nvim_buf_get_changedtick(0) == v.tick then
-    local close = require("crease.folds").close_exact
-    for i = #v.folds, 1, -1 do
-      close(v.folds[i].start, v.folds[i].stop)
+  local lnum = vim.api.nvim_win_get_cursor(win)[1]
+  local close = require("crease.folds").close_exact
+  local kept = {}
+  for i = #v.folds, 1, -1 do
+    local f = v.folds[i]
+    if lnum >= f.start and lnum <= f.stop then
+      table.insert(kept, 1, f)
+    else
+      close(f.start, f.stop)
     end
+  end
+  v.folds = kept
+  if #kept == 0 then
+    visits[win] = nil
   end
 end
 
@@ -153,7 +176,7 @@ function M.setup()
   -- closed was closed again, a visited fold with it, though the cursor is
   -- in it. It is opened again for the visit. (A fold inside a closed one
   -- cannot be closed, so of the visited folds only the outermost was: the
-  -- ones inside it are still open, and stay in the visit.)
+  -- ones inside it are still open, and still in the visit.)
   vim.api.nvim_create_autocmd("User", {
     group = group,
     pattern = "CreaseFolded",
@@ -166,21 +189,6 @@ function M.setup()
           and vim.api.nvim_buf_get_changedtick(v.buf) == v.tick
         then
           vim.api.nvim_win_call(win, reveal)
-          local now = visits[win]
-          if now ~= v then
-            for _, f in ipairs(v.folds) do
-              local known = false
-              for _, g in ipairs(now.folds) do
-                known = known or (g.start == f.start and g.stop == f.stop)
-              end
-              if not known then
-                now.folds[#now.folds + 1] = f
-              end
-            end
-            table.sort(now.folds, function(a, b)
-              return a.stop - a.start > b.stop - b.start -- outermost first
-            end)
-          end
         end
       end
     end,
