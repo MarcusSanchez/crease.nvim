@@ -569,17 +569,14 @@ local function word(win, buf, start, stop, cells, at, run, cross, depth)
       end
       api.nvim_win_set_cursor(win, { landed.start, 0 })
       if not crossed then
-        if visible(landed.cells[target]) then
-          place(win, buf, landed.start, landed.stop, landed.cells, target)
-        elseif cross then
-          open_segment(win, buf, landed.start, landed.stop, landed.cells, target, dir)
-        else
-          -- (not to open anything, and in the dots all the same: a motion
-          -- of the user's own. The nearest character drawn.)
-          local near = nearest(landed.cells, target, dir) or nearest(landed.cells, target, -dir)
-          if near then
-            place(win, buf, landed.start, landed.stop, landed.cells, near)
-          end
+        -- (where nothing is drawn, uncrossed: a blank, or the dots under
+        -- a motion of the user's own that is not to open them. The
+        -- nearest character drawn, and nothing opens.)
+        local near = visible(landed.cells[target]) and target
+          or nearest(landed.cells, target, dir)
+          or nearest(landed.cells, target, -dir)
+        if near then
+          place(win, buf, landed.start, landed.stop, landed.cells, near)
         end
         return
       end

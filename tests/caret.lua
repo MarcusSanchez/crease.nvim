@@ -1424,6 +1424,16 @@ lib.run(function(t)
     moved(1, 6, "e", false),
     moved(1, 6, "w", nil),
   }, { { 1, "4:0" }, { 1, "1:6" }, { 1, "1:6" }, { 1, "4:0" }, { -1, "2:1" } })
+  -- (a motion of the user's own that lands in the dots all the same: the
+  -- next character drawn, and nothing opens)
+  from(1, 6)
+  caret.motion("w", function()
+    vim.fn.search([[\s\{3}]], "W")
+  end, false)
+  check("a motion run by a function, told not to cross, that lands in the dots: the next character drawn", at(), {
+    1,
+    "4:0",
+  })
   crease.setup({ caret = { cross = false } })
   check("and so with `caret.cross` off, for a key that does not say; l opens the fold all the same", {
     moved(1, 6, "w", nil),
@@ -1442,6 +1452,19 @@ lib.run(function(t)
     ending("w", false, 2, 1),
     ending("b", false, 4, 0),
   }, { { 2, "4:0" }, { 2, "2:1" } })
+  -- (with a count, from the line below: the dots are no word on the way)
+  vim.keymap.set("n", "b", function()
+    caret.motion("b", nil, false)
+  end)
+  closed()
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  vim.api.nvim_feedkeys("2b", "x", false)
+  vim.keymap.del("n", "b")
+  vim.cmd("normal! m'")
+  check("2b from the line below, told not to cross: two words back, the dots none of them", {
+    vim.fn.foldclosed(2),
+    cursor(),
+  }, { 2, "1:0" })
   check("and $ and End open the fold, though told not to cross", {
     ending("$", false)[1],
     ending("<End>", false)[1],
