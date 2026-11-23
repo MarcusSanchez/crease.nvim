@@ -600,6 +600,20 @@ local function word(win, buf, start, stop, cells, at, run, cross, depth)
   end
 end
 
+--- Whether Vim opens the closed fold the cursor is in for the key, typed,
+--- where 'foldopen' holds `hor`: for a step that moved the cursor, and for
+--- `$`, End, `^` and `0` (not for `_`, Home, `|` or a word motion). Where
+--- there is no caret the key is run for the user, and a key that is run
+--- is not a key typed: 'foldopen' does not act on it.
+local opening = { ["$"] = true, ["<End>"] = true, ["^"] = true, ["0"] = true }
+local function unfolds(name, was, win)
+  if vim.fn.state("o") ~= "" or not vim.list_contains(vim.opt.foldopen:get(), "hor") then
+    return false
+  end
+  local now = api.nvim_win_get_cursor(win)
+  return opening[name] or (steps[name] ~= nil and (now[1] ~= was[1] or now[2] ~= was[2]))
+end
+
 --- Run a motion with the pending count: as it is unless the cursor is on
 --- a closed fold, where it walks the fold line. `h` `l`, the arrows,
 --- Backspace and Space step the line's cells; `^` `_` `0` `|` `$`, Home
@@ -624,7 +638,12 @@ function M.motion(key, run, cross)
     end
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   if not active(win) then
-    return run()
+    local was = api.nvim_win_get_cursor(win)
+    run()
+    if unfolds(name, was, win) then
+      vim.cmd("silent! foldopen!")
+    end
+    return
   end
   local lnum = api.nvim_win_get_cursor(win)[1]
   local start = vim.fn.foldclosed(lnum)
@@ -865,7 +884,9 @@ end
 --- An error of Vim's own key, said as Vim words it. (Raised from a
 --- mapping it would come with a traceback.)
 local function say(err)
-  vim.notify((tostring(err):gsub("^.*Vim%(normal%):", "")), vim.log.levels.ERROR)
+  -- (an error message of Vim's stops what was typed ahead, a macro with
+  -- it. vim.notify may have been given to something that does not.)
+  api.nvim_echo({ { (tostring(err):gsub("^.-Vim%(normal%):", "")) } }, true, { err = true })
 end
 
 --- The register named with the key, as the start of a Normal command:

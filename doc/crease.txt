@@ -493,7 +493,10 @@ line is drawn from further along, and from its start again when the caret
 has left it.
 
 There is no caret where it is switched off, nor in a window whose fold
-line is not the plugin's: these functions are Vim's own keys there.
+line is not the plugin's: these functions are Vim's own keys there, and a
+closed fold is opened for them as 'foldopen' says. What Vim refuses (`x`
+where nothing may be changed) is Vim's error, here and on a caret, and
+stops a macro as Vim's own does.
 
 `caret.enabled`         Off, there is no caret: the fold line is drawn
                         without one and 'foldopen' is left as it is.

@@ -778,34 +778,29 @@ lib.run(function(t)
   put(1, "func h(")
   -- a change Vim refuses leaves the fold closed, and is said as Vim says
   -- it: on a fold line and off one
-  local said = {}
-  local notify = vim.notify
-  ---@diagnostic disable-next-line: duplicate-set-field
-  vim.notify = function(msg, level)
-    said[#said + 1] = { msg, level }
+  --- What Vim says of an x it refuses: its error, as the message words it.
+  local function refused()
+    local ok, err = pcall(vim.api.nvim_exec2, [[lua require("crease.caret").edit("x")]], { output = true })
+    return ok and "" or (tostring(err):gsub("^.-Vim%(lua%):", ""))
   end
   from(4, 8)
   vim.cmd("normal! m'")
   vim.bo.modifiable = false
-  local quiet = pcall(caret.edit, "x")
+  local on_fold = refused()
   vim.cmd("normal! zR")
   vim.api.nvim_win_set_cursor(0, { 5, 1 })
-  local quiet_too = pcall(caret.edit, "x")
+  local off_fold = refused()
   vim.bo.modifiable = true
-  vim.notify = notify
-  local refusal = { "E21: Cannot make changes, 'modifiable' is off", vim.log.levels.ERROR }
+  local refusal = "E21: Cannot make changes, 'modifiable' is off"
   check("x where nothing may be changed, on a fold and off one: Vim's error as Vim words it", {
-    quiet,
-    quiet_too,
-    said,
+    on_fold,
+    off_fold,
     line4(),
     vim.fn.getline(5),
-  }, { true, true, { refusal, refusal }, signature, "\treturn a" })
+  }, { refusal, refusal, signature, "\treturn a" })
   from(4, 8)
   vim.bo.modifiable = false
-  vim.notify = function() end
-  pcall(caret.edit, "x")
-  vim.notify = notify
+  refused()
   vim.bo.modifiable = true
   check("and the fold it was refused on is closed still", vim.fn.foldclosed(1), 1)
   press("x")
@@ -963,12 +958,28 @@ lib.run(function(t)
     vim.keymap.del("n", "v")
     return seen
   end
-  local vims = { "4:9", true, true, 2, -1, 1 }
+  -- (off, `hor` is back in 'foldopen': l opens the fold as the key itself
+  -- does, and x then takes a character. On, `hor` is out of it for every
+  -- window: the fold stays closed, and x takes it whole.)
   crease.setup({ caret = { enabled = false } })
-  check("the caret switched off: l, x, an insert and v are Vim's own, and there is no caret", bare(), vims)
+  check("the caret switched off: l, x, an insert and v are Vim's own, and there is no caret", bare(), {
+    "4:9",
+    true,
+    true,
+    6,
+    -1,
+    1,
+  })
   crease.setup()
   vim.wo.foldtext = "foldtext()"
-  check("a window whose fold line is not the plugin's: the same", bare(), vims)
+  check("a window whose fold line is not the plugin's: the same, as 'foldopen' is then", bare(), {
+    "4:9",
+    true,
+    true,
+    2,
+    -1,
+    1,
+  })
   vim.wo.foldtext = require("crease.options").foldtext
   fresh()
   -- an x off a fold, then `.` on a caret: that character, not the fold
@@ -1387,4 +1398,113 @@ lib.run(function(t)
     cursor(),
     inner and inner.start,
   }, { -1, 2, "2:1", 2 })
+
+  -- In a session of its own, with the keys typed: where there is no caret
+  -- the functions are Vim's own keys, and 'foldopen' acts on typed keys
+  -- only. Each key through its function does to a closed fold what the
+  -- key itself does.
+  local session = lib.child({
+    init = [[
+      vim.o.shiftwidth = 4
+      require("crease").setup({ caret = { enabled = false } })
+      local caret = require("crease.caret")
+      Keys = { "h", "l", "<Left>", "<Right>", "<BS>", "<Space>", "$", "<End>", "^", "_", "0", "<Home>", "<Bar>" }
+      vim.list_extend(Keys, { "w", "b", "e", "ge" })
+      function Mapped(on)
+        for _, key in ipairs(Keys) do
+          if on then
+            vim.keymap.set("n", key, function()
+              caret.motion(key)
+            end)
+          else
+            pcall(vim.keymap.del, "n", key)
+          end
+        end
+        if on then
+          vim.keymap.set("n", "x", function()
+            caret.edit("x")
+          end)
+        else
+          pcall(vim.keymap.del, "n", "x")
+        end
+      end
+      function Fresh(col)
+        vim.cmd("silent! bwipeout!")
+        vim.fn.writefile({ "top", "    abc def ghi", "    b", "end" }, "typed.txt")
+        vim.cmd.edit("typed.txt")
+        vim.cmd("normal! zR")
+        vim.cmd("normal! 2Gzc")
+        vim.api.nvim_win_set_cursor(0, { 2, col })
+      end
+      function Seen()
+        local c = vim.api.nvim_win_get_cursor(0)
+        return (vim.fn.foldclosed(2) == -1 and "open " or "closed ") .. c[1] .. ":" .. c[2]
+      end
+    ]],
+  })
+  --- What each key leaves of the closed fold, typed from the column given.
+  local function each(col)
+    local seen = {}
+    for _, key in ipairs(session.lua("return Keys")) do
+      session.lua("Fresh(...)", col)
+      session.lua("vim.api.nvim_input(...)", key)
+      session.lua("return 1") -- (answered when what was typed has been run)
+      seen[#seen + 1] = key .. " " .. session.lua("return Seen()")
+    end
+    return seen
+  end
+  session.lua("Mapped(false)")
+  local own = { each(8), each(0) }
+  session.lua("Mapped(true)")
+  local through = { each(8), each(0) }
+  check("typed, the caret off: the keys themselves open a closed fold as 'foldopen' says (the ones that do)", {
+    own[1][2],
+    own[1][7],
+    own[1][10],
+    own[1][14],
+    own[2][1],
+    own[2][11],
+  }, { "l open 2:9", "$ open 2:14", "_ closed 2:4", "w closed 4:0", "h closed 2:0", "0 open 2:0" })
+  check("typed, the caret off: each key through its function leaves the fold as the key itself does", through, own)
+  -- (and under an operator nothing is opened: to Vim's operators a closed
+  -- fold is one thing)
+  local function deleting()
+    session.lua("Fresh(...)", 8)
+    session.lua("vim.api.nvim_input('dl')")
+    session.lua("return 1")
+    return session.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)")
+  end
+  session.lua("Mapped(false)")
+  local whole = deleting()
+  session.lua("Mapped(true)")
+  session.lua([[vim.keymap.set("o", "l", function() require("crease.caret").motion("l") end)]])
+  check("typed, the caret off: dl on a closed fold, l through its function: the fold goes, as with the key", {
+    whole,
+    deleting(),
+  }, { { "top", "end" }, { "top", "end" } })
+  session.lua([[vim.keymap.del("o", "l")]])
+  -- Vim's refusal stops what was typed ahead, also where vim.notify is not
+  -- Neovim's own: off a fold and on a caret
+  session.lua([[
+    require("crease").setup()
+    vim.notify = function() end
+    Mapped(true)
+    function Refused(lnum)
+      Fresh(0)
+      vim.api.nvim_win_set_cursor(0, { lnum, 0 })
+      require("crease.caret").refresh()
+      vim.bo.modifiable = false
+      vim.fn.setreg("q", "xj")
+    end
+  ]])
+  local stopped = {}
+  for _, lnum in ipairs({ 1, 2 }) do
+    session.lua("Refused(...)", lnum)
+    session.lua("vim.api.nvim_input('3@q')")
+    session.lua("return 1")
+    stopped[#stopped + 1] = session.lua("return vim.fn.line('.')")
+  end
+  session.lua("vim.cmd('messages clear')")
+  check("typed: a macro stops at the x Vim refuses, off a fold and on a caret", stopped, { 1, 2 })
+  session.stop()
 end)
