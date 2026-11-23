@@ -19,7 +19,10 @@ local visits = {} ---@type table<integer, crease.search.Visit>
 
 --- The window a search was just typed in (`/`, `?`), until the fold it
 --- lands in has been opened: that is done when the search has jumped,
---- which is after its command line is left.
+--- which is after its command line is left. It is done as soon as the
+--- cursor is said to have moved: before the screen is drawn, when Vim
+--- would stretch a Visual selection that ends in a closed fold to the
+--- fold's end.
 local awaited ---@type integer?
 
 --- After a search motion: the closed folds the cursor landed in, if any,
@@ -38,7 +41,7 @@ local function reveal()
   if not (v and v.buf == buf and v.tick == tick) then
     v = { buf = buf, folds = {}, tick = tick }
   end
-  for _ = 1, 20 do -- one nesting level per zo
+  for _ = 1, 20 do -- one nesting level at a time
     local start = vim.fn.foldclosed(lnum)
     if start == -1 then
       break
@@ -51,7 +54,8 @@ local function reveal()
     if not known then
       v.folds[#v.folds + 1] = { start = start, stop = stop }
     end
-    vim.cmd("silent! normal! zo")
+    -- (not zo: in Visual mode that ends the selection the search made)
+    vim.cmd(("silent! %dfoldopen"):format(lnum))
   end
   table.sort(v.folds, function(a, b)
     return a.stop - a.start > b.stop - b.start -- outermost first
@@ -157,6 +161,9 @@ function M.setup()
       local before = vim.api.nvim_win_get_cursor(0)
       awaited = vim.api.nvim_get_current_win()
       vim.schedule(function() -- the jump happens after this event
+        if not awaited then
+          return -- (followed already, when the cursor moved)
+        end
         awaited = nil
         local after = vim.api.nvim_win_get_cursor(0)
         if after[1] ~= before[1] or after[2] ~= before[2] then
@@ -165,7 +172,16 @@ function M.setup()
       end)
     end,
   })
-  vim.api.nvim_create_autocmd("CursorMoved", { group = group, callback = leave })
+  vim.api.nvim_create_autocmd("CursorMoved", {
+    group = group,
+    callback = function()
+      leave()
+      if awaited == vim.api.nvim_get_current_win() then
+        awaited = nil
+        reveal() -- the typed search has jumped
+      end
+    end,
+  })
   vim.api.nvim_create_autocmd("WinClosed", {
     group = group,
     callback = function(ev)

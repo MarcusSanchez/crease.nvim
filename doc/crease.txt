@@ -526,14 +526,25 @@ start one from the word under the cursor are not: the plugin maps none so
 far, and a configuration can map them to the function they will call: >lua
 
     local search = require("crease.search")
-    for _, key in ipairs({ "n", "N", "*", "#" }) do
+    for _, key in ipairs({ "n", "N", "*", "#", "g*", "g#" }) do
       vim.keymap.set("n", key, function()
         search.motion(key)
       end)
     end
+    -- gn by itself, and as the motion of an operator (dgn, cgn)
+    vim.keymap.set({ "n", "o" }, "gn", function()
+      search.motion("gn")
+    end)
 <
 The key is Vim's own, with its count: `n` and `N` go the way of the last
 search, and a pattern that is not found is Vim's error.
+
+`/` and `?` are followed in Visual mode too, and `gn`: the fold opens for
+the selection. As the motion of an operator `/` and `?` are Vim's own, and
+to Vim's operators a closed fold is one thing: `d/word` into a closed fold
+takes the fold. A search begun with the cursor on a closed fold goes on from
+that fold's end, which is Vim's own way: a match hidden in that fold is not
+the next one.
 
 `search.visit`          Off, searches open folds as 'foldopen' says, and
                         `motion` is the key and no more.

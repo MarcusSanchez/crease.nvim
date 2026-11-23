@@ -296,6 +296,209 @@ lib.run(function(t)
   }, { "a 1 changed", 0, "" })
   vim.cmd("silent! bwipeout!")
 
+  -- The keys a stock user searches with, mapped as the help file says
+  -- (the fixture has n, * and # on the same function).
+  for _, lhs in ipairs({ "N", "g*", "g#" }) do
+    vim.keymap.set("n", lhs, function()
+      search.motion(lhs)
+    end)
+  end
+  vim.keymap.set({ "n", "o" }, "gn", function()
+    search.motion("gn")
+  end)
+  local function star()
+    vim.cmd("silent! bwipeout!")
+    vim.fn.writefile({
+      "alpha one",
+      "    beta alpha",
+      "    gamma",
+      "alpha two",
+      "    delta",
+      "    alpha three",
+      "omega alphabet",
+      "",
+    }, "star.txt")
+    vim.cmd.edit("star.txt")
+    vim.cmd("normal! zR")
+    vim.cmd("normal! 5Gzc")
+    vim.cmd("normal! 2Gzc")
+    assert(vim.fn.foldclosedend(2) == 3 and vim.fn.foldclosedend(5) == 6, "no folds of the indented lines")
+  end
+  local function at()
+    local c = vim.api.nvim_win_get_cursor(0)
+    return { c[1] .. ":" .. c[2], vim.fn.foldclosed(2), vim.fn.foldclosed(5) }
+  end
+  local function visited()
+    return #search.visiting(vim.api.nvim_get_current_win())
+  end
+  star()
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  local stars = {}
+  for _, keys in ipairs({ "*", "*", "*", "#", "2#" }) do
+    key(keys)
+    stars[#stars + 1] = at()
+  end
+  check("*, *, *, #, 2#: each fold is open while its match is the cursor's, and one passed over stays closed", stars, {
+    { "2:9", -1, 5 },
+    { "4:0", 2, 5 },
+    { "6:4", 2, -1 },
+    { "4:0", 2, 5 },
+    { "1:0", 2, 5 },
+  })
+  key("N")
+  local turned = { at() }
+  key("n")
+  turned[2] = at()
+  check("after #, N goes forwards into the fold and n back out of it", turned, { { "2:9", -1, 5 }, { "1:0", 2, 5 } })
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  local parts = {}
+  for _, keys in ipairs({ "g*", "g*" }) do
+    key(keys)
+    parts[#parts + 1] = at()
+  end
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  for _, keys in ipairs({ "g#", "g#" }) do
+    key(keys)
+    parts[#parts + 1] = at()
+  end
+  check("g* twice, and g# twice from `alpha` again, which take a part of a word: followed the same", parts, {
+    { "6:4", 2, -1 },
+    { "7:6", 2, 5 },
+    { "2:9", -1, 5 },
+    { "1:0", 2, 5 },
+  })
+  -- what Vim says of a search that cannot go on is said as Vim says it
+  local words = {}
+  local notify_was = vim.notify
+  ---@diagnostic disable-next-line: duplicate-set-field
+  vim.notify = function(msg, level)
+    words[#words + 1] = { msg, level }
+  end
+  vim.o.wrapscan = false
+  vim.fn.setreg("/", "alpha")
+  vim.api.nvim_win_set_cursor(0, { 7, 6 })
+  key("n")
+  vim.o.wrapscan = true
+  vim.api.nvim_win_set_cursor(0, { 8, 0 })
+  key("*")
+  vim.notify = notify_was
+  check("n at the last match with 'nowrapscan', and * on an empty line: Vim's errors", words, {
+    { "E385: Search hit BOTTOM without match for: alpha", vim.log.levels.ERROR },
+    { "E348: No string under cursor", vim.log.levels.ERROR },
+  })
+  -- / in Visual mode is followed as in Normal mode
+  star()
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  local selecting
+  --- Keys that leave Visual mode on, what follows them in a session, and
+  --- what is to be seen then: all inside the one call (an Ex command, as
+  --- the one that keeps the screen clear is, ends Visual mode as it ends).
+  local function selects(keys)
+    feeding = vim.api.nvim_replace_termcodes(keys, true, false, true)
+    function _G.crease_test_select()
+      vim.api.nvim_feedkeys(feeding, "x", false)
+      vim.api.nvim_exec_autocmds("CursorMoved", {})
+      vim.wait(200, function()
+        return vim.fn.foldclosed(2) == -1
+      end, 10)
+      selecting = { vim.api.nvim_get_mode().mode, at(), visited() }
+    end
+    vim.api.nvim_exec2("lua crease_test_select()", { output = true })
+  end
+  selects("v/gamma<CR>")
+  key("<Esc>")
+  key("gg")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  check("v, then / to a match in a closed fold: the fold opens for the selection, and closes when it is left", {
+    selecting,
+    at(),
+  }, { { "v", { "3:4", -1, 5 }, 1 }, { "1:4", 2, 5 } })
+  -- / as the motion of an operator moves nothing: no visit
+  star()
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  key("y/gamma<CR>")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  t.wait(50)
+  check("y, then / to a match in a closed fold: Vim's own, the fold closed, nothing visited, nothing awaited", {
+    at(),
+    visited(),
+    require("crease.folds").opening(vim.api.nvim_get_current_win()),
+  }, { { "1:0", 2, 5 }, 0, false })
+  -- gn, mapped the same way: the fold opens for the selection, and as the
+  -- motion of an operator the match is changed and the fold left open,
+  -- as Vim leaves it where `search` is in 'foldopen'
+  star()
+  vim.fn.setreg("/", "alpha")
+  vim.api.nvim_win_set_cursor(0, { 1, 6 })
+  selects("gn")
+  local chosen = selecting
+  key("<Esc>")
+  key("gg")
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  check("gn to a match in a closed fold: the fold opens for the selection, and closes when it is left", {
+    chosen,
+    at(),
+  }, { { "v", { "2:13", -1, 5 }, 1 }, { "1:8", 2, 5 } })
+  vim.api.nvim_win_set_cursor(0, { 1, 6 })
+  key("dgn")
+  check("dgn: the match is taken, not the fold, and the fold is left open", {
+    vim.fn.getline(2),
+    vim.fn.line("$"),
+    vim.fn.foldclosed(2),
+    visited(),
+  }, { "    beta ", 8, -1, 0 })
+  -- from a fold line with the caret on it
+  local caret = require("crease.caret")
+  local function with_caret(lnum, col)
+    star()
+    vim.api.nvim_win_set_cursor(0, { lnum, col })
+    caret.refresh()
+    assert(caret.state(vim.api.nvim_get_current_win()) ~= nil and caret.hidden() ~= nil, "no caret on the fold")
+  end
+  -- (Vim's own search goes on from the end of a closed fold the cursor is
+  -- in: a match hidden in the caret's own fold is not the next one, and
+  -- is come to only by going round the file)
+  local from_caret = {}
+  local tries = {
+    { 5, 4, "alpha", "n" },
+    { 5, 4, "alpha", "/alpha<CR>" },
+    { 2, 4, "gamma", "n" },
+    { 2, 4, "gamma", "/gamma<CR>" },
+  }
+  for _, try in ipairs(tries) do
+    with_caret(try[1], try[2])
+    vim.fn.setreg("/", try[3])
+    key(try[4])
+    vim.api.nvim_exec_autocmds("CursorMoved", {})
+    t.wait(50)
+    from_caret[#from_caret + 1] = { at(), caret.state(vim.api.nvim_get_current_win()) == nil, caret.hidden() == nil }
+  end
+  check(
+    "n and / from a caret, past its fold or round the file into it: the caret is gone, the cursor shown",
+    from_caret,
+    {
+      { { "7:6", 2, 5 }, true, true },
+      { { "7:6", 2, 5 }, true, true },
+      { { "3:4", -1, 5 }, true, true },
+      { { "3:4", -1, 5 }, true, true },
+    }
+  )
+  -- a match on a closed fold's own first line opens the fold too
+  star()
+  vim.fn.setreg("/", "beta")
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  key("n")
+  check("a match on a closed fold's first line: the fold opens for the visit", { at(), visited() }, {
+    { "2:4", -1, 5 },
+    1,
+  })
+  vim.cmd("silent! bwipeout!")
+  for _, lhs in ipairs({ "N", "g*", "g#" }) do
+    vim.keymap.del("n", lhs)
+  end
+  vim.keymap.del({ "n", "o" }, "gn")
+
   -- switched off: nothing of it is left, and the function is Vim's own key
   local function has_search()
     return vim.list_contains(vim.opt.foldopen:get(), "search")
