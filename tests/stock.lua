@@ -61,7 +61,9 @@ lib.run(function(t)
             vim.fn.getreg("-"),
             vim.fn.getreg("0"),
             vim.fn.getreg("1"),
-            vim.trim(vim.fn.execute("messages")),
+            -- (how long ago a change was made is Vim's to say, and one run
+            -- says a second more than the other)
+            (vim.trim(vim.fn.execute("messages")):gsub("%%d+ seconds? ago", "now")),
           }, " ~ "),
           -- what an operator leaves behind
           vim.o.operatorfunc .. " ~ " .. vim.v.operator,
@@ -118,7 +120,7 @@ lib.run(function(t)
           end
         end
         local st = require("crease.caret").state(vim.api.nvim_get_current_win())
-        local said = vim.trim(vim.fn.execute("messages"))
+        local said = vim.trim(vim.fn.execute("messages")):gsub("%%d+ seconds? ago", "now")
         -- (anything said is one thing more than is expected)
         return {
           c[1] .. ":" .. c[2],
