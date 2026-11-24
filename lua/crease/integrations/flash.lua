@@ -198,7 +198,7 @@ M.status = nil
 
 --- What the hooks stand on, by module: each a function there.
 local needs = {
-  ["flash.config"] = { "get" },
+  ["flash.config"] = { "get", "setup" },
   ["flash.highlight"] = { "update", "clear" },
   ["flash.jump"] = { "_jump" },
   ["flash.search"] = { "new" },
@@ -228,9 +228,20 @@ end
 local function install()
   local Config, Highlight, Jump = require("flash.config"), require("flash.highlight"), require("flash.jump")
   local get, update, clear, _jump = Config.get, Highlight.update, Highlight.clear, Jump._jump
+  -- (flash's own setup() keeps what get() makes of the options it was
+  -- given: those are flash's, and nothing is put into them)
+  local setup, keeping = Config.setup, false
+  Config.setup = function(...)
+    keeping = true
+    local ok, err = pcall(setup, ...)
+    keeping = false
+    if not ok then
+      error(err, 0)
+    end
+  end
   Config.get = function(...)
     local opts = get(...)
-    if on then
+    if on and not keeping then
       opts.matcher = opts.matcher or M.matcher
       opts.labeler = opts.labeler or M.labeler
       if opts.label and type(opts.label.format) == "function" then

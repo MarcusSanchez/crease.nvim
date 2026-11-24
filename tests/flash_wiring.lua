@@ -41,9 +41,14 @@ lib.run(function(t)
     "config",
     [[
     local M = {}
+    -- (as flash: its setup() keeps what get() makes of the options it is given)
+    function M.setup(opts)
+      M.kept = nil
+      M.kept = M.get(opts)
+    end
     function M.get(opts)
       local defaults = { label = { format = function(o) return { { o.match.label, o.hl_group } } end } }
-      return vim.tbl_deep_extend("force", defaults, opts or {})
+      return vim.tbl_deep_extend("force", defaults, M.kept or {}, opts or {})
     end
     return M]]
   )
@@ -211,6 +216,20 @@ lib.run(function(t)
     "on",
     true,
   })
+  -- flash's own setup(), run while the hooks are in: what flash keeps of
+  -- its options is its own, so that switched off nothing of the plugin's
+  -- is left in them
+  Config.setup({})
+  local kept = Config.get({})
+  crease.setup({ integrations = { flash = false } })
+  local after = Config.get({})
+  check("flash set up while the integration is on, then the integration off: flash's options are its own", {
+    kept.matcher == F.matcher,
+    after.matcher == nil,
+    after.labeler == nil,
+    after.label.format({ match = { label = "a", cell = 3 }, hl_group = "L" }),
+  }, { true, true, true, { { "a", "L" } } })
+  crease.setup()
   vim.notify = notify
   vim.cmd("enew!")
 end)
