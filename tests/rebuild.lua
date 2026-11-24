@@ -474,10 +474,14 @@ lib.run(function(t)
     vim.cmd("tabprevious")
     vim.api.nvim_set_current_win(first)
     local layout = { vim.fn.tabpagenr(), vim.api.nvim_get_current_win(), vim.api.nvim_win_get_cursor(elsewhere) }
-    local options_set = 0
+    local options_set = {} ---@type string[] the options seen set, by name
     local watch = vim.api.nvim_create_autocmd("OptionSet", {
-      callback = function()
-        options_set = options_set + 1
+      callback = function(ev)
+        -- (a later Neovim says 'modified' itself as a text changes: the
+        -- suite's own change, and no option anybody set)
+        if ev.match ~= "modified" then
+          options_set[#options_set + 1] = ev.match
+        end
       end,
     })
     answer({ A, B, I })
@@ -500,7 +504,7 @@ lib.run(function(t)
       vim.wo[own].foldmethod,
       levels(own),
     }, { "indent", indented })
-    check(name("no option is seen to be set by any of it"), options_set, 0)
+    check(name("no option is seen to be set by any of it"), options_set, {})
 
     -- typing: Vim rebuilds no folds until it ends
     fresh({ A })

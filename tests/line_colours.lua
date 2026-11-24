@@ -362,10 +362,12 @@ lib.run(function(t)
       end
     end
   end
-  check("every cell of the first line is in the group that colours it when open", { differ, vim.tbl_count(groups) }, {
-    {},
-    5,
-  })
+  -- (in several groups: five by the syntax file of Neovim 0.12, one more by a later one)
+  check(
+    "every cell of the first line is in the group that colours it when open",
+    { differ, vim.tbl_count(groups) >= 5 },
+    { {}, true }
+  )
   check("what no syntax group colours is plain, the bracket the fold hides behind dim", {
     piece(chunks(4, 6), " main("),
     piece(chunks(4, 6), "{"),
