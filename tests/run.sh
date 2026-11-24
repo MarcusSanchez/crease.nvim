@@ -64,11 +64,34 @@ case $work in
   *) echo "tests/run.sh: unexpected temporary directory '$work'" >&2; exit 2 ;;
 esac
 nvim_pid=
+# Whatever still works in this run's directory is stopped: what a suite
+# started and nobody stopped, and what that started in its turn. A
+# language server's own helper (the build runner of zls) has no parent
+# left to stop it once the server is killed, and goes on for days.
+# Everything a suite starts works under the run's directory; this shell
+# and what it runs itself do not.
+sweep() {
+  local line pid=
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -a -d cwd -Fpn 2>/dev/null
+  else
+    for line in /proc/[0-9]*; do
+      echo "p${line#/proc/}"
+      echo "n$(readlink "$line/cwd" 2>/dev/null)"
+    done
+  fi | while IFS= read -r line; do
+    case $line in
+      p*) pid=${line#p} ;;
+      n"$work" | n"$work"/*) [[ -n $pid && $pid != "$$" ]] && kill -9 "$pid" 2>/dev/null ;;
+    esac
+  done
+}
 cleanup() {
   # interrupted mid-suite: the Neovim still running and the servers it started
   if [[ -n $nvim_pid ]] && kill -0 "$nvim_pid" 2>/dev/null; then
     kill -9 "$nvim_pid" $(pgrep -P "$nvim_pid") 2>/dev/null
   fi
+  sweep
   case $work in */crease-tests.*) rm -rf "$work" ;; esac
 }
 trap cleanup EXIT
@@ -121,6 +144,8 @@ run() { # suite name
   # what is left of the processes the suite's Neovim started (the suite
   # lists them as it finishes): a server that never answered is still there
   [[ -s $log.children ]] && kill -9 $(cat "$log.children") 2>/dev/null
+  # and of what those started, which no list has
+  sweep
   echo "== $name"
   [[ -f $log ]] && cat "$log"
   if [[ ! -f $log ]]; then
