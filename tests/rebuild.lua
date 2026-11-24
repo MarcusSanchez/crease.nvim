@@ -477,9 +477,11 @@ lib.run(function(t)
     local options_set = {} ---@type string[] the options seen set, by name
     local watch = vim.api.nvim_create_autocmd("OptionSet", {
       callback = function(ev)
-        -- (a later Neovim says 'modified' itself as a text changes: the
-        -- suite's own change, and no option anybody set)
-        if ev.match ~= "modified" then
+        -- (a later Neovim says 'modified' itself, a moment after a text
+        -- changes: the suite's own change. Cleared, or said by an earlier
+        -- Neovim, it was set by somebody, and counts)
+        local neovims = ev.match == "modified" and vim.v.option_new == true and vim.fn.has("nvim-0.13") == 1
+        if not neovims then
           options_set[#options_set + 1] = ev.match
         end
       end,
@@ -615,11 +617,12 @@ lib.run(function(t)
     vim.wait(2000, function()
       return #watched_server.asked() > asked_before
     end, 5)
-    check(
-      name("told of a change by an event that names another buffer, the server is asked about the document's"),
-      { vim.api.nvim_get_current_buf() ~= watched, #watched_server.asked() - asked_before },
-      { true, 1 }
-    )
+    check(name("told of a change by an event that names another buffer, the server is asked about the document's"), {
+      vim.api.nvim_get_current_buf() ~= watched,
+      vim.tbl_map(function(request)
+        return request.params.textDocument.uri
+      end, vim.list_slice(watched_server.asked(), asked_before + 1)),
+    }, { true, { vim.uri_from_bufnr(watched) } })
     vim.cmd("bwipeout!")
 
     -- a first answer while typing: what follows it waits as well
