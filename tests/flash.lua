@@ -233,6 +233,19 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
     "func h( ... ) (in" .. after[1]:match("8:3=(%a)") .. ", error) {",
     "func h( ... ) " .. before[1]:match("8:3=(%a)") .. "int, error) {",
   })
+  -- three matches on one fold line: each has a label of its own (flash by
+  -- itself labels one match a fold)
+  local rs = session.lua("return Search({ pattern = 'r', labels = 'abcdefghijklmnop' })")[1]
+  session.lua("St:hide()")
+  local on_line, distinct = {}, {}
+  for at, l in (" " .. rs):gmatch(" (8:%d+)=(%a)") do
+    on_line[#on_line + 1] = at
+    distinct[l] = true
+  end
+  check("every match on a fold line has a label of its own", { on_line, vim.tbl_count(distinct) }, {
+    { "8:9", "8:10", "8:12" },
+    3,
+  })
   -- switched off: flash on its own labels the fold once, at its first
   -- line, and opens the fold on the jump
   session.lua([[require("crease").setup({ integrations = { flash = false } })]])
