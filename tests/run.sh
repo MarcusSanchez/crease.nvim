@@ -72,6 +72,12 @@ nvim_pid=
 # and what it runs itself do not.
 sweep() {
   local line pid=
+  # (as with the removal below: nothing is stopped by a name that was
+  # not made here. An empty one would be the start of every directory.)
+  case $work in
+    */crease-tests.*) ;;
+    *) return 0 ;;
+  esac
   if command -v lsof >/dev/null 2>&1; then
     lsof -a -d cwd -Fpn 2>/dev/null
   else

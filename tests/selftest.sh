@@ -35,7 +35,7 @@ for tool in nvim bash dirname mktemp seq sleep grep sed awk head cp mkdir rm pgr
 done
 
 export CREASE_TEST_SUITES="$here/selftest"
-export CREASE_TEST_PLAIN="pass fail error empty syntax nobody twice prints callback late leave deadline spin spin_child spin_grandchild leave_grandchild skip skip_part breaks silenced own_dirs wait needs_bench child_noisy child_status child_left child_spin child_kept child_expected child_unfailing child_other own_kept"
+export CREASE_TEST_PLAIN="pass fail error empty syntax nobody twice prints callback late leave deadline spin spin_child spin_grandchild leave_grandchild after_grandchild skip skip_part breaks silenced own_dirs wait needs_bench child_noisy child_status child_left child_spin child_kept child_expected child_unfailing child_other own_kept"
 export CREASE_TEST_BENCH="b_plain b_write b_zread b_unknown b_server"
 unset CREASE_TEST_NO_SKIP CREASE_TEST_LIMIT
 ok=0 bad=0
@@ -146,6 +146,8 @@ check "and that one is not left running either" gone "$mine/grandchild.pid"
 CREASE_SELFTEST_PID="$mine/left_grandchild.pid" runner leave_grandchild
 expect "a suite that finishes with such a process running" 0 "1 passed, 0 failed, 0 skipped"
 check "which is stopped for it" gone "$mine/left_grandchild.pid"
+CREASE_SELFTEST_PID="$mine/between.pid" runner leave_grandchild after_grandchild
+expect "and stopped before the next suite of the run begins" 0 "2 passed, 0 failed, 0 skipped"
 
 # a suite's child Neovim is held to the same rules
 runner child_noisy
@@ -246,6 +248,17 @@ for signal in TERM HUP; do
   check "its Neovim and the suite's own process are not left running" gone "$CREASE_SELFTEST_PID"
   check "its work directory is removed" no_work_dirs "$mine/tmp"
 done
+
+# and what the suite's own process started in its turn
+export CREASE_SELFTEST_PID="$mine/interrupted_grandchild.pid"
+(cd "$mine/cwd" && TMPDIR="$mine/tmp" exec "$runner" spin_grandchild >/dev/null 2>&1) &
+runner_pid=$!
+for _ in $(seq 1 100); do [[ -s $CREASE_SELFTEST_PID ]] && break; sleep 0.1; done
+kill -TERM "$runner_pid" 2>/dev/null
+wait "$runner_pid" 2>/dev/null
+status=$? output=
+expect "a run interrupted while a process runs that a suite's own process started" 130
+check "does not leave that one running" gone "$CREASE_SELFTEST_PID"
 
 # no usable temporary directory: it stops, and removes nothing
 touch "$mine/cwd/still-here"
