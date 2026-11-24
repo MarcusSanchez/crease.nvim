@@ -187,9 +187,76 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
       }, opts or {}))
       local labels = {}
       for _, m in ipairs(St.results) do
-        labels[#labels + 1] = m.pos[1] .. ":" .. m.pos[2] .. "=" .. tostring(m.label)
+        labels[#labels + 1] = m.pos[1] .. ":" .. m.pos[2] .. "=" .. (m.label or "-")
       end
       return { table.concat(labels, " "), (vim.fn.foldtextresult(5):gsub(" +$", "")) }
+    end
+    function At()
+      local c = vim.api.nvim_win_get_cursor(0)
+      return c[1] .. ":" .. c[2]
+    end
+    -- a file with no fold: an x on every fifth line, and one in the first
+    function Plain()
+      vim.cmd("silent! only | silent! %%bwipeout!")
+      local lines = { "abxdef q" }
+      for i = 2, 100 do
+        lines[i] = i %% 5 == 0 and "line x " .. i or "line " .. i
+      end
+      vim.fn.writefile(lines, "plain.txt")
+      vim.cmd.edit("plain.txt")
+    end
+    -- a window that folds by its differences, its folds not the plugin's
+    function Diffed()
+      vim.cmd("silent! only | silent! %%bwipeout!")
+      local lines = {}
+      for i = 1, 30 do
+        lines[i] = "item " .. i .. " = {"
+      end
+      vim.fn.writefile(lines, "diffed.txt")
+      vim.cmd.edit("diffed.txt")
+      vim.cmd("diffthis | vnew | setlocal buftype=nofile")
+      lines[20] = "another"
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+      vim.cmd("diffthis | wincmd p")
+      vim.api.nvim_win_set_cursor(0, { 15, 0 })
+    end
+    -- the pieces of the fold line at 5 drawn in a group, and its labels
+    function Marked(group)
+      local line, caret = require("crease.line"), require("crease.caret")
+      local win, buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
+      local labels = line.labels and line.labels(win, buf, 5)
+      local out = {}
+      for _, piece in ipairs(line.render(line.build(buf, 5, 8), caret.cell_at(win, buf, 5), 0, labels)) do
+        if vim.list_contains(type(piece[2]) == "table" and piece[2] or { piece[2] }, group) then
+          out[#out + 1] = piece[1]
+        end
+      end
+      return table.concat(out, "|")
+    end
+    -- each label on the fold line at 5 with its group, and the group
+    -- flash gives a label at that place: the current one's where the
+    -- label stands on a target of one character, a rainbow's where it
+    -- has one
+    function Labels()
+      local line = require("crease.line")
+      local win, buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
+      local cells = line.cells(line.build(buf, 5, 8))
+      local got, want, t = {}, {}, St.target
+      for cell, l in pairs(line.labels and line.labels(win, buf, 5) or {}) do
+        local at = cells[cell]
+        local on_target = t and at and t.pos == t.end_pos and t.pos[1] == at.lnum and t.pos[2] == at.col
+        got[#got + 1] = cell .. "=" .. l[1] .. "/" .. l[2]
+        local group = on_target and "FlashCurrent" or "FlashLabel"
+        if St.rainbow then
+          for _, m in ipairs(St.results) do
+            group = m.label == l[1] and St.rainbow:get(m) or group
+          end
+        end
+        want[#want + 1] = cell .. "=" .. l[1] .. "/" .. group
+      end
+      table.sort(got)
+      table.sort(want)
+      return { table.concat(got, " "), table.concat(want, " ") }
     end
   ]]):format(here, flash_dir, vim.inspect(sig))
   local session = lib.child({
@@ -252,12 +319,221 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   local own = session.lua("return Search()")
   session.lua("St:jump((...))", own[1]:match(" [5-8]:%d+=(%a)"))
   check("switched off, flash is on its own: no label in the fold line, and its jump opens the fold", {
-    own[2],
+    select(2, (" " .. own[1]):gsub(" [5-8]:%d+=%a", "")), -- (the labels flash gives the fold's matches: one)
     session.lua("return vim.fn.foldclosed(5)"),
-  }, { "func h( ... ) (int, error) {", -1 })
+  }, { 1, -1 })
+  session.lua("St:hide()")
+  session.lua([[require("crease").setup()]])
+
+  --- What `fn` leaves with the integration on, and with flash alone.
+  local function both(fn)
+    session.lua([[require("crease").setup()]])
+    local with = fn()
+    session.lua([[require("crease").setup({ integrations = { flash = false } })]])
+    local alone = fn()
+    session.lua([[require("crease").setup()]])
+    return with, alone
+  end
+  -- In a file with no fold flash's motions are flash's own: past the
+  -- screen's last line, back over where they began, and a t that has
+  -- nowhere to go.
+  local function walk()
+    local at = {}
+    local function keys(list)
+      session.typed("<Esc>")
+      for _, k in ipairs(list) do
+        session.typed(k)
+        at[#at + 1] = session.lua("return At()")
+      end
+    end
+    session.typed("<Esc>")
+    session.lua("Plain()")
+    keys({ "fx", ";", ";", ";", ";", ";", ";", ";" })
+    keys({ "G", "Fx", ",", "," })
+    session.typed("<Esc>")
+    session.lua("vim.api.nvim_win_set_cursor(0, { 1, 1 })")
+    keys({ "tx" })
+    session.typed("<Esc>")
+    return at
+  end
+  local with, alone = both(walk)
+  check("with no fold: flash alone goes on past the screen's end with ;, back past its start with , and t stays", {
+    alone[8],
+    alone[12],
+    alone[13],
+  }, { "35:5", "100:5", "1:1" })
+  check("with no fold: f, ;, F, , and t go as with flash alone", with, alone)
+  -- A window whose folds are not the plugin's: a match in a closed fold
+  -- is flash's own, labelled at the fold and opened by the jump.
+  local function diffed()
+    session.typed("<Esc>")
+    session.lua("Diffed()")
+    local found = session.lua("return Search({ pattern = 'item 5' })")[1]
+    session.lua("St:jump((...))", found:match("=(%a)"))
+    local left = { found, session.lua("return At()"), session.lua("return vim.fn.foldclosed(5)") }
+    session.lua("St:hide()")
+    return left
+  end
+  with, alone = both(diffed)
+  -- (and a match on the fold's own first line, which the fold line shows)
+  local function first_line()
+    session.typed("<Esc>")
+    session.lua("Diffed()")
+    local found = session.lua("return Search({ pattern = 'item 1 =' })")[1]
+    session.lua("St:jump((...))", found:match("=(%a)"))
+    local left = { found, session.lua("return At()"), session.lua("return vim.fn.foldclosed(1)") }
+    session.lua("St:hide()")
+    return left
+  end
+  local shown, shown_alone = both(first_line)
+  check("and so is one on that fold's first line", shown, shown_alone)
+  check("in a window that folds by its differences: flash alone finds the hidden match and its jump opens the fold", {
+    alone[1]:match("5:0=%a") ~= nil,
+    alone[2],
+    alone[3],
+  }, { true, "5:0", -1 })
+  check("in such a window a match in a closed fold is as with flash alone", with, alone)
+  -- Under an operator the jump is flash's own.
+  local function deleted()
+    session.typed("<Esc>")
+    session.lua("vim.cmd('silent! only | silent! %bwipeout!')")
+    session.lua("Open()")
+    session.typed("dfr")
+    return session.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)")
+  end
+  with, alone = both(deleted)
+  check("d f r from the fold line deletes what it deletes with flash alone", with, alone)
+  -- What is drawn on the fold line, as flash would draw it.
+  session.typed("<Esc>")
+  session.lua("vim.cmd('silent! only | silent! %bwipeout!')")
+  session.lua("Open()")
+  session.typed("fr")
+  -- (flash marks the other matches of the motion, where ; would go: the
+  -- two other r's, each where it is drawn, and not the fold's first
+  -- character)
+  check("after f r the other r's are marked where they are drawn, and the line reads as it did", {
+    session.lua("return Marked('FlashLabel')"),
+    session.lua("return (vim.fn.foldtextresult(5):gsub(' +$', ''))"),
+    session.lua("return At()"),
+  }, { "r|r", "func h( ... ) (int, error) {", "8:9" })
+  session.typed("<Esc>")
+  -- (the caret on the first r of `error`: the next r is the target, and
+  -- the first r's label stands on it)
+  session.lua(
+    "St = require('flash.state').new({ pattern = 'r', labels = 'abcdefghijklmnop', search = { multi_window = false, wrap = true, mode = 'exact' }, jump = { autojump = false } })"
+  )
+  local current = session.lua("return Labels()")
+  session.lua("St:hide()")
+  check("a label that stands on the target is drawn as the current one, as flash draws it", {
+    current[1],
+    current[1]:find("FlashCurrent", 1, true) ~= nil,
+  }, { current[2], true })
+  session.lua("Search({ label = { rainbow = { enabled = true } } })")
+  local rainbow = session.lua("return Labels()")
+  session.lua("St:hide()")
+  check("with rainbow labels, a label on the fold line has the colour flash gives its match", {
+    rainbow[1],
+    rainbow[1]:find("FlashLabel", 1, true) == nil and rainbow[1] ~= "",
+  }, { rainbow[2], true })
+  -- (the caret on the `t` of `(int`: the label of `in` would stand there)
+  session.lua("require('crease.caret').jump(vim.api.nvim_get_current_win(), 8, 5)")
+  session.lua("Search()")
+  local under = session.lua("return Labels()")[1]
+  session.lua("St:hide()")
+  check("no label is drawn where the cursor is, as flash draws none there", under, "")
+  -- A key of flash's that takes the next one: what it reads is its own.
+  session.typed("<Esc>")
+  session.lua("vim.cmd('silent! only | silent! %bwipeout!')")
+  session.lua("Open()")
+  session.typed("fn")
+  local sought = { session.lua("return At()"), session.lua("return vim.fn.foldclosed(5)") }
+  session.typed("<Esc>")
+  session.lua("vim.cmd('normal! zR'); vim.api.nvim_win_set_cursor(0, { 6, 1 })")
+  session.typed("zc")
+  session.typed("fziQ<Esc>")
+  check("flash's f: the n it looks for is no search, and a z it looks for no fold command", {
+    sought,
+    session.lua("return { vim.fn.getline(5), vim.fn.getline(6) }"),
+  }, { { "5:2", 5 }, { "Qfunc h(", "\ta int," } })
+  session.lua("vim.cmd('silent! undo')")
+  -- The caret switched off: there is nothing to put a jump on.
+  session.lua([[require("crease").setup({ caret = { enabled = false } })]])
+  session.lua("vim.cmd('silent! only | silent! %bwipeout!')")
+  session.lua("Open()")
+  session.lua("vim.api.nvim_win_set_cursor(0, { 1, 0 })")
+  local off = session.lua("return Search()")
+  session.lua("St:jump((...))", off[1]:match(" [5-8]:%d+=(%a)"))
+  check("the caret switched off: said, and flash is on its own (its jump opens the fold)", {
+    session.lua("return require('crease.integrations.flash').status"),
+    session.lua("return vim.fn.foldclosed(5)"),
+  }, { "the caret is switched off", -1 })
   session.lua("St:hide()")
   session.forget()
   session.stop()
+
+  -- Flash there from the start, in four ways.
+  local function started(lines)
+    local child = lib.child({ init = init .. lines })
+    local said = child.lua("return Said")
+    child.stop()
+    return said
+  end
+  check(
+    "integrations.flash = true with flash not loaded yet: loaded for it, and on",
+    started([[
+    require("crease").setup({ integrations = { flash = true } })
+    Said = { require("crease.integrations.flash").status, package.loaded.flash ~= nil }
+  ]]),
+    { "on", true }
+  )
+  check(
+    "integrations.flash = false from the start: nothing of flash is touched",
+    started([[
+    require("flash").setup({})
+    local theirs = { require("flash.config").get, require("flash.highlight").update, require("flash.jump")._jump }
+    require("crease").setup({ integrations = { flash = false } })
+    Said = {
+      require("crease.integrations.flash").status,
+      require("flash.config").get == theirs[1] and require("flash.highlight").update == theirs[2] and require("flash.jump")._jump == theirs[3],
+    }
+  ]]),
+    { "off", true }
+  )
+  check(
+    "flash's own setup() run with the hooks in, then switched off: flash's options are its own",
+    started([[
+    require("crease").setup({ integrations = { flash = true } })
+    require("flash").setup({})
+    local on = require("flash.config").get({}).matcher ~= nil
+    require("crease").setup({ integrations = { flash = false } })
+    local off = require("flash.config").get({})
+    Said = { on, off.matcher == nil, off.labeler == nil }
+  ]]),
+    { true, true, true }
+  )
+  check(
+    "each of flash's modes gets what is its: the jump the plugin's two, f its matcher, treesitter neither",
+    started([[
+    require("crease").setup()
+    require("flash").setup({})
+    require("crease.integrations.flash").setup()
+    local ours, State = require("crease.integrations.flash"), require("flash.state")
+    local function made(opts)
+      local st = State.new(opts)
+      local got = (st.opts.matcher == ours.matcher and "matcher " or "") .. (st.opts.labeler == ours.labeler and "labeler" or "")
+      st:hide()
+      return got
+    end
+    vim.fn.writefile({ "local function f(a)", "  return a", "end" }, "m.lua")
+    vim.cmd.edit("m.lua")
+    Said = {
+      made({ pattern = "a" }),
+      made({ mode = "char", pattern = "a", labeler = function() end }),
+      made({ mode = "treesitter", matcher = require("flash.plugins.treesitter").matcher, labeler = function() end }),
+    }
+  ]]),
+    { "matcher labeler", "matcher ", "" }
+  )
 
   -- A flash that is not as the hooks need it (its jump taken away before
   -- the plugin looks): nothing of flash is touched.

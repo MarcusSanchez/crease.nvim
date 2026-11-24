@@ -22,6 +22,13 @@ lib.run(function(t)
   local absent = { F.status, line.labels == nil }
   crease.setup({ integrations = { flash = true } })
   absent[#absent + 1] = F.status
+  vim.cmd("silent checkhealth crease")
+  local advice = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+  vim.cmd("bwipeout!")
+  check("the health check says flash is not installed, and not that its version is unknown", {
+    advice:find("flash: `integrations.flash` is on, and flash is not installed", 1, true) ~= nil,
+    advice:find("is not one the plugin knows", 1, true) ~= nil,
+  }, { true, false })
   crease.setup({ integrations = { flash = false } })
   absent[#absent + 1] = F.status
   check("with no flash: auto waits and says so, on says it is not installed, off is off", { absent, warned }, {
@@ -32,7 +39,7 @@ lib.run(function(t)
   -- a stand-in for flash: the modules the hooks stand on, each saying
   -- what was asked of it
   local dir = vim.fn.tempname()
-  vim.fn.mkdir(dir .. "/lua/flash", "p")
+  vim.fn.mkdir(dir .. "/lua/flash/search", "p")
   local function module(name, body)
     vim.fn.writefile(vim.split(body, "\n"), ("%s/lua/flash/%s.lua"):format(dir, name))
   end
@@ -64,9 +71,39 @@ lib.run(function(t)
   module(
     "search",
     [[
+    -- (as flash's: a search of a window, asked for the matches of a
+    -- stretch, and for the next one from a match)
     local M = {}
-    function M.new(_, state)
-      return { get = function() return vim.deepcopy(state.found) end }
+    M.__index = M
+    function M.new(win, state)
+      return setmetatable({ win = win, state = state }, M)
+    end
+    function M:get()
+      return vim.deepcopy(self.state.found)
+    end
+    function M:find(opts)
+      local found = self.state.found
+      for i, m in ipairs(found) do
+        if opts.match and m.pos[1] == opts.match.pos[1] and m.pos[2] == opts.match.pos[2] then
+          return vim.deepcopy(found[i % #found + 1])
+        end
+      end
+      return vim.deepcopy(found[1])
+    end
+    return M]]
+  )
+  module(
+    "search/matcher",
+    [[
+    local M = { made = 0 }
+    function M.from(fn)
+      M.made = M.made + 1
+      return function(win, state)
+        return { get = function(_, opts) return fn(win, state, opts) end }
+      end
+    end
+    function M.defaults(opts)
+      return vim.tbl_extend("force", { count = 1 }, opts or {})
     end
     return M]]
   )
@@ -74,12 +111,13 @@ lib.run(function(t)
     "labeler",
     [[
     local M = {}
-    function M.new()
+    function M.new(state)
       return { labeler = function()
-        -- as flash: one label a closed fold, by the first match in it
-        return function(matches)
+        -- as flash: one label a closed fold, by the first match in it;
+        -- and the matches are the state's, whatever it is handed
+        return function()
           local folds, n = {}, 0
-          for _, m in ipairs(matches) do
+          for _, m in ipairs(state.results) do
             if not (m.fold and folds[m.fold]) then
               n = n + 1
               m.label = ("abcdef"):sub(n, n)
@@ -173,11 +211,24 @@ lib.run(function(t)
   -- (two matches on one fold line: flash would label the first only)
   local two = { matches[2], vim.deepcopy(matches[2]) }
   two[2].pos, two[2].cell = { 2, 4 }, 5
+  state.results = two
   F.labeler(two, state)
   check("the labeler: every match on a drawn character has a label of its own", { two[1].label, two[2].label }, {
     "a",
     "b",
   })
+  -- flash is handed its own search for the plugin's matcher, and its own
+  -- wrapper for anybody else's: asked for the next match, the plugin's
+  -- passes by the one in hidden text
+  local Matcher = require("flash.search.matcher")
+  local made = Matcher.made
+  local next_one = Matcher.from(F.matcher)(win, state):find({ match = matches[2] })
+  local theirs_still = Matcher.from(own)
+  check("the plugin's matcher is flash's search with the folds seen: the next match passes hidden text by", {
+    next_one and next_one.pos,
+    Matcher.made - made,
+    type(theirs_still),
+  }, { { 1, 0 }, 1, "function" })
   state.results = { matches[1], matches[2] }
   matches[1].label, matches[2].label = "x", "y"
   Highlight.update(state)

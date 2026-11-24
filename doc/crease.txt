@@ -208,7 +208,9 @@ cursor's character where the fold line shows it, else on the line's first.
 The place the cursor had is kept, as Vim keeps it. A fold command typed
 while the caret has not been moved acts from that place: `zo` after `zc`
 comes back to it, and `2zo` after `zC` opens the two levels around it. Once
-the caret is moved, or the text changed, the place is the caret's.
+the caret is moved or an edit is made on it, or the cursor has left the fold,
+the place is the caret's. An Ex command (`:foldopen`) is no key, and acts
+where the caret is.
 
 They count as Vim's own keys do, and on a line in no region they say what
 Vim says (`E490: No fold found`). With folding switched off (`zn`) they
@@ -626,6 +628,11 @@ a fold, at the fold line's first column, and opens the fold on the jump.)
 
 Nothing is to be given to flash for it: the plugin puts its matcher, its
 labeler and its label format into flash's options wherever none was given.
+The matcher is flash's own search, with the folds seen as they are drawn:
+in a file with no closed fold flash is as it is without the plugin. So it is
+in a window whose folds are not drawn by the plugin (a diff), and everywhere
+while the caret is switched off: there a match in a closed fold is flash's
+own, labelled at the fold and opened by the jump.
 
 `integrations.flash`    "auto": on once flash is loaded, whenever that is:
                         by the end of startup, or later when lazy.nvim says

@@ -50,10 +50,19 @@ function M.check()
   end
   -- flash: whether its matches on a fold line are the drawn line's
   local flash = require("crease.integrations.flash").status
+  local quiet = {
+    off = "switched off (`integrations.flash`)",
+    ["the caret is switched off"] = "on its own, since the caret is switched off",
+    ["flash is not loaded"] = "not loaded",
+  }
   if flash == "on" then
     vim.health.ok("flash: matches on a closed fold are the fold line's, labelled there")
-  elseif flash == "off" or flash == "flash is not loaded" or flash == nil then
-    vim.health.info("flash: " .. (flash == "off" and "switched off (`integrations.flash`)" or "not loaded"))
+  elseif flash == nil or quiet[flash] then
+    vim.health.info("flash: " .. (quiet[flash] or "not loaded"))
+  elseif flash == "flash is not installed" then
+    vim.health.warn("flash: `integrations.flash` is on, and flash is not installed", {
+      'Install flash.nvim, or leave the option at "auto".',
+    })
   else
     vim.health.warn(("flash: not hooked into, since %s; on a closed fold flash is on its own"):format(flash), {
       "This version of flash is not one the plugin knows: please report it.",

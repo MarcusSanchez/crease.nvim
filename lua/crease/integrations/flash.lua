@@ -42,38 +42,99 @@ local function cell_for(cells, lnum, col)
   end
 end
 
---- Flash's default matcher with every closed fold seen as its drawn line:
---- a match on a drawn character keeps its cell (`cell`) and the fold it's
---- drawn for (`drawn`); one in the hidden text is dropped.
+--- Whether the folds of a window are drawn the plugin's way, with a caret
+--- to put on them. In any other window (the caret switched off, a diff, a
+--- fold line of Vim's own) a match is flash's, as flash finds it.
+local function ours(win)
+  return require("crease.config").options.caret.enabled and vim.wo[win].foldtext == require("crease.options").foldtext
+end
+
+--- A match as flash is to see it: one on a drawn character of a closed
+--- fold with its cell (`cell`) and the fold it is drawn for (`drawn`);
+--- nil for one in the hidden text; any other as it is.
+---@param folds table<integer, crease.flash.Drawn|false> the closed folds met so far, by first line
+---@param m Flash.Match
+---@return Flash.Match?
+local function seen(win, buf, folds, m)
+  local lnum = m.pos[1]
+  local start = api.nvim_win_call(win, function()
+    return vim.fn.foldclosed(lnum)
+  end)
+  if start == -1 or not ours(win) then
+    return m
+  end
+  if folds[start] == nil then
+    folds[start] = fold_at(win, buf, lnum) or false
+  end
+  local f = folds[start]
+  local cell = f and cell_for(f.cells, lnum, m.pos[2])
+  if cell then
+    m.cell, m.drawn = cell, f
+    return m
+  end
+end
+
+--- Flash's own search of a window, with every closed fold seen as its
+--- drawn line. It is flash's search still, so that what flash asks of it
+--- beyond the matches on the screen (the next match from here, wherever
+--- it is: `;` and `,`, a `t` that is there already) is answered as flash
+--- answers it; only a match in hidden text is passed by.
+---@param win integer
+---@param state Flash.State
+---@return Flash.Matcher
+local function searcher(win, state)
+  local Search = require("flash.search")
+  local search = Search.new(win, state)
+  local buf = api.nvim_win_get_buf(win)
+  function search:get(opts)
+    local folds, out = {}, {}
+    for _, m in ipairs(Search.get(self, opts)) do
+      out[#out + 1] = seen(win, buf, folds, m)
+    end
+    return out
+  end
+  function search:find(opts)
+    opts = require("flash.search.matcher").defaults(opts)
+    local folds = {}
+    if opts.count == 0 then
+      local m = Search.find(self, opts)
+      return m and seen(win, buf, folds, m)
+    end
+    -- the count is of matches that are drawn: on from each hidden one
+    local left, hidden = opts.count, {}
+    while true do
+      local m = Search.find(self, vim.tbl_extend("force", opts, { count = 1 }))
+      if not m then
+        return
+      end
+      local kept = seen(win, buf, folds, m)
+      if kept then
+        left, hidden = left - 1, {}
+        if left == 0 then
+          return kept
+        end
+      else
+        local at = m.pos[1] .. ":" .. m.pos[2]
+        if hidden[at] then
+          return -- (round the buffer, and every match is in hidden text)
+        end
+        hidden[at] = true
+      end
+      opts = vim.tbl_extend("force", opts, { match = m, current = false })
+    end
+  end
+  return search
+end
+
+--- The matcher put into flash's options, where none was given. As a
+--- function it gives the matches of a stretch; flash is handed the search
+--- above for it (see `install`).
 ---@param win integer
 ---@param state Flash.State
 ---@param opts? {from?: Pos, to?: Pos}
 ---@return Flash.Match[]
 function M.matcher(win, state, opts)
-  local search = require("flash.search").new(win, state)
-  local buf = api.nvim_win_get_buf(win)
-  local folds = {} ---@type table<integer, crease.flash.Drawn|false> by first line
-  local out = {}
-  for _, m in ipairs(search:get(opts)) do
-    local lnum = m.pos[1]
-    local start = api.nvim_win_call(win, function()
-      return vim.fn.foldclosed(lnum)
-    end)
-    if start == -1 then
-      out[#out + 1] = m
-    else
-      if folds[start] == nil then
-        folds[start] = fold_at(win, buf, lnum) or false
-      end
-      local f = folds[start]
-      local cell = f and cell_for(f.cells, lnum, m.pos[2])
-      if cell then
-        m.cell, m.drawn = cell, f
-        out[#out + 1] = m
-      end
-    end
-  end
-  return out
+  return searcher(win, state):get(opts)
 end
 
 --- Flash's default labeler, with every match on a drawn character getting
@@ -130,12 +191,28 @@ function M.publish(state)
   local target = state.target
   for _, m in ipairs(state.results) do
     if m.cell and m.label and m.label ~= "" then
-      local hl = groups.label
-      if target and target.pos == m.pos and target.pos == target.end_pos then
-        hl = groups.current
-      end
+      local cursor = m.win == state.win and state.opts.jump.pos ~= "range" and api.nvim_win_get_cursor(m.win)
       local function put(cell)
         cell = math.max(1, math.min(cell, #m.drawn.cells + 1))
+        local at = m.drawn.cells[cell] -- (the place in the buffer the label stands on, if it stands on one)
+        -- as flash: no label where the cursor is; a rainbow's colour;
+        -- and the current one's where the label stands on a target of
+        -- one character
+        if at and cursor and cursor[1] == at.lnum and cursor[2] == at.col then
+          return
+        end
+        local hl = groups.label
+        if state.rainbow then
+          hl = state.rainbow:get(m)
+        elseif
+          target
+          and at
+          and target.pos == target.end_pos
+          and target.pos[1] == at.lnum
+          and target.pos[2] == at.col
+        then
+          hl = groups.current
+        end
         labels[m.win] = labels[m.win] or {}
         local per = labels[m.win][m.drawn.start] or {}
         labels[m.win][m.drawn.start] = per
@@ -177,7 +254,7 @@ local function jump(orig, match, state, opts)
   if api.nvim_get_mode().mode ~= "n" or state.opts.jump.pos ~= "start" or state.opts.jump.offset then
     return orig(match, state, opts)
   end
-  local f = fold_at(match.win, api.nvim_win_get_buf(match.win), match.pos[1])
+  local f = ours(match.win) and fold_at(match.win, api.nvim_win_get_buf(match.win), match.pos[1])
   if not (f and cell_for(f.cells, match.pos[1], match.pos[2])) then
     return orig(match, state, opts)
   end
@@ -191,8 +268,9 @@ end
 local installed, on = false, false
 
 --- What became of the integration, for the health check: nil if it was
---- never looked for, else "on", "off", "flash is not loaded", or what of
---- flash is not as the hooks need it.
+--- never looked for, else "on", "off", "the caret is switched off",
+--- "flash is not loaded", "flash is not installed", or what of flash is not
+--- as the hooks need it.
 ---@type string?
 M.status = nil
 
@@ -201,7 +279,8 @@ local needs = {
   ["flash.config"] = { "get", "setup" },
   ["flash.highlight"] = { "update", "clear" },
   ["flash.jump"] = { "_jump" },
-  ["flash.search"] = { "new" },
+  ["flash.search"] = { "new", "get", "find" },
+  ["flash.search.matcher"] = { "from", "defaults" },
   ["flash.labeler"] = { "new" },
 }
 
@@ -250,7 +329,26 @@ local function install()
     end
     return opts
   end
+  -- (flash wraps a matcher that is a function in a search of its own
+  -- making, which looks no further than the matches it was last given:
+  -- for the plugin's it is handed flash's search, with the folds seen)
+  local Matcher = require("flash.search.matcher")
+  local from = Matcher.from
+  Matcher.from = function(fn)
+    if fn == M.matcher then
+      return searcher
+    end
+    return from(fn)
+  end
   Highlight.update = function(state)
+    -- (flash notes the closed fold of every match, and draws what is in
+    -- one at the fold's first column: a match on a drawn character is
+    -- drawn where it is, whoever labelled it)
+    for _, m in ipairs(state.results or {}) do
+      if m.cell then
+        m.fold = nil
+      end
+    end
     update(state)
     M.publish(state) -- (switched off, no match has a cell: nothing is published)
   end
@@ -279,6 +377,10 @@ function M.setup()
   M.unpublish()
   if want == false then
     M.status = "off"
+    return
+  elseif not require("crease.config").options.caret.enabled then
+    -- (a jump has no caret to be put on: flash is on its own)
+    M.status = "the caret is switched off"
     return
   end
   local function try()
