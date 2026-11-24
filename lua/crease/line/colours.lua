@@ -118,19 +118,41 @@ local function captures(buf, lnum, line, layers)
   return colours
 end
 
+--- The extmarks on a line, those that began above it too, as Neovim
+--- gives them with their details.
+local function marks_on(buf, lnum)
+  return vim.api.nvim_buf_get_extmarks(buf, -1, { lnum - 1, 0 }, { lnum - 1, -1 }, { details = true, overlap = true })
+end
+
+--- Whether two readings of a line's extmarks would colour it alike: the
+--- same marks in the same places, each with the group, the end and the
+--- priority it had.
+local function same_marks(a, b)
+  if #a ~= #b then
+    return false
+  end
+  for i = 1, #a do
+    local x, y = a[i], b[i]
+    local dx, dy = x[4], y[4]
+    if x[1] ~= y[1] or x[2] ~= y[2] or x[3] ~= y[3] or dx.ns_id ~= dy.ns_id then
+      return false
+    elseif dx.hl_group ~= dy.hl_group or dx.end_row ~= dy.end_row or dx.end_col ~= dy.end_col then
+      return false
+    elseif dx.priority ~= dy.priority then
+      return false
+    end
+  end
+  return true
+end
+
 --- Add what extmarks colour on the line: rainbow brackets, a language
 --- server's semantic tokens, another plugin's marks. Each has its own
 --- priority, and may have begun on a line above. Only groups that set a
 --- colour for text: an underline (a diagnostic) cannot blank one.
 ---@param layers crease.line.Layer[]
+---@return table[] marks the extmarks read
 local function extmarks(buf, lnum, line, layers)
-  local marks = vim.api.nvim_buf_get_extmarks(
-    buf,
-    -1,
-    { lnum - 1, 0 },
-    { lnum - 1, -1 },
-    { details = true, overlap = true }
-  )
+  local marks = marks_on(buf, lnum)
   local coloured = {} ---@type table<string, boolean>
   for _, mark in ipairs(marks) do
     local row, scol, details = mark[2], mark[3], mark[4]
@@ -148,6 +170,17 @@ local function extmarks(buf, lnum, line, layers)
       end
     end
   end
+  return marks
+end
+
+--- What colours the buffer's text when it is open: "treesitter", or the
+--- name of Vim's syntax for it, or "" where nothing does.
+---@return string
+local function by(buf)
+  if treesitter_highlights(buf) then
+    return "treesitter"
+  end
+  return vim.g.syntax_on and vim.bo[buf].syntax or ""
 end
 
 local syntax_names = {} ---@type table<integer, string|false> a syntax group's id -> its name
@@ -181,13 +214,14 @@ end
 --- A line nothing colours is one flat piece.
 ---@param dim? table<integer, boolean> 1-based columns drawn dim (the brackets the fold hides behind)
 ---@return crease.line.Chunk[] chunks, table<integer, string> hl per byte column: its groups, lowest first
+---@return table[] marks the extmarks read on the line
 local function highlighted(buf, lnum, line, dim)
   local hl = {} ---@type table<integer, string> column (1-based) -> groups
   local layers = {} ---@type crease.line.Layer[]
   if not captures(buf, lnum, line, layers) then
     syntax(buf, lnum, line, hl)
   end
-  extmarks(buf, lnum, line, layers)
+  local marks = extmarks(buf, lnum, line, layers)
   -- laid on as the screen lays them: by priority, and of two alike the
   -- later one on top (an extmark over a capture)
   for index, layer in ipairs(layers) do
@@ -225,9 +259,9 @@ local function highlighted(buf, lnum, line, dim)
       from, cur = col, hl[col]
     end
   end
-  return chunks, hl
+  return chunks, hl, marks
 end
 
-M.highlighted = highlighted
+M.highlighted, M.marks_on, M.same_marks, M.by = highlighted, marks_on, same_marks, by
 
 return M

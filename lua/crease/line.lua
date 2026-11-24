@@ -28,7 +28,7 @@ local draw = require("crease.line.draw")
 local tree = require("crease.line.tree")
 local unparsed = tree.unparsed
 
-M.build, M.cells, M.render = build.build, draw.cells, draw.render
+M.build, M.forget, M.cells, M.render = build.build, build.forget, draw.cells, draw.render
 
 local text_set ---@type table? what `CreaseText` was last set to here
 
@@ -61,15 +61,33 @@ end
 --- clears them). A colourscheme's or a user's own definition stands.
 function M.setup()
   highlights()
+  M.forget() -- (what a language's fold line is may be another now)
   local group = vim.api.nvim_create_augroup("crease_line", { clear = true })
-  vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = highlights })
+  -- (which groups set a colour is another matter after either: every
+  -- fold line kept is forgotten)
+  local function recoloured()
+    highlights()
+    M.forget()
+  end
+  vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = recoloured })
   -- (Neovim's own colours follow 'background', and load no colourscheme for it)
-  vim.api.nvim_create_autocmd("OptionSet", { group = group, pattern = "background", callback = highlights })
-  -- (a parser may have been installed since: a file read again is asked again)
+  vim.api.nvim_create_autocmd("OptionSet", { group = group, pattern = "background", callback = recoloured })
+  -- (how wide some characters are drawn, in every buffer: it changes a
+  -- fold line with no change of the text)
+  vim.api.nvim_create_autocmd("OptionSet", {
+    group = group,
+    pattern = "ambiwidth",
+    callback = function()
+      M.forget()
+    end,
+  })
+  -- (a parser may have been installed since: a file read again is asked
+  -- again, and its fold lines are built again)
   vim.api.nvim_create_autocmd({ "FileType", "BufWipeout" }, {
     group = group,
     callback = function(ev)
       unparsed[ev.buf] = nil
+      M.forget(ev.buf)
     end,
   })
 end

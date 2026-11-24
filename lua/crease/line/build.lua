@@ -10,7 +10,21 @@ local colours = require("crease.line.colours")
 local shape = require("crease.line.shape")
 local tree = require("crease.line.tree")
 local slice, between, trimmed, dots = chunks_of.slice, chunks_of.between, chunks_of.trimmed, chunks_of.dots
-local highlighted = colours.highlighted
+local states = require("crease.state").states
+
+--- The lines a build under way has had coloured, each with the extmarks
+--- that were read on it then.
+local reading ---@type { [1]: integer, [2]: table[] }[]?
+
+--- A line of the buffer as chunks in its colours (colours.highlighted),
+--- noted for the build under way.
+local function highlighted(buf, lnum, line, dim)
+  local chunks, hl, marks = colours.highlighted(buf, lnum, line, dim)
+  if reading then
+    reading[#reading + 1] = { lnum, marks }
+  end
+  return chunks, hl
+end
 local pairs_of, unmatched_openers, closer = shape.pairs_of, shape.unmatched_openers, shape.closer
 local trailing_openers, hidden_brackets = shape.trailing_openers, shape.hidden_brackets
 local continues, closes = shape.continues, shape.closes
@@ -426,8 +440,7 @@ end
 --- shapes of their own, and a language may have one (Go's error check);
 --- everything else is the walk through the fold's segments and the tail.
 ---@return crease.line.Chunk[]
-function M.build(buf, first_lnum, last_lnum)
-  buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
+local function construct(buf, first_lnum, last_lnum)
   local function line_at(lnum)
     return vim.api.nvim_buf_get_lines(buf, lnum - 1, lnum, false)[1] or ""
   end
@@ -443,6 +456,84 @@ function M.build(buf, first_lnum, last_lnum)
   }
   local own = languages.line(f.filetype)
   return imports(f) or block_comment(f) or (own and own(f, highlighted)) or tail(f, walk(f))
+end
+
+---@class crease.line.Kept the fold lines built for a buffer as it stands
+---@field tick integer the buffer's changedtick
+---@field levels table? the levels of the server's folds, the very table: an answer makes new folds and new levels with no change of text
+---@field by string what colours the buffer (colours.by)
+---@field filetype string its filetype: whose fold line it is, and whose parser
+---@field tabstop integer how wide its tabs are drawn
+---@field vartabstop string
+---@field lines table<string, { chunks: crease.line.Chunk[], read: { [1]: integer, [2]: table[] }[] }> by "first:last"
+
+local kept = {} ---@type table<integer, crease.line.Kept>
+
+--- The fold line for lines first_lnum..last_lnum of the buffer (see
+--- construct). It is built once and handed out again, the very table, as
+--- long as nothing it was built from is another: the buffer's text, its
+--- folds, what colours it, and the extmarks on the lines it was coloured
+--- from, which come and go with no change of text (a server's semantic
+--- tokens) and are read again each time; and its filetype and the width
+--- of its tabs, which may be set with no event. Nobody changes a line
+--- handed out. Colours and options that change with no word to the
+--- buffer have the lines forgotten (M.forget).
+---@return crease.line.Chunk[]
+function M.build(buf, first_lnum, last_lnum)
+  buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
+  local st = states[buf]
+  local tick, levels = vim.api.nvim_buf_get_changedtick(buf), st and st.levels
+  local by, filetype = colours.by(buf), vim.bo[buf].filetype
+  local tabstop, vartabstop = vim.bo[buf].tabstop, vim.bo[buf].vartabstop
+  local k = kept[buf]
+  local stood = k and k.tick == tick and k.levels == levels and k.by == by and k.filetype == filetype
+  if not (stood and k.tabstop == tabstop and k.vartabstop == vartabstop) then
+    k = { tick = tick, levels = levels, by = by, filetype = filetype, lines = {} }
+    k.tabstop, k.vartabstop = tabstop, vartabstop
+    kept[buf] = k
+  end
+  local key = first_lnum .. ":" .. last_lnum
+  local line = k.lines[key]
+  if line then
+    local stands = true
+    for _, read in ipairs(line.read) do
+      if not colours.same_marks(read[2], colours.marks_on(buf, read[1])) then
+        stands = false
+        break
+      end
+    end
+    if stands then
+      return line.chunks
+    end
+  end
+  reading = {}
+  local ok, chunks = pcall(construct, buf, first_lnum, last_lnum)
+  local read = reading
+  reading = nil
+  if not ok then
+    error(chunks, 0)
+  end
+  -- (a line coloured twice for one fold line is read once to see it stands)
+  local once, seen = {}, {}
+  for _, r in ipairs(read) do
+    if not seen[r[1]] then
+      seen[r[1]] = true
+      once[#once + 1] = r
+    end
+  end
+  k.lines[key] = { chunks = chunks, read = once }
+  return chunks
+end
+
+--- Forget the fold lines kept for a buffer, or for every buffer: what
+--- they were built from has changed in a way the buffer does not say (a
+--- colourscheme, an option).
+function M.forget(buf)
+  if buf then
+    kept[buf] = nil
+  else
+    kept = {}
+  end
 end
 
 return M
