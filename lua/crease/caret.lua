@@ -741,6 +741,9 @@ function M.motion(key, run, cross)
   local count = vim.v.count
   local typed = api.nvim_replace_termcodes(key, true, false, true)
   local name = vim.fn.keytrans(typed)
+  if name == "<Bar>" then
+    name = "|" -- (one name for the bar on every Neovim: a later one spells it out)
+  end
   carried = true -- (a motion of the user's own is taken to have been)
   run = run
     or function()

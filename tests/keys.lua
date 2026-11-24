@@ -16,7 +16,9 @@ lib.run(function(t)
     local found = {}
     for _, m in ipairs(vim.api.nvim_get_keymap(mode or "n")) do
       if (m.desc or ""):find("^crease: ") then
-        found[#found + 1] = vim.fn.keytrans(vim.api.nvim_replace_termcodes(m.lhs, true, true, true))
+        -- (the bar by one name: a later Neovim spells it out)
+        local key = vim.fn.keytrans(vim.api.nvim_replace_termcodes(m.lhs, true, true, true))
+        found[#found + 1] = key == "<Bar>" and "|" or key
       end
     end
     table.sort(found)
