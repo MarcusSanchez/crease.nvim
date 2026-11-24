@@ -188,6 +188,33 @@ lib.suite({}, function(t)
       spans(ranges.ranges(0)),
       ranges.kind(0, 1, 2),
     }, { "cpp", "1..2 4..6 8..10", "imports" })
+    -- what a tree adds is kept for a text, and is another language's
+    -- matter once the buffer is another language's: the same text told to
+    -- be C (with no event, and no change of the text) is read by C's
+    -- queries at the next answer
+    -- (counted: the queries for what C adds, asked for by their text.
+    -- Making a parser for the buffer reads queries of the language's own.)
+    local for_c = require("crease.languages").supplement("c", "c")
+    local parse, parsed = vim.treesitter.query.parse, 0
+    vim.treesitter.query.parse = function(lang, text)
+      if text == for_c.nodes or (for_c.runs and text == for_c.runs.query) then
+        parsed = parsed + 1
+      end
+      return parse(lang, text)
+    end
+    local buf = vim.api.nvim_get_current_buf()
+    local st = require("crease.state").states[buf]
+    require("crease.server").apply(buf, st)
+    local same_language = parsed
+    vim.cmd("noautocmd setlocal filetype=c")
+    require("crease.server").apply(buf, st)
+    vim.treesitter.query.parse = parse
+    check("c++, then the same text as C: the tree is not read again for C++, and is for C", {
+      same_language,
+      parsed > 0,
+      spans(ranges.ranges(0)),
+    }, { 0, true, "1..2 4..6 8..10" })
+    vim.cmd("noautocmd setlocal filetype=cpp")
   end
   -- a region of treesitter's that crosses a range of the server's is no
   -- fold: Vim holds no two that cross. (Staged: a range of the server's

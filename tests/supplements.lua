@@ -116,6 +116,18 @@ lib.run(function(t)
   buf = open("c", { MAIN, { 13, 15 }, { 0, 2 } })
   check("regions the server names too are there once", known(), "1..3 5..9 13..18 14..16")
 
+  -- another answer for the same text: the tree is not gone through again
+  local parse, parsed = vim.treesitter.query.parse, 0
+  vim.treesitter.query.parse = function(...)
+    parsed = parsed + 1
+    return parse(...)
+  end
+  require("crease.server").apply(buf, require("crease.state").states[buf])
+  check("an answer for a text whose tree has been read: it is not read again, and the folds are the same", {
+    parsed,
+    known(),
+  }, { 0, "1..3 5..9 13..18 14..16" })
+
   -- the server's answer changes, the text changes: treesitter is asked again
   local asked = #server.asked()
   vim.api.nvim_buf_set_lines(buf, 3, 3, false, { "#include <math.h>" })
@@ -128,6 +140,8 @@ lib.run(function(t)
     known(),
     ranges.kind(0, 1, 4),
   }, { "1..4 6..10 14..19 15..17", "imports" })
+  check("and for the changed text the tree is read again", parsed > 0, true)
+  vim.treesitter.query.parse = parse
 
   -- nothing from the server at all: the buffer is not the server's, and
   -- treesitter's own folds for C stay (its additions alone would leave

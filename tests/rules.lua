@@ -29,6 +29,15 @@ lib.run(function(t)
   }) do
     check("a bracket in " .. case[1] .. " isn't counted", shapes({ { 0, 1 } }, { case[2], "    1,", ")" }), "1..3")
   end
+  -- a line that lies in two ranges is asked for twice within one answer,
+  -- as the later line of one and the first of the other: it is read as
+  -- code both times. The bracket in its string counted the second time,
+  -- the inner call would grow onto the outer one's `)`.
+  check(
+    "a line in two ranges is read as code for each: the bracket in its string counts for neither",
+    shapes({ { 0, 2 }, { 1, 2 } }, { "f(", '  g("(",', "    1)", ")", "last" }),
+    "1..4 2..3"
+  )
   -- what is a string and what a comment is a language's own. One range
   -- from the first line to the line before the last, as a server stops
   -- short of the closer: it grows onto the last line unless something that

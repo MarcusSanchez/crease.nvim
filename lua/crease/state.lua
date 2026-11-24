@@ -14,6 +14,7 @@ local normalise = require("crease.normalise")
 ---@field answers table<integer, lsp.FoldingRange[]> each server's last answer, by client id, as far as usable; moved with the lines since
 ---@field edits integer how many changes the text has seen: an answer asked for before the last one is for another text
 ---@field asking table<integer, integer>? by client id, the text (as `edits` counts them) a server is about to be asked about again
+---@field added { tick: integer, lang: string, spec: table, ranges: lsp.FoldingRange[] }? what the syntax tree adds to the servers' folds, for the text it was read from
 
 local states = {} ---@type table<integer, crease.State>
 

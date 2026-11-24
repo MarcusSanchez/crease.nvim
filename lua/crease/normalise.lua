@@ -50,7 +50,7 @@ local M = {}
 --- `'\n'`).
 ---@param text string
 ---@param syn crease.Syntax
-local function code(text, syn)
+local function stripped(text, syn)
   local at = text:find(syn.marks)
   if not at then
     return text
@@ -132,6 +132,35 @@ local function code(text, syn)
   return table.concat(out)
 end
 
+--- What the lines of the answer being normalised have been found to hold.
+--- A line lies in every range around it, and each range asks the same
+--- things of it: they are worked out once for an answer. All of them
+--- follow from the line's text and the language alone.
+---@class crease.Once
+---@field lines string[] the answer's lines: what is kept by row is theirs
+---@field syn crease.Syntax and by this syntax
+---@field kw table? and these keywords
+---@field code table<string, string> a line's text -> its code
+---@field left table<string, integer> a line's code -> what it leaves open
+---@field net table<integer, integer> a row -> its openers less its closers
+---@field tags table<string, table<integer, integer>> an element's name -> a row -> how many it opens less how many it closes
+local once ---@type crease.Once?
+
+--- A line's code (stripped), once for an answer.
+---@param text string
+---@param syn crease.Syntax
+local function code(text, syn)
+  if not (once and once.syn == syn) then
+    return stripped(text, syn)
+  end
+  local known = once.code[text]
+  if not known then
+    known = stripped(text, syn)
+    once.code[text] = known
+  end
+  return known
+end
+
 --- The same, of a line in a file of the filetype: for the fold line, which
 --- asks of a line's code what it leaves open.
 ---@param text string
@@ -206,29 +235,42 @@ end
 local function open_elements(lines, first, last, name)
   local opener = name == "" and "<>" or ("<" .. vim.pesc(name) .. "%f[^%w%.%-_]")
   local closer = "</" .. name .. ">"
+  local rows = once and once.lines == lines and once.tags or nil
+  if rows then
+    rows[name] = rows[name] or {}
+    rows = rows[name]
+  end
   local open = 0
   for row = first, last do
-    local text = (lines[row + 1] or ""):gsub("%b{}", "")
-    local from = 1
-    while true do
-      local s, e = text:find(opener, from, name == "")
-      if not s then
-        break
+    local by = rows and rows[row]
+    if not by then
+      by = 0
+      local text = (lines[row + 1] or ""):gsub("%b{}", "")
+      local from = 1
+      while true do
+        local s, e = text:find(opener, from, name == "")
+        if not s then
+          break
+        end
+        if not text:sub(e + 1):match("^[^<>]*/>") then
+          by = by + 1
+        end
+        from = e + 1
       end
-      if not text:sub(e + 1):match("^[^<>]*/>") then
-        open = open + 1
+      from = 1
+      while true do
+        local _, e = text:find(closer, from, true)
+        if not e then
+          break
+        end
+        by = by - 1
+        from = e + 1
       end
-      from = e + 1
+      if rows then
+        rows[row] = by
+      end
     end
-    from = 1
-    while true do
-      local _, e = text:find(closer, from, true)
-      if not e then
-        break
-      end
-      open = open - 1
-      from = e + 1
-    end
+    open = open + by
   end
   return open
 end
@@ -330,6 +372,10 @@ end
 --- function()`): the count never falls below nothing.
 ---@param text string the line's code
 local function left_open(text, kw)
+  local known = once and once.kw == kw and once.left or nil
+  if known and known[text] then
+    return known[text]
+  end
   local marks = {} -- { column, 1 for what opens or -1 for what closes }
   for at, ch in text:gmatch("()([%(%[{%)%]}])") do
     marks[#marks + 1] = { at, (ch == "(" or ch == "[" or ch == "{") and 1 or -1 }
@@ -349,6 +395,9 @@ local function left_open(text, kw)
   for _, mark in ipairs(marks) do
     open = math.max(open + mark[2], 0)
   end
+  if known then
+    known[text] = open
+  end
   return open
 end
 
@@ -356,22 +405,31 @@ end
 --- line counted for what it leaves open: positive means the range hasn't
 --- closed yet.
 local function balance(lines, first, last, kw, syn)
+  local rows = once and once.lines == lines and once.syn == syn and once.kw == kw and once.net or nil
   local net = left_open(code(lines[first + 1] or "", syn), kw)
   for row = first + 1, last do
-    local text = code(lines[row + 1] or "", syn)
-    for ch in text:gmatch("[%(%[{%)%]}]") do
-      net = net + ((ch == "(" or ch == "[" or ch == "{") and 1 or -1)
-    end
-    if kw then
-      -- (whole names: `range_end` and `end1` hold no `end`)
-      for word in text:gmatch("%f[%w_][%a_][%w_]*") do
-        if kw.open[word] then
-          net = net + 1
-        elseif kw.close[word] then
-          net = net - 1
+    local by = rows and rows[row]
+    if not by then
+      by = 0
+      local text = code(lines[row + 1] or "", syn)
+      for ch in text:gmatch("[%(%[{%)%]}]") do
+        by = by + ((ch == "(" or ch == "[" or ch == "{") and 1 or -1)
+      end
+      if kw then
+        -- (whole names: `range_end` and `end1` hold no `end`)
+        for word in text:gmatch("%f[%w_][%a_][%w_]*") do
+          if kw.open[word] then
+            by = by + 1
+          elseif kw.close[word] then
+            by = by - 1
+          end
         end
       end
+      if rows then
+        rows[row] = by
+      end
     end
+    net = net + by
   end
   return net
 end
@@ -683,6 +741,7 @@ function M.normalize(ranges, lines, filetype)
       list[#list + 1] = { s = r.startLine, e = r.endLine, kind = r.kind, whole = r.whole }
     end
   end
+  once = { lines = lines, syn = syn, kw = kw, code = {}, left = {}, net = {}, tags = {} }
   grow(list, lines, kw, syn)
   list = uncrossed(list, lines) -- (after growth: a block takes its closer's line first)
   -- heads and bodies before chains: derived from a chain, a "head" would
@@ -690,6 +749,7 @@ function M.normalize(ranges, lines, filetype)
   -- of its last links, and Vim can't hold overlapping folds
   vim.list_extend(list, heads_and_bodies(list, lines, kw, syn))
   vim.list_extend(list, chains(list))
+  once = nil
   local out, seen = {}, {}
   for _, r in ipairs(list) do
     local key = r.s .. ":" .. r.e

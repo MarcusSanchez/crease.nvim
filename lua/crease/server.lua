@@ -39,7 +39,8 @@ local function captured_rows(buf, parser, lang, query_text)
   return out
 end
 
-local function treesitter_ranges(buf)
+---@param st crease.State the buffer's: what is read is kept on it
+local function treesitter_ranges(buf, st)
   local ok, parser = pcall(vim.treesitter.get_parser, buf, nil, { error = false })
   if not ok or not parser then
     return {}
@@ -48,6 +49,14 @@ local function treesitter_ranges(buf)
   local spec = languages.supplement(lang, vim.bo[buf].filetype)
   if not spec then
     return {}
+  end
+  -- (what a tree adds follows from the text, the language whose tree it
+  -- is and that language's queries: it is read once for a text, however
+  -- many answers come for it. A file just opened is answered for twice,
+  -- and every server by itself.)
+  local tick, had = api.nvim_buf_get_changedtick(buf), st.added
+  if had and had.tick == tick and had.lang == lang and had.spec == spec then
+    return had.ranges
   end
   parser:parse(true)
   local out = {}
@@ -74,6 +83,7 @@ local function treesitter_ranges(buf)
       end
     end
   end
+  st.added = { tick = tick, lang = lang, spec = spec, ranges = out }
   return out
 end
 
@@ -109,7 +119,7 @@ local function apply(buf, st)
     vim.list_extend(ranges, st.answers[id])
   end
   if #ranges > 0 then -- (what treesitter adds, it adds to a server's folds)
-    vim.list_extend(ranges, treesitter_ranges(buf))
+    vim.list_extend(ranges, treesitter_ranges(buf, st))
   end
   local first = st.levels == nil
   if #ranges == 0 then
