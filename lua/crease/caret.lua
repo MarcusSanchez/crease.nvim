@@ -31,6 +31,60 @@ local states = {} ---@type table<integer, crease.caret.State>
 --- own moved the cursor along the fold line. Until the caret arrives.
 local left = {} ---@type table<integer, crease.caret.State>
 
+--- Where the cursor was when a fold command closed a fold around it, by
+--- window. Vim keeps the cursor's place inside a closed fold, and its
+--- fold commands act from there (`zo` comes back to it, `2zo` opens the
+--- levels of that place); the caret takes the real cursor to the cell it
+--- stands on. So the place is kept here, and given back just before a fold
+--- command acts, as long as the caret has not been moved since. (The
+--- caret has moved when it is on another cell: a tab is several cells,
+--- all standing for one position of the cursor.) With it: where the
+--- caret was left, and the place's line and the buffer's length then (a
+--- write changes no text; what changes that line or the count of lines
+--- may have moved the place).
+---@class crease.caret.Home
+---@field win integer
+---@field buf integer
+---@field place { lnum: integer, col: integer, curswant: integer }
+---@field at integer[]
+---@field cell integer
+---@field lines integer
+---@field text string
+local homes = {} ---@type table<integer, crease.caret.Home>
+
+--- The place just given back, until the command it was given back for is
+--- done: if that leaves the cursor in a closed fold still (`zC`, then `zo`
+--- opens one level of three), the caret arrives on that fold's line and
+--- the place is kept for the next command.
+local resting ---@type crease.caret.Home?
+
+--- A place to keep, for the caret as it stands at `at`.
+---@return crease.caret.Home
+local function keep(win, buf, place, at)
+  return {
+    win = win,
+    buf = buf,
+    place = place,
+    at = at,
+    cell = states[win].cell,
+    lines = api.nvim_buf_line_count(buf),
+    text = api.nvim_buf_get_lines(buf, place.lnum - 1, place.lnum, false)[1],
+  }
+end
+
+--- Whether a kept place still stands, for a cursor on line `lnum`: in
+--- that buffer, in the closed fold that line is in, on a line that reads
+--- as it did.
+---@param h crease.caret.Home
+local function stands(buf, h, lnum)
+  local first, last = vim.fn.foldclosed(lnum), vim.fn.foldclosedend(lnum)
+  return h.buf == buf
+    and h.place.lnum >= first
+    and h.place.lnum <= last
+    and h.lines == api.nvim_buf_line_count(buf)
+    and h.text == api.nvim_buf_get_lines(buf, h.place.lnum - 1, h.place.lnum, false)[1]
+end
+
 --- Set to a function to see the caret's decisions (tests/probing).
 ---@type fun(msg: string)?
 M.trace = nil
@@ -796,6 +850,7 @@ local function arrive()
     -- one draws that fold line again to ask for it), and the line is
     -- drawn without the caret
     states[win] = nil
+    homes[win] = nil -- (the place goes with it: come back to, the fold is one the cursor arrived on)
     pcall(api.nvim__redraw, { win = win, range = { st.start - 1, st.stop }, valid = false })
     st = nil
   end
@@ -994,6 +1049,9 @@ end
 --- `.` is made to repeat it.
 ---@param reg string from register()
 local function apply(key, ch, count, reg)
+  -- (an edit made where the caret is: the place a fold command would go
+  -- back to is the caret's from here)
+  homes[api.nvim_get_current_win()] = nil
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   local lnum = api.nvim_win_get_cursor(win)[1]
   local start = active(win) and vim.fn.foldclosed(lnum) or -1
@@ -1267,60 +1325,40 @@ end
 
 -- api and setup ---------------------------------------------------------------------
 
---- Where the cursor was when a fold key closed a fold around it, by
---- window. Vim keeps the cursor's place inside a closed fold, and its
---- fold commands act from there (`zo` comes back to it, `2zo` opens the
---- levels of that place); the caret takes the real cursor to the cell it
---- stands on. So the place is kept here, and given back just before a fold
---- command acts, as long as the caret has not been moved since.
---- (The caret has moved when it is on another cell: a tab is several
---- cells, all standing for one position of the cursor.)
----@type table<integer, { buf: integer, tick: integer, place: table, at: integer[], cell: integer }>
-local homes = {}
-
---- The place just given back, until the command it was given back for is
---- done: if that leaves the cursor in a closed fold still (`zC`, then `zo`
---- opens one level of three), the caret arrives on that fold's line and
---- the place is kept for the next command.
----@type { win: integer, buf: integer, tick: integer, place: table }?
-local resting
-
---- Put the cursor back at that place, if the caret still stands where the
---- fold key left it, on a closed fold, over text that has not changed.
+--- Put the cursor back at its place, if the caret still stands where the
+--- fold command left it: on that cell, on a closed fold the place lies
+--- in, the place's line as it was.
 function M.home()
-  local win = api.nvim_get_current_win()
+  local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   local h = homes[win]
   homes[win] = nil
-  if not h or h.buf ~= api.nvim_get_current_buf() or h.tick ~= api.nvim_buf_get_changedtick(h.buf) then
-    return
-  end
   local c, st = api.nvim_win_get_cursor(win), states[win]
-  local unmoved = st ~= nil and st.cell == h.cell and c[1] == h.at[1] and c[2] == h.at[2]
-  if unmoved and vim.fn.foldclosed(c[1]) ~= -1 then
+  if h and st and st.cell == h.cell and c[1] == h.at[1] and c[2] == h.at[2] and stands(buf, h, c[1]) then
     vim.fn.winrestview(h.place)
-    resting = { win = win, buf = h.buf, tick = h.tick, place = h.place }
+    resting = h
   end
 end
 
 --- After the caret has arrived: the place a fold command has just acted
---- from is its fold's still, if the cursor is in a closed fold.
+--- from is its fold's still, if the cursor is in a closed fold that place
+--- lies in.
 local function rest()
-  local r = resting
+  local h = resting
   resting = nil
-  local win = api.nvim_get_current_win()
-  if not (r and r.win == win and states[win]) then
+  local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
+  if not (h and h.win == win and states[win]) then
     return
   end
   local at = api.nvim_win_get_cursor(win)
-  if r.buf == api.nvim_get_current_buf() and r.tick == api.nvim_buf_get_changedtick(r.buf) then
-    homes[win] = { buf = r.buf, tick = r.tick, place = r.place, at = at, cell = states[win].cell }
+  if stands(buf, h, at[1]) then
+    homes[win] = keep(win, buf, h.place, at)
   end
 end
 
 --- The fold commands of Vim's own that open at the cursor, by the key
 --- after `z`: before one is carried out the cursor is put back.
 local opens = {}
-for key in ("oOvRrnixXaA"):gmatch(".") do
+for key in ("oOvRnixXaA"):gmatch(".") do
   opens[key] = true
 end
 
@@ -1333,8 +1371,7 @@ function M.refresh(place)
   caret_at_cursor(win, buf)
   local at = api.nvim_win_get_cursor(win)
   if place and states[win] and vim.fn.foldclosed(at[1]) ~= -1 then
-    homes[win] =
-      { buf = buf, tick = api.nvim_buf_get_changedtick(buf), place = place, at = at, cell = states[win].cell }
+    homes[win] = keep(win, buf, place, at)
   end
 end
 
@@ -1403,6 +1440,7 @@ function M.setup()
     callback = function(ev)
       states[tonumber(ev.match)] = nil
       left[tonumber(ev.match)] = nil
+      homes[tonumber(ev.match)] = nil
     end,
   })
   -- the cursor comes back as soon as the caret is gone: moved off, the

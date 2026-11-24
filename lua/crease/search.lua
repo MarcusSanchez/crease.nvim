@@ -10,6 +10,7 @@ local M = {}
 
 local config = require("crease.config")
 local folds = require("crease.folds")
+local guard = require("crease.guard")
 
 ---@class crease.search.Visit the folds a search motion opened in a window
 ---@field buf integer
@@ -81,7 +82,9 @@ for key in ("fFtTrmq@'`\"[]"):gmatch(".") do
 end
 
 --- Every key as it is read, before it is run.
-local function read(key)
+---@param key string the key as it will be carried out
+---@param typed string what was typed for it, where a mapping stands between
+local function read(key, typed)
   local mode = vim.api.nvim_get_mode().mode
   local visual = mode:find("^[vV\22]") ~= nil
   if mode ~= "n" and not visual then
@@ -97,7 +100,8 @@ local function read(key)
     pending = after_g[k] and win or pending
   elseif was == "z" then
     if folds.fold_key and mode == "n" then
-      folds.fold_key(win, k)
+      -- (a watcher that raises is taken away by Neovim, for good)
+      guard.try("a fold command of Vim's, read", folds.fold_key, win, k)
     end
     if by_hand[k] then
       visits[win] = nil -- (a visited fold opened or closed by hand stays as it is put)
@@ -110,6 +114,10 @@ local function read(key)
     pending = win
   elseif k == "g" or k == "z" or takes[k] or (visual and (k == "i" or k == "a")) then
     before = k
+  elseif takes[vim.fn.keytrans(typed or "")] then
+    -- (the key is somebody's mapping of one that takes the next: what it
+    -- reads for itself is its own, as the key's is)
+    before = vim.fn.keytrans(typed)
   end
 end
 
