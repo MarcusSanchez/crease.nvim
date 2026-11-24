@@ -447,7 +447,12 @@ local function hide_cursor(win)
   if not color or (not shown_as and vim.o.guicursor == "") then
     return -- (no colour to hide it in; or no 'guicursor', and so no cursor of Vim's shaping to hide)
   end
-  api.nvim_set_hl(0, "CreaseHiddenCursor", { fg = color, bg = color })
+  -- (defined only when its colour is to be another: Vim draws every
+  -- window again when a group is defined, every fold line with it)
+  local now = api.nvim_get_hl(0, { name = "CreaseHiddenCursor" })
+  if now.fg ~= color or now.bg ~= color then
+    api.nvim_set_hl(0, "CreaseHiddenCursor", { fg = color, bg = color })
+  end
   if not shown_as then
     shown_as = vim.o.guicursor
     vim.o.guicursor = shown_as .. ",n:ver1-CreaseHiddenCursor"
@@ -498,7 +503,16 @@ function place(win, buf, start, stop, cells, target, curswant)
     elseif col >= from + width - margin then
       from = col - width + margin + 1
     end
-    vim.fn.winrestview({ curswant = curswant or col, leftcol = wraps and view.leftcol or from })
+    local left = wraps and view.leftcol or from
+    if left ~= view.leftcol then
+      -- (the window scrolls sideways: all of it is to be drawn again)
+      vim.fn.winrestview({ curswant = curswant or col, leftcol = left })
+    else
+      -- (the column a later j or k heads for, and nothing else:
+      -- winrestview() has Vim draw every line of the window again,
+      -- whatever it is given)
+      vim.fn.cursor({ cell.lnum, cell.col + 1, 0, (curswant or col) + 1 })
+    end
     shift = wraps and from or nil
   end)
   states[win] = {
@@ -514,7 +528,11 @@ function place(win, buf, start, stop, cells, target, curswant)
   if config.options.caret.hide_cursor then
     hide_cursor(win)
   end
-  pcall(api.nvim__redraw, { win = win, range = { start - 1, stop }, valid = false })
+  -- (the fold's own lines: with `valid` said, true or false, the whole
+  -- window is drawn again. Vim draws the row below a fold line it draws
+  -- as well, whatever lines it is given: a closed fold right below this
+  -- one is drawn with it.)
+  pcall(api.nvim__redraw, { win = win, range = { start - 1, stop } })
 end
 
 -- motions -------------------------------------------------------------------------
@@ -851,7 +869,7 @@ local function arrive()
     -- drawn without the caret
     states[win] = nil
     homes[win] = nil -- (the place goes with it: come back to, the fold is one the cursor arrived on)
-    pcall(api.nvim__redraw, { win = win, range = { st.start - 1, st.stop }, valid = false })
+    pcall(api.nvim__redraw, { win = win, range = { st.start - 1, st.stop } })
     st = nil
   end
   -- (the record cell_at() is about to drop, or dropped when the screen
@@ -1036,7 +1054,17 @@ local function plant(key, ch, reg, count)
   planting = false
   vim.fn.setpos("'[", from)
   vim.fn.setpos("']", to)
-  vim.fn.winrestview(view)
+  -- (only what the operator changed: winrestview() has Vim draw every
+  -- line of the window again, and off a fold the operator moves nothing.
+  -- The column the cursor heads for is a real one here, never the line's
+  -- end: the edit before this set it.)
+  local now = vim.fn.winsaveview()
+  local scrolled = now.topline ~= view.topline or now.leftcol ~= view.leftcol or now.skipcol ~= view.skipcol
+  if scrolled or now.topfill ~= view.topfill then
+    vim.fn.winrestview(view)
+  elseif now.lnum ~= view.lnum or now.col ~= view.col or now.coladd ~= view.coladd or now.curswant ~= view.curswant then
+    vim.fn.cursor({ view.lnum, view.col + 1, view.coladd, view.curswant + 1 })
+  end
 end
 
 --- x / X / r where the cursor is. On a caret the character it stands for

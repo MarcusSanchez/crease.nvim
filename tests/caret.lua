@@ -1807,5 +1807,78 @@ lib.run(function(t)
     keyed.lua("return vim.fn.getline(1)"),
   }, { false, "Zone two" })
   keyed.lua("vim.cmd('set noallowrevins norevins')")
+  -- A key draws the fold line the caret is on, or was on, and not the
+  -- window: the fold lines Vim asks for after each key, by their first
+  -- lines. Vim draws the row below a fold line it draws as well, so a
+  -- closed fold that touches the caret's from below is drawn with it: two
+  -- of the folds here touch (a server's: by indentation none do), and the
+  -- third, further down, is never drawn for a key on the first two.
+  keyed.typed("<Esc>")
+  keyed.lua(
+    [[
+      vim.cmd("silent! %bwipeout!")
+      vim.fn.writefile({ "top", "    a1", "    b1", "    a2", "    b2", "mid one", "    a3", "    b3", "end" }, "drawn.txt")
+      vim.cmd.edit("drawn.txt")
+      local standin = dofile(...)
+      local server = standin.new()
+      server.ranges = standin.ranges({ { 1, 2 }, { 3, 4 }, { 6, 7 } })
+      server.attach(0)
+      local buf = vim.api.nvim_get_current_buf()
+      vim.wait(2000, function()
+        return require("crease.ranges").has(buf)
+      end, 5)
+      vim.cmd("normal! zM")
+      vim.api.nvim_win_set_cursor(0, { 2, 0 })
+      vim.api.nvim_exec_autocmds("CursorMoved", {})
+      local crease = require("crease")
+      Fold_text, Drawn = crease.foldtext, {}
+      crease.foldtext = function(...)
+        Drawn[#Drawn + 1] = vim.v.foldstart
+        return Fold_text(...)
+      end
+    ]],
+    here .. "/server.lua"
+  )
+  check(
+    "the file for it: three closed folds, two of them touching",
+    keyed.lua([[
+    local closed = {}
+    for l = 1, 9 do
+      closed[l] = vim.fn.foldclosed(l) .. ":" .. vim.fn.foldclosedend(l)
+    end
+    return table.concat(closed, " ")
+  ]]),
+    "-1:-1 2:3 2:3 4:5 4:5 -1:-1 7:8 7:8 -1:-1"
+  )
+  local function drawn(keys)
+    keyed.lua("vim.cmd.redraw() Drawn = {}")
+    keyed.typed(keys)
+    keyed.lua("vim.cmd.redraw()")
+    local lines = keyed.lua("return Drawn")
+    table.sort(lines)
+    return table.concat(lines, " ") .. " at " .. keyed.lua("return Seen()")
+  end
+  check("typed: a key draws the caret's fold line, the one it left and a fold touching it from below, no other", {
+    drawn("l"),
+    drawn("w"),
+    drawn("j"),
+    drawn("l"),
+    drawn("j"),
+    drawn("x"),
+    drawn("j"),
+    drawn("h"),
+    drawn("k"),
+  }, {
+    "2 4 at 2:1 closed cell 2",
+    "2 4 at 2:4 closed cell 5",
+    "2 4 4 at 4:4 closed cell 5",
+    "4 at 4:5 closed cell 6",
+    "4 at 6:5 open cell -",
+    " at 6:5 open cell -",
+    "7 at 7:5 closed cell 6",
+    "7 at 7:4 closed cell 5",
+    "7 at 6:4 open cell -",
+  })
+  keyed.lua("require('crease').foldtext = Fold_text")
   keyed.stop()
 end)
