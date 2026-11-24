@@ -227,13 +227,29 @@ lib.run(function(t)
   check("the file's window is still the plugin's", child.lua(folding).now, plugins)
   child.lua("vim.bo.buftype = ''")
   check("and stays so when its buffer is said to be a file, which it is", child.lua(folding).now, plugins)
-  child.stop()
+  -- (Neovim 0.11's own directory browser keeps a session with no screen
+  -- from leaving cleanly once it has listed a directory, this plugin
+  -- there or not: that, and nothing else, is let pass there)
+  local left, how = pcall(child.stop)
+  if not left and not (vim.fn.has("nvim-0.12") == 0 and tostring(how):find("did not quit cleanly", 1, true)) then
+    error(how, 0)
+  end
 
   -- filetype plugins that fold their own way, and stop --------------------------------------------------
 
-  -- (Neovim's for pkl switches syntax folding on, and takes it back when the filetype goes)
-  child = lib.child({ cwd = dir, init = setup, args = { "a.lua" } })
-  child.lua("vim.bo.filetype = 'pkl'")
+  -- (one of the suite's own, as Neovim's for pkl is from 0.12 on: it
+  -- switches syntax folding on, and takes it back when the filetype goes)
+  vim.fn.mkdir(dir .. "/runtime/ftplugin", "p")
+  vim.fn.writefile(
+    { "setlocal foldmethod=syntax", 'let b:undo_ftplugin = "setlocal foldmethod<"' },
+    dir .. "/runtime/ftplugin/ownfolds.vim"
+  )
+  child = lib.child({
+    cwd = dir,
+    init = ("vim.opt.runtimepath:prepend(%q)\n"):format(dir .. "/runtime") .. setup,
+    args = { "a.lua" },
+  })
+  child.lua("vim.bo.filetype = 'ownfolds'")
   check("a filetype plugin that folds its own way has the window", child.lua("return vim.wo.foldmethod"), "syntax")
   child.lua("vim.bo.filetype = 'go'")
   check("and when the filetype changes again, the plugin has it back", child.lua(folding).now, plugins)
