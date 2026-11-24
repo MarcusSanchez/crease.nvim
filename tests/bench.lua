@@ -19,6 +19,11 @@
 --  - nvim-treesitter itself: its plugin files tell Neovim which parser a
 --    filetype uses (typescriptreact is tsx, sh is bash).
 -- Without the variable the bench has the bundled parsers only.
+--
+-- Other plugins the suites are about come in the same way, from wherever
+-- they are kept: a copy of flash.nvim for the flash suite, and one of
+-- lazy.nvim for its check of flash loaded late. Neither is in this
+-- repository, and a suite whose plugin is not there is skipped.
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h")
 
 --- A path as a 'runtimepath' entry: the option is a comma-separated list.
