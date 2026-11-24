@@ -596,6 +596,26 @@ lib.run(function(t)
       { during, levels(watching) },
       { { "1..3 5..9 6..8", "111000000" }, all }
     )
+    -- (Neovim 0.11 says such a change with the current buffer for the
+    -- event's own: the buffer asked about is the document the server was
+    -- told of. Said here as 0.11 says it, on any Neovim.)
+    local asked_before = #watched_server.asked()
+    vim.api.nvim_exec_autocmds("LspNotify", {
+      modeline = false,
+      data = {
+        client_id = watched_server.client_id,
+        method = "textDocument/didChange",
+        params = { textDocument = { uri = vim.uri_from_bufnr(watched) } },
+      },
+    })
+    vim.wait(2000, function()
+      return #watched_server.asked() > asked_before
+    end, 5)
+    check(
+      name("told of a change by an event that names another buffer, the server is asked about the document's"),
+      { vim.api.nvim_get_current_buf() ~= watched, #watched_server.asked() - asked_before },
+      { true, 1 }
+    )
     vim.cmd("bwipeout!")
 
     -- a first answer while typing: what follows it waits as well

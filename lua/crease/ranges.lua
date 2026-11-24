@@ -181,10 +181,18 @@ end
 --- the text as it is now.
 local function told(ev)
   local m = ev.data.method
-  if (m == "textDocument/didChange" or m == "textDocument/didOpen") and states[ev.buf] then
+  if m ~= "textDocument/didChange" and m ~= "textDocument/didOpen" then
+    return
+  end
+  -- (the buffer is the document the server was told of. The event's own
+  -- buffer is the current one on Neovim 0.11, whichever buffer changed:
+  -- a file changed while another is current would keep its old folds.)
+  local document = ev.data.params and ev.data.params.textDocument
+  local buf = document and document.uri and vim.uri_to_bufnr(document.uri) or ev.buf
+  if states[buf] then
     local client = vim.lsp.get_client_by_id(ev.data.client_id)
-    if client and supports(client, ev.buf) then
-      ask(ev.buf, client)
+    if client and supports(client, buf) then
+      ask(buf, client)
     end
   end
 end
