@@ -199,6 +199,10 @@ own they are on `require("crease.ranges")`:
                         closes every region around the line.
 `close_all()`           Closes every region around the line.
 
+Mapped by hand, each does all its key does: the count is its argument
+(`toggle(vim.v.count1)`), and the caret and the cursor's place below are
+looked after by the function itself.
+
 A fold closed around the cursor has the caret (|crease-caret|): on the
 cursor's character where the fold line shows it, else on the line's first.
 The place the cursor had is kept, as Vim keeps it. A fold command typed

@@ -153,6 +153,9 @@ end
 --- commands switch it on. `act` is told if it was off: Vim takes every
 --- fold for open then, and a command that closes or opens closes.
 local function at_cursor(key, count, act)
+  -- (from the place the cursor had when a fold closed around it, as
+  -- Vim's own act from the cursor's; and that place is kept again)
+  local place = folds.acting and folds.acting()
   local buf, win = api.nvim_get_current_buf(), api.nvim_get_current_win()
   local lnum = api.nvim_win_get_cursor(win)[1]
   local st = states[buf]
@@ -160,14 +163,18 @@ local function at_cursor(key, count, act)
   -- that folds another way, by its differences say, has Vim's own key)
   local ours = vim.wo[win].foldmethod == "expr" and vim.wo[win].foldexpr == require("crease.options").foldexpr
   if not (st and st.levels and ours) then
-    return vims(key, count)
+    vims(key, count)
+  else
+    local off = not vim.wo.foldenable
+    if off then
+      vim.cmd("setlocal foldenable")
+    end
+    if act(buf, win, st, lnum, off) == false then
+      refuse("E490: No fold found")
+    end
   end
-  local off = not vim.wo.foldenable
-  if off then
-    vim.cmd("setlocal foldenable")
-  end
-  if act(buf, win, st, lnum, off) == false then
-    refuse("E490: No fold found")
+  if folds.acted then
+    folds.acted(place)
   end
 end
 

@@ -20,6 +20,15 @@ M.visiting = nil
 ---@type (fun(win: integer): boolean)?
 M.opening = nil
 
+--- Called by a fold command of the plugin's before it acts at the cursor,
+--- and after: whoever keeps a caret on fold lines sets these, to give the
+--- cursor back its place first (what is returned goes to the second), and
+--- to give a fold that closed around the cursor its caret.
+---@type (fun(): any)?
+M.acting = nil
+---@type fun(place: any)?
+M.acted = nil
+
 --- Told of a fold command of Vim's own typed in a window (`z` and the key
 --- after it), before it is carried out. Whoever has a place for the cursor
 --- to act from sets this, and whoever reads the keys calls it.

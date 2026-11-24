@@ -1360,13 +1360,21 @@ end
 function M.setup()
   local group = api.nvim_create_augroup("crease_caret", { clear = true })
   homes, resting = {}, nil
-  require("crease.folds").fold_key = config.options.caret.enabled
-      and function(win, key)
-        if opens[key] and win == api.nvim_get_current_win() then
-          M.home()
-        end
+  local folds = require("crease.folds")
+  folds.fold_key, folds.acting, folds.acted = nil, nil, nil
+  if config.options.caret.enabled then
+    folds.fold_key = function(win, key)
+      if opens[key] and win == api.nvim_get_current_win() then
+        M.home()
       end
-    or nil
+    end
+    folds.acting = function()
+      M.home()
+      local c = vim.fn.getcurpos()
+      return { lnum = c[2], col = c[3] - 1, curswant = c[5] - 1 }
+    end
+    folds.acted = M.refresh
+  end
   if not config.options.caret.enabled then
     -- switched off: the fold line draws no caret, Vim's cursor is its
     -- own again, and 'foldopen' has its `hor` back if it was taken

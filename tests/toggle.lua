@@ -245,6 +245,12 @@ lib.run(function(t)
   check("where there is nothing to fold, nothing closes", closed(), "")
   check("and that is said as Vim says it: its own error", nothing, "E490: No fold found")
   vim.cmd("normal! zR")
+  -- From here to the sweeps' end the fold commands are by themselves, with
+  -- nobody keeping a caret: a fold that closes around the cursor leaves
+  -- it where it is. (With the caret, the cursor goes to the fold line and
+  -- comes back when the fold is opened: the typed checks at the end.)
+  local acting, acted = folds.acting, folds.acted
+  folds.acting, folds.acted = nil, nil
   vim.api.nvim_win_set_cursor(0, { 13, 3 })
   ranges.toggle()
   check("the cursor stays where it was", vim.api.nvim_win_get_cursor(0), { 13, 3 })
@@ -412,6 +418,7 @@ lib.run(function(t)
     end
   end
   check("150 runs of eight toggles on lines picked at random", { tried, #wrong, wrong[1] }, { 1200, 0, nil })
+  folds.acting, folds.acted = acting, acted
   vim.cmd("normal! zR")
 
   -- a second window on the buffer: who has a shared line is the buffer's ---------------------------------
@@ -673,6 +680,24 @@ lib.run(function(t)
     session.lua("return vim.api.nvim_win_get_cursor(0)"),
     session.lua("return Closed()"),
   }, { { 2, 0 }, "3..6" })
+  -- (a key of the user's own, mapped by hand to the function: the same)
+  session.typed("<Esc>")
+  session.lua("Served(...)", nested, { { 1, 6 }, { 2, 5 }, { 3, 4 } })
+  session.lua([[
+    vim.keymap.set("n", ",d", function()
+      require("crease.ranges").toggle()
+      require("crease.caret").refresh()
+    end)
+    vim.fn.winrestview({ lnum = 5, col = 6, curswant = 9 })
+  ]])
+  session.typed(",d")
+  local folded = { session.lua("return vim.api.nvim_win_get_cursor(0)"), session.lua("return Closed()") }
+  session.typed(",d")
+  check("typed: a key mapped by hand to the toggle keeps the place as the plugin's own keys do", {
+    folded,
+    { session.lua("return vim.api.nvim_win_get_cursor(0)"), session.lua("return Closed()") },
+  }, { { { 4, 0 }, "4..5" }, { { 5, 6 }, "" } })
+  session.lua([[vim.keymap.del("n", ",d")]])
   -- (a fold opened by something that is no key: the place is not gone back to)
   session.typed("<Esc>")
   session.lua("Served(...)", nested, { { 1, 6 }, { 2, 5 }, { 3, 4 } })

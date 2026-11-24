@@ -36,17 +36,10 @@ local function name(lhs)
   return vim.fn.keytrans(vim.api.nvim_replace_termcodes(lhs, true, true, true))
 end
 
---- The fold command a key is mapped to, with the count typed; a fold that
---- closes around the cursor gets the caret.
+--- The fold command a key is mapped to, with the count typed.
 ---@param command "toggle"|"close"|"toggle_all"|"close_all"
 function M.fold(command)
-  local caret = require("crease.caret")
-  -- (from the place the cursor had when a fold closed around it, as
-  -- Vim's own act from the cursor's; and that place is kept again)
-  caret.home()
-  local c = vim.fn.getcurpos()
   require("crease.ranges")[command](vim.v.count1)
-  caret.refresh({ lnum = c[2], col = c[3] - 1, curswant = c[5] - 1 })
 end
 
 --- The mappings every window has in Normal mode, by name.
