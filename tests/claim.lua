@@ -216,6 +216,11 @@ lib.run(function(t)
   check("a terminal is left alone", window(), { "terminal", "manual", "0" })
   child.lua("vim.cmd('bwipeout!') vim.cmd('split') vim.cmd('terminal true')")
   check("in a split too", window(), { "terminal", "manual", "0" })
+  -- (the directory browser of Neovim 0.11 writes its history as Neovim
+  -- leaves, which fails in a session with no screen and stops the exit
+  -- autocommands after it, this plugin there or not: it is told to keep
+  -- no history, and the child's leaving is judged as any other)
+  child.lua("vim.g.netrw_dirhistmax = 0")
   child.lua("vim.cmd('bwipeout!') vim.cmd('silent! only') vim.cmd('edit .')")
   check("a directory listing is left alone", {
     child.lua("return vim.fn.isdirectory(vim.fn.bufname()) == 1"),
@@ -227,13 +232,7 @@ lib.run(function(t)
   check("the file's window is still the plugin's", child.lua(folding).now, plugins)
   child.lua("vim.bo.buftype = ''")
   check("and stays so when its buffer is said to be a file, which it is", child.lua(folding).now, plugins)
-  -- (Neovim 0.11's own directory browser keeps a session with no screen
-  -- from leaving cleanly once it has listed a directory, this plugin
-  -- there or not: that, and nothing else, is let pass there)
-  local left, how = pcall(child.stop)
-  if not left and not (vim.fn.has("nvim-0.12") == 0 and tostring(how):find("did not quit cleanly", 1, true)) then
-    error(how, 0)
-  end
+  child.stop()
 
   -- filetype plugins that fold their own way, and stop --------------------------------------------------
 
