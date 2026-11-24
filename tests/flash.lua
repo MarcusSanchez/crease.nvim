@@ -123,6 +123,47 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   )
   st:hide()
   check("the label goes with flash", label(), "none")
+  -- (what a search costs is flash's labeler looking through the window
+  -- for the letters to leave out: once for a search, as with flash alone)
+  local Labeler = require("flash.labeler")
+  local skip, looked = Labeler.skip, 0
+  Labeler.skip = function(...)
+    looked = looked + 1
+    return skip(...)
+  end
+  require("flash.state").new({ pattern = "in", search = { multi_window = false, mode = "exact" } }):hide()
+  Labeler.skip = skip
+  check("a search has flash's labeler look through the window once", looked, 1)
+  -- (and it is one labeler for a search from its first letter to its
+  -- last: flash's remembers the labels it gave, so that a match keeps
+  -- its label as more is typed)
+  local typed = require("flash.state").new({
+    pattern = "e",
+    labels = "abcdefgh",
+    search = { multi_window = false, wrap = true, mode = "exact" },
+    jump = { autojump = false },
+  })
+  local function labels_of(state)
+    local out = {}
+    for _, m in ipairs(state.results) do
+      if m.label then
+        out[m.pos[1] .. ":" .. m.pos[2]] = m.label
+      end
+    end
+    return out
+  end
+  local gave = labels_of(typed)
+  typed:update({ pattern = "er" })
+  local kept, changed = 0, 0
+  for at, l in pairs(labels_of(typed)) do
+    if gave[at] == l then
+      kept = kept + 1
+    elseif gave[at] then
+      changed = changed + 1
+    end
+  end
+  typed:hide()
+  check("a match that is still one after another letter keeps the label it had", { kept > 0, changed }, { true, 0 })
   -- f and F: flash's motions from the caret, over the drawn line. Flash
   -- keeps such a motion's state for ; and , until the cursor moves on;
   -- keys fed say nothing of that, so it is said here

@@ -147,7 +147,22 @@ function M.labeler(matches, state)
       m.fold = nil
     end
   end
-  state._fold_labeler = state._fold_labeler or require("flash.labeler").new(state):labeler()
+  if not state._fold_labeler then
+    -- (made as flash makes its own: before the state has windows. Made
+    -- with them, the labeler looks through every window for the letters
+    -- to leave out as it is made, and again when it is asked for labels:
+    -- twice the work of a search, in every buffer.)
+    local wins = state.wins
+    state.wins = {}
+    local ok, labeler = pcall(function()
+      return require("flash.labeler").new(state):labeler()
+    end)
+    state.wins = wins
+    if not ok then
+      error(labeler, 0)
+    end
+    state._fold_labeler = labeler
+  end
   state._fold_labeler(matches, state)
 end
 
