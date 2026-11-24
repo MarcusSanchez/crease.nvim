@@ -567,6 +567,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
     end
     vim.fn.writefile({ "local function f(a)", "  return a", "end" }, "m.lua")
     vim.cmd.edit("m.lua")
+    vim.bo.filetype = "lua" -- (flash's treesitter mode warns of a buffer that has no parser)
     Said = {
       made({ pattern = "a" }),
       made({ mode = "char", pattern = "a", labeler = function() end }),
