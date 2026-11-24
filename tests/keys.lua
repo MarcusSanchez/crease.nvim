@@ -154,6 +154,10 @@ lib.run(function(t)
     left,
   }, { "mine", "b", nil, { "<Space>: the leader key", "w: b", "zc: mine" } })
   vim.cmd("silent checkhealth crease")
+  -- (a later Neovim writes the report after the command has returned)
+  vim.wait(2000, function()
+    return vim.api.nvim_buf_line_count(0) > 1
+  end, 5)
   local health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
   vim.cmd("silent! bwipeout!")
   check("the health check says which, and what holds each", {
@@ -195,6 +199,10 @@ lib.run(function(t)
   vim.keymap.del("n", "l")
   crease.setup({ keys = false })
   vim.cmd("silent checkhealth crease")
+  -- (a later Neovim writes the report after the command has returned)
+  vim.wait(2000, function()
+    return vim.api.nvim_buf_line_count(0) > 1
+  end, 5)
   health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
   vim.cmd("silent! bwipeout!")
   check("the health check says when no key is mapped", health:find("No key is mapped", 1, true) ~= nil, true)
@@ -412,6 +420,10 @@ lib.run(function(t)
   local function said(opts)
     crease.setup(opts)
     vim.cmd("silent checkhealth crease")
+    -- (a later Neovim writes the report after the command has returned)
+    vim.wait(2000, function()
+      return vim.api.nvim_buf_line_count(0) > 1
+    end, 5)
     local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
     vim.cmd("bwipeout!")
     return vim.tbl_map(

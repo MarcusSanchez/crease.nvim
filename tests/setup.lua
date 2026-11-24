@@ -195,6 +195,10 @@ lib.run(function(t)
   local function health()
     return child.lua([[
       vim.cmd("silent checkhealth crease")
+      -- (a later Neovim writes the report after the command has returned)
+      vim.wait(2000, function()
+        return vim.api.nvim_buf_line_count(0) > 1
+      end, 5)
       local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
       vim.cmd("bwipeout!")
       return { text:find("setup() has not been called", 1, true) ~= nil, text:find("setup() has been called", 1, true) ~= nil }

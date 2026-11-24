@@ -209,6 +209,10 @@ lib.run(function(t)
     true
   )
   vim.cmd("silent checkhealth crease")
+  -- (a later Neovim writes the report after the command has returned)
+  vim.wait(2000, function()
+    return vim.api.nvim_buf_line_count(0) > 1
+  end, 5)
   local health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
   check(":checkhealth shows it, and how often it happened", {
     health:find("the fold expression failed", 1, true) ~= nil,
@@ -232,6 +236,10 @@ lib.run(function(t)
     guard.errors["the fold expression"]:find("code = 7", 1, true) ~= nil,
   }, { 1, true, true })
   vim.cmd("silent checkhealth crease")
+  -- (a later Neovim writes the report after the command has returned)
+  vim.wait(2000, function()
+    return vim.api.nvim_buf_line_count(0) > 1
+  end, 5)
   health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
   check(":checkhealth can show that one as well", health:find("code = 7", 1, true) ~= nil, true)
   vim.cmd("bwipeout!")
