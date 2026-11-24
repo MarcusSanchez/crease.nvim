@@ -99,18 +99,27 @@ function M.child(opts)
   vim.wait(10000, function()
     return vim.rpcrequest(job, "nvim_get_vvar", "vim_did_enter") == 1
   end, 10)
-  -- A file named on the command line is announced as it is read, and
-  -- Neovim 0.11 keeps that among the messages: it is no word of the
+  -- A file that a session given on the command line reads is announced,
+  -- and Neovim 0.11 keeps that among the messages: it is no word of the
   -- child's own. (Anything else said while it started stays, and counts.)
   if opts.args then
-    local startup = vim.trim(vim.rpcrequest(job, "nvim_exec2", "messages", { output = true }).output)
-    local files_only = startup ~= ""
-    for _, line in ipairs(vim.split(startup, "\n")) do
-      files_only = files_only and line:match('^".*" %d+L, %d+B$') ~= nil
-    end
-    if files_only then
-      vim.rpcrequest(job, "nvim_command", "messages clear")
-    end
+    -- (read and set aside in one go in the child: nothing it says between
+    -- the two is lost)
+    vim.rpcrequest(
+      job,
+      "nvim_exec_lua",
+      [[
+        local startup = vim.trim(vim.api.nvim_exec2("messages", { output = true }).output)
+        local files_only = startup ~= ""
+        for _, line in ipairs(vim.split(startup, "\n")) do
+          files_only = files_only and line:match('^".*" %d+L, %d+B$') ~= nil
+        end
+        if files_only then
+          vim.cmd("messages clear")
+        end
+      ]],
+      {}
+    )
   end
 
   local child, status = {}, nil ---@type tests.Child, integer?

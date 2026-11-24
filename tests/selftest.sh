@@ -35,7 +35,7 @@ for tool in nvim bash dirname mktemp seq sleep grep sed awk head cp mkdir rm pgr
 done
 
 export CREASE_TEST_SUITES="$here/selftest"
-export CREASE_TEST_PLAIN="pass fail error empty syntax nobody twice prints callback late leave deadline spin spin_child spin_grandchild leave_grandchild after_grandchild skip skip_part breaks silenced own_dirs wait needs_bench child_noisy child_status child_left child_spin child_kept child_expected child_unfailing child_other own_kept"
+export CREASE_TEST_PLAIN="pass fail error empty syntax nobody twice prints callback late leave deadline spin spin_child spin_grandchild leave_grandchild after_grandchild skip skip_part breaks silenced own_dirs wait needs_bench child_noisy child_session child_session_said child_status child_left child_spin child_kept child_expected child_unfailing child_other own_kept"
 export CREASE_TEST_BENCH="b_plain b_write b_zread b_unknown b_server"
 unset CREASE_TEST_NO_SKIP CREASE_TEST_LIMIT
 ok=0 bad=0
@@ -152,6 +152,10 @@ expect "and stopped before the next suite of the run begins" 0 "2 passed, 0 fail
 # a suite's child Neovim is held to the same rules
 runner child_noisy
 expect "an error in a child Neovim's callback" 1 "a child Neovim had something to say" "raised in the child" "0 passed, 1 failed"
+runner child_session
+expect "a child Neovim started from a session, whose file Neovim announces" 0 "PASS named" "1 passed, 0 failed, 0 skipped"
+runner child_session_said
+expect "one that says something of its own as it starts" 1 "a child Neovim had something to say" "said as it started" "0 passed, 1 failed"
 runner child_status
 expect "a child Neovim that leaves with a status" 1 "a child Neovim left with status 4" "0 passed, 1 failed"
 CREASE_SELFTEST_PID="$mine/left.pid" runner child_left
