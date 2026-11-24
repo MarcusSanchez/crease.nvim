@@ -102,7 +102,10 @@ lib.run(function(t)
   end, buf)
   check("an answer does not arrive inside the request", #got, 0)
   settle()
-  check("it arrives once Neovim is idle, with the request's id", got, { "2 ranges for request true" })
+  -- (Neovim says which request an answer is for from 0.12 on)
+  check("it arrives once Neovim is idle, with the request's id where Neovim gives one", got, {
+    "2 ranges for request " .. tostring(vim.fn.has("nvim-0.12") == 1),
+  })
   check("Neovim counts the request complete before its answer is handled", {
     events[#events - 1],
     events[#events],

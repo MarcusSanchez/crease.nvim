@@ -459,6 +459,7 @@ lib.run(function(t)
   -- it where hiding is on. Neovim lays each over the one before; the
   -- topmost alone has no colour here, and the backtick would lose its own
   local md = file("md", { "## Install with `lazy`", "text" })
+  vim.treesitter.start(md) -- (Neovim 0.12 does it for Markdown by itself, 0.11 does not)
   local apart, deepest = {}, 0
   for _, c in ipairs(line.build(md, 1, 2)) do
     for col = c[3] == 1 and c[4] or 0, c[3] == 1 and c[4] + #c[5] - 1 or -1 do
