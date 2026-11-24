@@ -1809,19 +1809,20 @@ lib.run(function(t)
   keyed.lua("vim.cmd('set noallowrevins norevins')")
   -- A key draws the fold line the caret is on, or was on, and not the
   -- window: the fold lines Vim asks for after each key, by their first
-  -- lines. Vim draws the row below a fold line it draws as well, so a
-  -- closed fold that touches the caret's from below is drawn with it: two
-  -- of the folds here touch (a server's: by indentation none do), and the
-  -- third, further down, is never drawn for a key on the first two.
+  -- lines. Below a fold line it draws, Vim draws every closed fold that
+  -- follows with no open line between: three of the folds here touch (a
+  -- server's: by indentation none do), and the fourth, past an open
+  -- line, is never drawn for a key on those three.
   keyed.typed("<Esc>")
   keyed.lua(
     [[
       vim.cmd("silent! %bwipeout!")
-      vim.fn.writefile({ "top", "    a1", "    b1", "    a2", "    b2", "mid one", "    a3", "    b3", "end" }, "drawn.txt")
+      local lines = { "top", "    a1", "    b1", "    a2", "    b2", "    a3", "    b3", "mid one", "    a4", "    b4", "end" }
+      vim.fn.writefile(lines, "drawn.txt")
       vim.cmd.edit("drawn.txt")
       local standin = dofile(...)
       local server = standin.new()
-      server.ranges = standin.ranges({ { 1, 2 }, { 3, 4 }, { 6, 7 } })
+      server.ranges = standin.ranges({ { 1, 2 }, { 3, 4 }, { 5, 6 }, { 8, 9 } })
       server.attach(0)
       local buf = vim.api.nvim_get_current_buf()
       vim.wait(2000, function()
@@ -1839,16 +1840,17 @@ lib.run(function(t)
     ]],
     here .. "/server.lua"
   )
-  check(
-    "the file for it: three closed folds, two of them touching",
-    keyed.lua([[
+  local closed = keyed.lua([[
     local closed = {}
-    for l = 1, 9 do
+    for l = 1, 11 do
       closed[l] = vim.fn.foldclosed(l) .. ":" .. vim.fn.foldclosedend(l)
     end
     return table.concat(closed, " ")
-  ]]),
-    "-1:-1 2:3 2:3 4:5 4:5 -1:-1 7:8 7:8 -1:-1"
+  ]])
+  check(
+    "the file for it: three closed folds that touch, an open line, a fourth",
+    closed,
+    "-1:-1 2:3 2:3 4:5 4:5 6:7 6:7 -1:-1 9:10 9:10 -1:-1"
   )
   local function drawn(keys)
     keyed.lua("vim.cmd.redraw() Drawn = {}")
@@ -1858,27 +1860,27 @@ lib.run(function(t)
     table.sort(lines)
     return table.concat(lines, " ") .. " at " .. keyed.lua("return Seen()")
   end
-  check("typed: a key draws the caret's fold line, the one it left and a fold touching it from below, no other", {
-    drawn("l"),
-    drawn("w"),
-    drawn("j"),
-    drawn("l"),
-    drawn("j"),
-    drawn("x"),
-    drawn("j"),
-    drawn("h"),
-    drawn("k"),
-  }, {
-    "2 4 at 2:1 closed cell 2",
-    "2 4 at 2:4 closed cell 5",
-    "2 4 4 at 4:4 closed cell 5",
-    "4 at 4:5 closed cell 6",
-    "4 at 6:5 open cell -",
-    " at 6:5 open cell -",
-    "7 at 7:5 closed cell 6",
-    "7 at 7:4 closed cell 5",
-    "7 at 6:4 open cell -",
-  })
+  local keys = { "l", "w", "j", "l", "j", "j", "x", "j", "h", "k" }
+  local was = {}
+  for i, key in ipairs(keys) do
+    was[i] = drawn(key)
+  end
+  check(
+    "typed: a key draws the caret's fold line, the one it left and the closed folds touching below, no other",
+    was,
+    {
+      "2 4 6 at 2:1 closed cell 2",
+      "2 4 6 at 2:4 closed cell 5",
+      "2 4 4 6 6 at 4:4 closed cell 5", -- (the one left with what touches it, then the one arrived on with its own)
+      "4 6 at 4:5 closed cell 6",
+      "4 6 6 at 6:5 closed cell 6",
+      "6 at 8:5 open cell -",
+      " at 8:5 open cell -",
+      "9 at 9:5 closed cell 6",
+      "9 at 9:4 closed cell 5",
+      "9 at 8:4 open cell -",
+    }
+  )
   keyed.lua("require('crease').foldtext = Fold_text")
   keyed.stop()
 end)

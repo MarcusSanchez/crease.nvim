@@ -528,10 +528,10 @@ function place(win, buf, start, stop, cells, target, curswant)
   if config.options.caret.hide_cursor then
     hide_cursor(win)
   end
-  -- (the fold's own lines: with `valid` said, true or false, the whole
-  -- window is drawn again. Vim draws the row below a fold line it draws
-  -- as well, whatever lines it is given: a closed fold right below this
-  -- one is drawn with it.)
+  -- (the fold's own lines: with `valid = false` beside them the whole
+  -- window is drawn again. Below a fold line it draws, Vim draws every
+  -- closed fold that follows with no open line between, whatever lines
+  -- it is given.)
   pcall(api.nvim__redraw, { win = win, range = { start - 1, stop } })
 end
 
