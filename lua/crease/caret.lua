@@ -834,6 +834,11 @@ function M.motion(key, run, cross)
   end
   if not target then
     return
+  elseif step and target == at then
+    -- (a step with nowhere to go: h in the first cell, l on the last. It
+    -- fails as the key does at a line's end)
+    fail()
+    return
   end
   local cell = cells[target]
   if not visible(cell) then
@@ -1402,6 +1407,10 @@ function M.refresh(place)
   caret_at_cursor(win, buf)
   local at = api.nvim_win_get_cursor(win)
   if place and states[win] and vim.fn.foldclosed(at[1]) ~= -1 then
+    -- (the column a later j or k heads for is the one the cursor was
+    -- heading for where the fold closed around it, as Vim keeps it; a
+    -- step along the fold line makes it the caret's own)
+    vim.fn.cursor({ at[1], at[2] + 1, 0, place.curswant + 1 })
     homes[win] = keep(win, buf, place, at)
   end
 end

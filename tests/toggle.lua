@@ -622,7 +622,7 @@ lib.run(function(t)
     place("zc"),
     place("zc", "zc"),
     place("zc", "zc", "zz"), -- (a z command that opens nothing leaves the caret where it is)
-  }, { "4:6 heading 7 [4..5]", "3:0 heading 1 [3..6]", "3:0 heading 1 [3..6]" })
+  }, { "4:6 heading 10 [4..5]", "3:0 heading 10 [3..6]", "3:0 heading 10 [3..6]" })
   check("typed: opened again by a fold key, the cursor is where it was when the fold closed around it, as Vim's", {
     place("zc", "zo"),
     place("zc", "zc", "zo"),
@@ -678,34 +678,34 @@ lib.run(function(t)
     "4:6 heading 10 [3..6]",
   })
   -- Left and come back to, the fold is one the cursor arrived on: the
-  -- place is gone, as Vim's is. (The lines and the folds are Vim's; the
-  -- column is the caret's, which arrives by the column it was drawn at.)
-  check("typed: the cursor gone from the fold and back, the place is no more: the lines and folds as Vim's", {
+  -- place is gone, as Vim's is. (The line, the column and the folds are
+  -- Vim's: the cursor goes on from the column it was heading for.)
+  check("typed: the cursor gone from the fold and back, the place is no more, as Vim's", {
     place("zC", "k", "j", "zo"),
     place("zc", "zc", "k", "j", "zo"),
     place("zc", "zc", "j", "k", "zo", "zo"),
     place("zc", "j", "k", "zo"),
   }, {
-    "2:0 heading 1 [3..6]",
-    "3:0 heading 1 [4..5]",
-    "3:0 heading 1 [4..5]",
-    "4:6 heading 7 []",
+    "2:2 heading 10 [3..6]",
+    "3:4 heading 10 [4..5]",
+    "3:4 heading 10 [4..5]",
+    "4:6 heading 10 []",
   })
   -- (what may have moved the place: its own line changed, or the
   -- buffer longer or shorter)
   check("typed: the place's line changed, or a line added, between the two keys: the place is not gone back to", {
     place("zC", ":call setline(4, '      other')<CR>", "zo"),
     place("zC", ":call append('$', 'more')<CR>", "zo"),
-  }, { "2:0 heading 1 [3..6]", "2:0 heading 1 [3..6]" })
+  }, { "2:0 heading 10 [3..6]", "2:0 heading 10 [3..6]" })
   check("typed: a write between the two keys changes no text, and the place is kept, as Vim's", {
     place("zc", "zc", ":setlocal modified|silent write<CR>", "zo"),
   }, { "4:6 heading 10 [4..5]" })
   -- a place is given back only into the closed fold it lies in (the
-  -- lines and the folds are Vim's; the column is the caret's)
+  -- line, the column and the folds are Vim's)
   check("typed: another closed fold come to by a key that is no fold command is opened where the cursor is", {
     place("11G", "zc", "4G", "zc", "zo", "11G", "zo"),
     place("11G", "zc", "zc", "4G", "zC", ":normal zojjjj<CR>", "zo"),
-  }, { "11:4 heading 5 []", "10:0 heading 1 [3..6 11..12]" })
+  }, { "11:4 heading 10 []", "10:2 heading 10 [3..6 11..12]" })
   -- the fold command by itself, called and not typed
   session.typed("<Esc>")
   session.lua("Served(...)", two, { { 1, 6 }, { 2, 5 }, { 3, 4 }, { 9, 12 }, { 10, 11 } })
@@ -776,5 +776,47 @@ lib.run(function(t)
     place("zC", "2zo"),
   }, { "4:6 heading 10 [4..5]", "4:6 heading 10 [4..5]" })
   session.lua([[require("crease").setup()]])
+
+  -- The column the cursor heads for, after a fold has closed around it:
+  -- `j` and `k` go on from there as Vim's own do, wherever the caret was
+  -- drawn. Against Vim itself, in a Neovim where the plugin is not set
+  -- up and the same lines are folded by hand.
+  local vims = lib.child({ init = "vim.o.shiftwidth = 2\n" })
+  vims.lua(
+    [[
+      vim.fn.writefile(..., "by_hand.txt")
+      vim.cmd.edit("by_hand.txt")
+      vim.cmd("setlocal foldmethod=manual")
+      vim.cmd("4,5fold | 3,6fold | 2,7fold | 11,12fold | 10,13fold")
+      vim.cmd("normal! zR")
+    ]],
+    two
+  )
+  local function went(child, ...)
+    child.typed("<Esc>")
+    if child == session then
+      session.lua("Served(...)", two, { { 1, 6 }, { 2, 5 }, { 3, 4 }, { 9, 12 }, { 10, 11 } })
+    else
+      child.lua("vim.cmd('normal! zR')")
+    end
+    child.lua("vim.fn.winrestview({ lnum = 4, col = 6, curswant = 9 })")
+    for _, keys in ipairs({ ... }) do
+      child.typed(keys)
+    end
+    local c = child.lua("return vim.fn.getcurpos()")
+    return ("%d:%d heading %d"):format(c[2], c[3] - 1, c[5])
+  end
+  local ways =
+    { { "zc", "j" }, { "zc", "k" }, { "zc", "zc", "j" }, { "zc", "zc", "k" }, { "zC", "j" }, { "zC", "k", "j" } }
+  local ours, theirs = {}, {}
+  for index, keys in ipairs(ways) do
+    ours[index], theirs[index] = went(session, unpack(keys)), went(vims, unpack(keys))
+  end
+  check(
+    "typed: after a fold closed around the cursor, j and k go on from the column it was heading for, as Vim's",
+    ours,
+    theirs
+  )
+  vims.stop()
   session.stop()
 end)

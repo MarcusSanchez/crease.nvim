@@ -1757,6 +1757,13 @@ lib.run(function(t)
     macro({ "one", "    a", "    b" }, 2, "2$x"),
     macro({ "one", "    a", "    b" }, 2, "lx"),
   }, { "    a", "    a", "   a" }) -- (and a step that has somewhere to go goes on)
+  -- a step with nowhere to go fails as well, as h does in a line's first
+  -- column: at the fold line's first cell, with a count or without
+  check("typed, on a fold line: a macro stops at a step with nowhere to go", {
+    macro({ "one", "    a", "    b" }, 2, "hx"),
+    macro({ "one", "    a", "    b" }, 2, "3hx"),
+    macro({ "one", "    a", "    b" }, 2, "lhhx"),
+  }, { "    a", "    a", "    a" })
   -- there too an edit is Vim's own: an x on a closed fold takes the fold
   foreign("x")
   check("typed, in a window whose folds are not the plugin's: x on a closed fold is Vim's own", {
