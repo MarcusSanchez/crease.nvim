@@ -323,6 +323,14 @@ lib.run(function(t)
   check("the same by its own switch", child.lua("return vim.wo.foldtext"), "foldtext()")
   child.lua("require('crease').setup()")
   check("and back", child.lua(way), taken)
+  child.lua("require('crease').setup({ options = { foldtext = false } })")
+  check(
+    "the fold line switched off once more is given back once more",
+    child.lua("return vim.wo.foldtext"),
+    "foldtext()"
+  )
+  child.lua("require('crease').setup() require('crease').setup({ options = false })")
+  check("and so are the folds, taken again since they were last given back", child.lua(way), vims)
   child.stop()
 
   -- a window taken by a late setup(), with no file shown in it since
@@ -343,6 +351,29 @@ lib.run(function(t)
     text,
     0,
   })
+  child.stop()
+
+  -- (set as each file opens, by a filetype plugin of the user's, with the
+  -- plugin's own switch off and its fold line on: the window was never
+  -- the plugin's doing)
+  child = lib.child({
+    cwd = dir,
+    init = ([[
+      require("crease").setup({ options = { foldexpr = false } })
+      vim.api.nvim_create_autocmd("FileType", {
+        callback = function()
+          vim.cmd("setlocal foldmethod=expr foldexpr=%s")
+        end,
+      })
+    ]]):format(ours),
+    args = { "b.txt" },
+  })
+  local theirs_by_hand = child.lua(way)
+  child.lua("vim.cmd('edit c.txt')")
+  check("with the switch off, a file its filetype plugin sets to the plugin's expression keeps it", {
+    theirs_by_hand,
+    child.lua(way),
+  }, { { "expr", ours, text, 0 }, { "expr", ours, text, 0 } })
   child.stop()
 
   -- kept out by a variable -----------------------------------------------------------------

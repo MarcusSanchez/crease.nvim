@@ -1070,6 +1070,54 @@ lib.run(function(t)
     known(second) == its_folds,
     #unnamed.asked() - asked_before,
   }, { true, makes("ab", 3), true, 1 })
+  -- (changed equally often they cannot be told apart so: Neovim names
+  -- the buffer that changed from 0.12 on, and before it both are asked
+  -- about)
+  local function versions()
+    return vim.lsp.util.buf_versions[nameless], vim.lsp.util.buf_versions[second]
+  end
+  for _ = 1, 20 do
+    local one, other = versions()
+    if other == one + 1 then
+      break
+    end
+    vim.api.nvim_buf_set_lines(other < one + 1 and second or nameless, -1, -1, false, { "" })
+    t.wait(50)
+  end
+  t.wait(300)
+  asked_before = #unnamed.asked()
+  edit(unnamed, nameless)
+  t.wait(100)
+  local one, other = versions()
+  check("changed equally often, the one the event names is asked about, where Neovim names the right one", {
+    one == other,
+    #unnamed.asked() - asked_before,
+  }, { true, vim.fn.has("nvim-0.12") == 1 and 1 or 2 })
+  -- told of by an event that names another buffer altogether, as Neovim
+  -- 0.11 says a change made while a file is the current buffer
+  vim.api.nvim_buf_set_lines(second, -1, -1, false, { "" })
+  t.wait(300)
+  vim.api.nvim_set_current_win(vim.fn.bufwinid(beside))
+  local function told_of(version)
+    local before = #unnamed.asked()
+    vim.api.nvim_exec_autocmds("LspNotify", {
+      modeline = false,
+      data = {
+        client_id = unnamed.client_id,
+        method = "textDocument/didChange",
+        params = { textDocument = { uri = vim.uri_from_bufnr(nameless), version = version } },
+      },
+    })
+    t.wait(200)
+    return #unnamed.asked() - before
+  end
+  one, other = versions()
+  check("by an event that names a file: the one at the version told of is asked about; with no version, both", {
+    one ~= other,
+    told_of(one),
+    told_of(nil),
+  }, { true, 1, 2 })
+  vim.api.nvim_set_current_win(vim.fn.bufwinid(second))
   vim.cmd("bwipeout!")
   -- a scratch buffer the server has: the plugin holds nothing for it
   vim.cmd("new")
