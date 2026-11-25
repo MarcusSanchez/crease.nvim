@@ -238,7 +238,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
     end
     -- a file with no fold: an x on every fifth line, and one in the first
     function Plain()
-      vim.cmd("silent! only | silent! %%bwipeout!")
+      vim.cmd("silent only | silent %%bwipeout!")
       local lines = { "abxdef q" }
       for i = 2, 100 do
         lines[i] = i %% 5 == 0 and "line x " .. i or "line " .. i
@@ -248,7 +248,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
     end
     -- a window that folds by its differences, its folds not the plugin's
     function Diffed()
-      vim.cmd("silent! only | silent! %%bwipeout!")
+      vim.cmd("silent only | silent %%bwipeout!")
       local lines = {}
       for i = 1, 30 do
         lines[i] = "item " .. i .. " = {"
@@ -437,7 +437,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   -- Under an operator the jump is flash's own.
   local function deleted()
     session.typed("<Esc>")
-    session.lua("vim.cmd('silent! only | silent! %bwipeout!')")
+    session.lua("vim.cmd('silent only | silent %bwipeout!')")
     session.lua("Open()")
     session.typed("dfr")
     return session.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)")
@@ -446,7 +446,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   check("d f r from the fold line deletes what it deletes with flash alone", with, alone)
   -- What is drawn on the fold line, as flash would draw it.
   session.typed("<Esc>")
-  session.lua("vim.cmd('silent! only | silent! %bwipeout!')")
+  session.lua("vim.cmd('silent only | silent %bwipeout!')")
   session.lua("Open()")
   session.typed("fr")
   -- (flash marks the other matches of the motion, where ; would go: the
@@ -484,7 +484,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   check("no label is drawn where the cursor is, as flash draws none there", under, "")
   -- A key of flash's that takes the next one: what it reads is its own.
   session.typed("<Esc>")
-  session.lua("vim.cmd('silent! only | silent! %bwipeout!')")
+  session.lua("vim.cmd('silent only | silent %bwipeout!')")
   session.lua("Open()")
   session.typed("fn")
   local sought = { session.lua("return At()"), session.lua("return vim.fn.foldclosed(5)") }
@@ -496,10 +496,10 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
     sought,
     session.lua("return { vim.fn.getline(5), vim.fn.getline(6) }"),
   }, { { "5:2", 5 }, { "Qfunc h(", "\ta int," } })
-  session.lua("vim.cmd('silent! undo')")
+  session.lua("vim.cmd('silent undo')")
   -- The caret switched off: there is nothing to put a jump on.
   session.lua([[require("crease").setup({ caret = { enabled = false } })]])
-  session.lua("vim.cmd('silent! only | silent! %bwipeout!')")
+  session.lua("vim.cmd('silent only | silent %bwipeout!')")
   session.lua("Open()")
   session.lua("vim.api.nvim_win_set_cursor(0, { 1, 0 })")
   local off = session.lua("return Search()")

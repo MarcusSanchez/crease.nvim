@@ -20,7 +20,7 @@ lib.run(function(t)
       end
       -- open text, and a closed fold well away from it
       function Plain(lnum, col)
-        vim.cmd("silent! %%bwipeout!")
+        vim.cmd("silent %%bwipeout!")
         vim.fn.writefile({
           "one two three",
           "four five",
@@ -82,7 +82,7 @@ lib.run(function(t)
       -- a file the stand-in server folds: a signature over three lines,
       -- and an if with its else
       function Folded()
-        vim.cmd("silent! %%bwipeout!")
+        vim.cmd("silent %%bwipeout!")
         local standin = dofile(Here .. "/server.lua")
         Server = Server or standin.new()
         Server.ranges = standin.ranges({ { 0, 2 }, { 3, 9 }, { 4, 5 }, { 6, 7 } })

@@ -104,6 +104,21 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 passed=0 failed=0 skipped=0
 
+# A suite does not silence errors. Under `silent!` (or the `emsg_silent`
+# modifier) an error is not raised, not said and not kept among the
+# messages: one raised by a callback of the plugin's while such a command
+# runs (an autocommand as a window closes) would go unseen, and the suite
+# would pass over it. `silent` hides what a command says and nothing
+# else; an error a command may rightly end in is caught by name.
+silences='(^|[^[:alnum:]_])sil(e|en|ent)?!|emsg_silent'
+# (looked for in the suite's file and in every file here that is no suite:
+# the library, the stand-in server, the helpers the suites load)
+helpers=()
+for file in "$here"/*.lua; do
+  name=${file##*/}
+  [[ " $plain $bench " == *" ${name%.lua} "* ]] || helpers+=("$file")
+done
+
 # The plugin joins the runtimepath and the suite is loaded from Lua, with the
 # paths passed in the environment: they may hold spaces, or commas (escaped
 # for 'runtimepath', which is a comma-separated list). A suite that fails
@@ -158,6 +173,8 @@ run() { # suite name
     echo "no result written"
   elif grep -qE '^(FAIL|ERROR)' "$log"; then
     :
+  elif grep -qE "$silences" "$suites/$name.lua" "${helpers[@]}"; then
+    echo "the suite silences errors (silent!, emsg_silent): what is raised under those goes unseen"
   elif ! grep -qx 'DONE' "$log"; then
     echo "did not finish"
   elif ! grep -qx 'QUIT' "$log"; then

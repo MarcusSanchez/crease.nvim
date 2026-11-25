@@ -43,7 +43,7 @@ lib.run(function(t)
   local path
   --- A file of the text, shown, folded by the server.
   local function open(name, lines, answer)
-    vim.cmd("silent! only")
+    vim.cmd("silent only")
     path = dir .. "/" .. name
     vim.fn.writefile(lines or text, path)
     server.held = false
@@ -179,7 +179,7 @@ lib.run(function(t)
   }, { true, true, "2..5" })
   reread(with({ "// new", "// newer" }, bodies), with_bodies(2))
   local around = closed()
-  vim.cmd("silent! 3foldopen")
+  vim.cmd("3foldopen")
   check("read again with a line more above: the function is closed where it is now, and its body inside it", {
     known(),
     around,
@@ -241,7 +241,7 @@ lib.run(function(t)
   reread(changed, { { 1, 3 } })
   check("read again with the server's fold not where it was: diff's folds are left to diff", closed(), "23..30")
   vim.cmd("diffoff!")
-  vim.cmd("silent! only")
+  vim.cmd("silent only")
 
   -- imports stay imports, whatever was added to them
   open("imports.sfx")

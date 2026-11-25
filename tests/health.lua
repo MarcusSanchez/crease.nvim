@@ -20,7 +20,7 @@ lib.run(function(t)
       return vim.api.nvim_buf_line_count(0) > 1
     end, 5)
     local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
-    vim.cmd("silent! bwipeout!")
+    vim.cmd("silent bwipeout!")
     return lines
   end
   --- How a report says something: "ok", "warning" or "error" by the
@@ -44,8 +44,8 @@ lib.run(function(t)
     end, texts)
   end
   local function file(name, lines)
-    vim.cmd("silent! only")
-    vim.cmd("silent! %bwipeout!")
+    vim.cmd("silent only")
+    vim.cmd("silent %bwipeout!")
     vim.fn.writefile(lines or { "one", "  two", "  three", "four" }, dir .. "/" .. name)
     vim.cmd.edit(vim.fn.fnameescape(dir .. "/" .. name))
     return vim.api.nvim_get_current_buf()
@@ -358,7 +358,7 @@ lib.run(function(t)
   )
   vim.cmd("help help")
   check("a help window", says(report(), "It shows no file ('buftype' is `help`)"), "said")
-  vim.cmd("silent! only")
+  vim.cmd("silent only")
   vim.cmd("enew")
   check(
     "a buffer with no name and no filetype",
@@ -426,7 +426,7 @@ lib.run(function(t)
       vim.o.shiftwidth = 2
       require("crease").setup()
       function Served(foldopen)
-        vim.cmd("silent! only | silent! %%bwipeout!")
+        vim.cmd("silent only | silent %%bwipeout!")
         vim.cmd("set foldopen&")
         require("crease").setup()
         if foldopen then

@@ -221,7 +221,7 @@ lib.run(function(t)
   -- autocommands after it, this plugin there or not: it is told to keep
   -- no history, and the child's leaving is judged as any other)
   child.lua("vim.g.netrw_dirhistmax = 0")
-  child.lua("vim.cmd('bwipeout!') vim.cmd('silent! only') vim.cmd('edit .')")
+  child.lua("vim.cmd('bwipeout!') vim.cmd('silent only') vim.cmd('edit .')")
   check("a directory listing is left alone", {
     child.lua("return vim.fn.isdirectory(vim.fn.bufname()) == 1"),
     child.lua("return vim.wo.foldmethod"),

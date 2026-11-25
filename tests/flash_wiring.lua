@@ -311,7 +311,7 @@ lib.run(function(t)
     return vim.api.nvim_buf_line_count(0) > 1
   end, 5)
   local told = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   vim.api.nvim_exec_autocmds("User", { pattern = "LazyLoad", data = "flash.nvim" })
   check("flash loaded anew: the hooks are gone with its old modules, the health check says so, not that all is well", {
     before_it,

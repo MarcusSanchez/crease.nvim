@@ -42,7 +42,7 @@ lib.run(function(t)
     return table.concat(out, " ")
   end
   local function open(name, lines)
-    vim.cmd("silent! only")
+    vim.cmd("silent only")
     vim.cmd.edit(vim.fn.fnameescape(dir .. "/" .. name))
     vim.api.nvim_buf_set_lines(0, 0, -1, false, lines or text)
     vim.cmd("silent write")
@@ -675,7 +675,7 @@ lib.run(function(t)
 
   -- a file shown in a floating window only, as a picker previews one: it
   -- folds the plugin's way, and nothing is closed in it by itself
-  vim.cmd("silent! only")
+  vim.cmd("silent only")
   vim.fn.writefile(text, dir .. "/preview.txt")
   local previewed = vim.fn.bufadd(dir .. "/preview.txt")
   vim.fn.bufload(previewed)
@@ -871,7 +871,7 @@ lib.run(function(t)
   end, 5)
   settle()
   local outer = spans(folds.closed(0))
-  vim.cmd("silent! 2foldopen")
+  vim.cmd("2foldopen")
   check("two folds by indentation, one closed inside the other closed: both are closed in the server's folds", {
     by_indent,
     known(nested),
@@ -901,10 +901,10 @@ lib.run(function(t)
   for l = 1, #deep do
     most = math.max(most, vim.fn.foldlevel(l))
   end
-  vim.cmd("silent! 26foldclose")
+  vim.cmd("26foldclose")
   local at_the_bottom = spans(folds.closed(0))
   vim.cmd("normal! zR")
-  vim.cmd("silent! 19foldclose")
+  vim.cmd("19foldclose")
   check("26 blocks one inside another: twenty are folds, and the twentieth holds the rest", {
     #ranges.ranges(deepest),
     most,
@@ -969,7 +969,7 @@ lib.run(function(t)
   -- when a line is added above it)
   check("a server's new answer leaves the first to itself: its fold is closed still", closed_in(users), "6..10")
   check("and has the second worked out again", { known(shared), folded(asking) }, { makes("a", 1), { 1, 1, 0 } })
-  vim.cmd("silent! only")
+  vim.cmd("silent only")
   stop(theirs)
   _G.AsksThePlugins = nil
 
@@ -977,7 +977,7 @@ lib.run(function(t)
 
   -- (it has no address of its own: to a server every such buffer is the
   -- same document)
-  vim.cmd("silent! only")
+  vim.cmd("silent only")
   vim.cmd("enew")
   local nameless = vim.api.nvim_get_current_buf()
   vim.api.nvim_buf_set_lines(nameless, 0, -1, false, text)

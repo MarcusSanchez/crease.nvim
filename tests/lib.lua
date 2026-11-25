@@ -4,50 +4,6 @@
 -- one.
 local M = {}
 
--- What a silenced command hides. Under `silent!` an error is not raised,
--- not said and not kept among the messages: one raised in a callback of
--- the plugin's while such a command runs (an autocommand as a window
--- closes) would leave no trace but v:errmsg, which the next silenced
--- error writes over. So `vim.cmd` is watched, here and in every child
--- Neovim: what a silenced command leaves in v:errmsg is raised once the
--- command has run, unless it is an error of Vim's own, which has a number
--- and is the suite's business (no fold to open, nothing to undo). A
--- command silenced inside another is looked at as it starts and as it
--- ends, before the next one can write over what is there.
-local watch = [[
-  local cmd = getmetatable(vim.cmd)
-  local run, depth, hidden = cmd.__call, 0, nil
-  local function look()
-    local said = vim.v.errmsg
-    if said ~= "" and (not said:find("^E%d+:") or said:find("^E5%d%d%d:")) then
-      hidden = hidden or said
-    end
-  end
-  cmd.__call = function(self, command, ...)
-    if type(command) ~= "string" or not command:find("silent!", 1, true) then
-      return run(self, command, ...)
-    end
-    if depth == 0 then
-      vim.v.errmsg = ""
-    else
-      look()
-    end
-    depth = depth + 1
-    local ok, result = pcall(run, self, command, ...)
-    depth = depth - 1
-    look()
-    if not ok then
-      error(result, 0)
-    elseif depth == 0 and hidden then
-      local what = hidden
-      hidden = nil
-      error("an error was raised under `silent!`, where nobody sees it: " .. what, 0)
-    end
-    return result
-  end
-]]
-assert(loadstring(watch))()
-
 ---@class tests.Helpers
 ---@field log fun(s: string)
 ---@field check fun(name: string, got: any, want: any)
@@ -128,10 +84,7 @@ function M.child(opts)
     (vim.env.CREASE_ROOT:gsub(",", "\\,"))
   )
   vim.fn.writefile(vim.split(before .. "\n" .. (opts.init or ""), "\n"), init)
-  -- (and before any of it, the watch on what a silenced command hides)
-  vim.fn.writefile(vim.split(watch, "\n"), dir .. "/watch.lua")
-  local cmd = { vim.v.progpath, "--clean", "--embed", "--headless", "--cmd", "luafile " .. dir .. "/watch.lua" }
-  vim.list_extend(cmd, { "-u", init })
+  local cmd = { vim.v.progpath, "--clean", "--embed", "--headless", "-u", init }
   vim.list_extend(cmd, opts.args or {})
   local printed = {}
   local job = vim.fn.jobstart(cmd, {

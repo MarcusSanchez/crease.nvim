@@ -20,7 +20,7 @@ lib.run(function(t)
   --- the plugin set up with `opts` first.
   local function closed(opts)
     crease.setup(opts)
-    vim.cmd("silent! bwipeout!")
+    vim.cmd("silent bwipeout!")
     vim.cmd.edit("f.txt")
     vim.cmd("normal! zR")
     vim.cmd("normal! 2Gzc")
@@ -92,7 +92,7 @@ lib.run(function(t)
   vim.fn.writefile({ "func h(", "\ta int,", "\tb int,", ") (int, error) {", "\treturn a", "}" }, "sig.sfx")
   local function after(opts, cross)
     crease.setup(opts)
-    vim.cmd("silent! bwipeout!")
+    vim.cmd("silent bwipeout!")
     vim.cmd.edit("sig.sfx")
     vim.wait(2000, function()
       return require("crease.ranges").has(0)
@@ -132,7 +132,7 @@ lib.run(function(t)
   -- it is run from folds.
   local function own(opts)
     crease.setup(opts)
-    vim.cmd("silent! bwipeout!")
+    vim.cmd("silent bwipeout!")
     vim.cmd.edit("sig.sfx")
     vim.wait(2000, function()
       return require("crease.ranges").has(0)
@@ -157,7 +157,7 @@ lib.run(function(t)
 
   -- the mapping the help file gives, on Vim's own keys
   crease.setup()
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   vim.cmd.edit("sig.sfx")
   vim.wait(2000, function()
     return require("crease.ranges").has(0)
@@ -248,7 +248,7 @@ lib.run(function(t)
     -1,
     "3:3",
   })
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   -- a word motion that meets two closed folds: each is its drawn line to
   -- it. (It comes to the first by landing in hidden text beyond it.)
   vim.fn.writefile({ "a1 a2", "\tb1 b2", "\tc1 c2", "d1 d2", "\te1 e2", "\tf1 f2", "g1 g2" }, "two.txt")
@@ -264,7 +264,7 @@ lib.run(function(t)
     vim.fn.foldclosed(5),
     cursor(),
   }, { 2, 5, "4:0" })
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   -- a word is what 'iskeyword' makes it in the buffer
   vim.fn.writefile({ "a", "\tfoo-bar baz", "\tc", "d" }, "kw.txt")
   vim.cmd.edit("kw.txt")
@@ -278,7 +278,7 @@ lib.run(function(t)
     2,
     "2:9",
   })
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   vim.cmd.edit("sig.sfx")
   vim.wait(2000, function()
     return require("crease.ranges").has(0)
@@ -352,7 +352,7 @@ lib.run(function(t)
   }, { ") (int, Xerror) {", { 1, "4:8" }, true })
   fresh()
   -- a tab is one character, however many cells it is drawn as
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   vim.fn.writefile({ "a", "\tb x", "\tc", "d" }, "tab.txt")
   vim.cmd.edit("tab.txt")
   vim.cmd("normal! zR")
@@ -368,7 +368,7 @@ lib.run(function(t)
   caret.refresh()
   press("X")
   check("X from the character after a tab: the tab", vim.fn.getline(2), "b x")
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   vim.fn.writefile({ "a", "\tx\ty z", "\tc", "d" }, "tabs.txt")
   vim.cmd.edit("tabs.txt")
   vim.cmd("normal! zR")
@@ -387,7 +387,7 @@ lib.run(function(t)
     "\txy z",
     "2:2",
   })
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   -- Insert and Visual mode on a caret: the folds opened for them are
   -- closed again, wherever the lines of the insert went. Staged as a
   -- session goes: the cursor is said to have moved, the screen is drawn,
@@ -398,7 +398,7 @@ lib.run(function(t)
     vim.api.nvim_exec_autocmds("SafeState", {})
   end
   local function indent_fold(col)
-    vim.cmd("silent! bwipeout!")
+    vim.cmd("silent bwipeout!")
     vim.fn.writefile({ "a", "\tbcd", "\tefg", "z" }, "rt.txt")
     vim.cmd.edit("rt.txt")
     vim.cmd("normal! zR")
@@ -487,7 +487,7 @@ lib.run(function(t)
   vim.cmd("normal! zR")
   vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
   vim.o.guicursor = guicursor_was
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   -- a line added after the fold, from its last line: the fold as it was
   server.ranges = standin.ranges({ { 0, 2 }, { 3, 4 } })
   vim.cmd.edit("sig.sfx")
@@ -518,7 +518,7 @@ lib.run(function(t)
     line4(),
   }, { "1..4", ") (int, Z) {" })
   vim.keymap.del("n", "v")
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   -- a count stops at the end of the caret's own line, also where the fold
   -- line runs straight on with the next line (`foo` and `.bar`)
   server.ranges = standin.ranges({ { 0, 3 }, { 1, 2 } })
@@ -589,7 +589,7 @@ lib.run(function(t)
     vim.fn.getreg("-"),
     vim.fn.getreg("0"),
   }, { "  ", ";", ";", "YY" })
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   server.ranges = standin.ranges({ { 0, 2 }, { 3, 4 } })
   vim.cmd.edit("sig.sfx")
   vim.wait(2000, function()
@@ -1015,7 +1015,7 @@ lib.run(function(t)
   check("and `.` on an open line after it: Vim's own x there", vim.fn.getline(5), "\tturn a")
   put(5, "\treturn a")
   -- characters two columns wide
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   vim.fn.writefile({ "a", "\t\230\151\165\230\156\172\232\170\158 x", "\tc", "d" }, "wide.txt")
   vim.cmd.edit("wide.txt")
   vim.cmd("normal! zR")
@@ -1038,7 +1038,7 @@ lib.run(function(t)
   caret.refresh()
   press("2X")
   check("2X from the third: the two before it", { vim.fn.getline(2), cursor() }, { "\t\232\170\158 x", "2:1" })
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   -- The other keys a stock user moves along a line with: 0, | and Home,
   -- End, the arrows, Backspace and Space, ge and gE. Mapped the same way.
   local others = { "0", "<Bar>", "<Home>", "<End>", "<Left>", "<Right>", "<BS>", "<Space>", "ge", "gE" }
@@ -1223,7 +1223,7 @@ lib.run(function(t)
   vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
   check("back onto the fold after a change elsewhere: the column kept", at(), { 1, "4:8" })
   put(5, "\treturn a")
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   -- on a fold with a line above it, whose line ends inside the fold
   -- (`b x ...`, by indentation)
   vim.cmd.edit("tab.txt")
@@ -1268,7 +1268,7 @@ lib.run(function(t)
   press("2$")
   vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
   check("2$ from the line above a fold: the fold closed, the caret on its last character", on_it(), { 2, "2:3" })
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   for _, key in ipairs(others) do
     vim.keymap.del("n", key)
   end
@@ -1281,7 +1281,7 @@ lib.run(function(t)
   -- buffer, and the caret steps over it: stepping onto dots opens a fold,
   -- stepping onto this opens nothing.
   crease.setup()
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   server.ranges = standin.ranges({ { 0, 2 }, { 1, 2 } })
   vim.fn.writefile({ "void f()", "{", "  x();", "}" }, "braced.sfx")
   vim.cmd.edit("braced.sfx")
@@ -1345,7 +1345,7 @@ lib.run(function(t)
   -- A character two columns wide is one cell: the caret steps over it in
   -- one step, and the column it keeps for the next move up or down is the
   -- screen's, not the count of cells.
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   vim.fn.writefile({ "a", "\t\230\151\165\230\156\172\232\170\158 x", "\tc", "d" }, "wide.txt")
   vim.cmd.edit("wide.txt")
   vim.cmd("normal! zR")
@@ -1389,7 +1389,7 @@ lib.run(function(t)
   -- $ into a fold line that ends inside its fold, where what the fold
   -- hides begins with another closed fold: the outer one opens, and the
   -- caret is on the inner one's first character
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   server.ranges = standin.ranges({ { 0, 3 }, { 1, 2 } })
   vim.fn.writefile({ "func a() {", "\tif x {", "\t\ty", "\t}", "}" }, "nested.sfx")
   vim.cmd.edit("nested.sfx")
@@ -1415,7 +1415,7 @@ lib.run(function(t)
 
   -- `cross` is for the motions that jump, the word motions. A step and $
   -- open the fold they come to, whatever is said of crossing over.
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   server.ranges = standin.ranges({ { 0, 2 }, { 3, 4 } })
   vim.cmd.edit("sig.sfx")
   vim.wait(2000, function()
@@ -1497,7 +1497,7 @@ lib.run(function(t)
     ending("$", true)[1],
     ending("<End>", true)[1],
   }, { -1, -1 })
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
 
   -- In a session of its own, with the keys typed: where there is no caret
   -- the functions are Vim's own keys, and 'foldopen' acts on typed keys
@@ -1529,7 +1529,7 @@ lib.run(function(t)
         end
       end
       function Fresh(col)
-        vim.cmd("silent! bwipeout!")
+        vim.cmd("silent bwipeout!")
         vim.fn.writefile({ "top", "    abc def ghi", "    b", "end" }, "typed.txt")
         vim.cmd.edit("typed.txt")
         vim.cmd("normal! zR")
@@ -1658,7 +1658,7 @@ lib.run(function(t)
       vim.o.shiftwidth = 4
       require("crease").setup()
       function File(lines, close, lnum, col)
-        vim.cmd("silent! %bwipeout!")
+        vim.cmd("silent %bwipeout!")
         vim.fn.writefile(lines, "keyed.txt")
         vim.cmd.edit("keyed.txt")
         vim.cmd("normal! zR")
@@ -1714,7 +1714,7 @@ lib.run(function(t)
   local function foreign(keys)
     keyed.typed("<Esc>")
     keyed.lua([[
-      vim.cmd("silent! %bwipeout!")
+      vim.cmd("silent %bwipeout!")
       vim.fn.writefile({ "top", "one two", "three", "four", "end" }, "foreign.txt")
       vim.cmd.edit("foreign.txt")
       vim.cmd("setlocal foldmethod=manual foldtext=foldtext() | 2,4fold")
@@ -1771,7 +1771,7 @@ lib.run(function(t)
   local function narrowed(before)
     keyed.typed("<Esc>")
     keyed.lua("File(...)", { "top", "    call(" .. ("argument, "):rep(12) .. "last)", "    b" }, 2, 2, 0)
-    keyed.lua("vim.cmd('silent! only') vim.wo.wrap = false vim.cmd('vsplit') vim.cmd('vertical resize 70')")
+    keyed.lua("vim.cmd('silent only') vim.wo.wrap = false vim.cmd('vsplit') vim.cmd('vertical resize 70')")
     if before then
       keyed.typed(":vertical resize 24<CR>")
     end
@@ -1784,13 +1784,13 @@ lib.run(function(t)
       local st = require("crease.caret").state(vim.api.nvim_get_current_win())
       return { vim.fn.winsaveview().leftcol, vim.api.nvim_win_get_width(0), st and st.cell or "no caret", vim.fn.getcurpos()[5] }
     ]])
-    keyed.lua("vim.cmd('silent! only')")
+    keyed.lua("vim.cmd('silent only')")
     return seen
   end
   -- (and the column a later j or k heads for is left as it was)
   keyed.typed("<Esc>")
   keyed.lua("File(...)", { "top", "    call(" .. ("argument, "):rep(12) .. "last)", "    b" }, 2, 2, 0)
-  keyed.lua("vim.cmd('silent! only') vim.wo.wrap = false vim.cmd('vsplit') vim.cmd('vertical resize 70')")
+  keyed.lua("vim.cmd('silent only') vim.wo.wrap = false vim.cmd('vsplit') vim.cmd('vertical resize 70')")
   keyed.typed("40l")
   keyed.lua("local c = vim.fn.getcurpos() vim.fn.cursor({ c[2], c[3], 0, 78 })")
   keyed.typed(":vertical resize 24<CR>")
@@ -1799,14 +1799,14 @@ lib.run(function(t)
     keyed.lua("return vim.fn.winsaveview().leftcol > 0"),
     keyed.lua("return vim.fn.getcurpos()[5]"),
   }, { true, 78 })
-  keyed.lua("vim.cmd('silent! only')")
+  keyed.lua("vim.cmd('silent only')")
   -- (the line's end as well, which is Vim's largest number: one more
   -- is no number to it. Under 'wrap' too, where no window scrolls
   -- sideways and the fold line is drawn from a column of the caret's.)
   local function to_the_end(wrap)
     keyed.typed("<Esc>")
     keyed.lua("File(...)", { "top", "    call(" .. ("argument, "):rep(12) .. "last)", "    b" }, 2, 2, 0)
-    keyed.lua("vim.cmd('silent! only') vim.wo.wrap = ... vim.cmd('vsplit') vim.cmd('vertical resize 70')", wrap)
+    keyed.lua("vim.cmd('silent only') vim.wo.wrap = ... vim.cmd('vsplit') vim.cmd('vertical resize 70')", wrap)
     keyed.typed("40l")
     keyed.lua("vim.fn.winrestview({ curswant = vim.v.maxcol })")
     keyed.typed(":vertical resize 24<CR>")
@@ -1815,14 +1815,14 @@ lib.run(function(t)
       local st = require("crease.caret").state(vim.api.nvim_get_current_win())
       return { st and st.cell ~= nil, vim.fn.winsaveview().curswant == vim.v.maxcol }
     ]])
-    keyed.lua("vim.cmd('silent! only')")
+    keyed.lua("vim.cmd('silent only')")
     return st
   end
   check("typed: and where it heads for the line's end, it does so still, with 'wrap' off and on", {
     to_the_end(false),
     to_the_end(true),
   }, { { true, true }, { true, true } })
-  keyed.lua("vim.cmd('silent! only')")
+  keyed.lua("vim.cmd('silent only')")
   local at_that_width = narrowed(true)
   check("typed: a window made narrower shows its caret still, as if it had gone there at that width", {
     at_that_width[1] > 0,
@@ -1917,7 +1917,7 @@ lib.run(function(t)
   keyed.typed("<Esc>")
   keyed.lua(
     [[
-      vim.cmd("silent! %bwipeout!")
+      vim.cmd("silent %bwipeout!")
       local lines = { "top", "    a1", "    b1", "    a2", "    b2", "    a3", "    b3", "mid one", "    a4", "    b4", "end" }
       vim.fn.writefile(lines, "drawn.txt")
       vim.cmd.edit("drawn.txt")

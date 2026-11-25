@@ -179,7 +179,7 @@ lib.run(function(t)
         break
       end
       seen[#seen + 1] = s .. ".." .. vim.fn.foldclosedend(line)
-      vim.cmd(("silent! %dfoldopen"):format(line))
+      vim.cmd(("%dfoldopen"):format(line))
     end
     return table.concat(seen, " ")
   end
@@ -500,7 +500,7 @@ lib.run(function(t)
         break
       end
       seen[#seen + 1] = s .. ".." .. vim.fn.foldclosedend(4)
-      vim.cmd("silent! 4foldopen")
+      vim.cmd("4foldopen")
     end
     return table.concat(seen, " ")
   end
@@ -523,7 +523,7 @@ lib.run(function(t)
       vim.o.shiftwidth = 2
       require("crease").setup()
       function Served(lines, ranges)
-        vim.cmd("silent! only | silent! %%bwipeout!")
+        vim.cmd("silent only | silent %%bwipeout!")
         local standin = dofile(Here .. "/server.lua")
         Server = Server or standin.new()
         Server.ranges = standin.ranges(ranges)

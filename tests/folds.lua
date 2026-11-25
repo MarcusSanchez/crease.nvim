@@ -281,7 +281,7 @@ lib.run(function(t)
   folds.visiting = nil
 
   -- folds closed inside closed ones: seen, and closed again
-  vim.cmd("silent! only")
+  vim.cmd("silent only")
   indent({ 0, 1, 2, 3, 3, 2, 1, 0, 1, 1 })
   local function deep()
     return spans(folds.closed(0, true))

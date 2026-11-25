@@ -66,8 +66,8 @@ lib.run(function(t)
       settle()
     end
     files = files + 1
-    vim.cmd("silent! tabonly")
-    vim.cmd("silent! only")
+    vim.cmd("silent tabonly")
+    vim.cmd("silent only")
     vim.cmd.edit(vim.fn.fnameescape(dir .. "/chains" .. files .. ".txt"))
     vim.api.nvim_buf_set_lines(0, 0, -1, false, text)
     vim.cmd("silent write")

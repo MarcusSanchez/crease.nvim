@@ -1,5 +1,4 @@
--- the same in a child Neovim: the command silenced there, the error
--- raised there, and the suite fails
+-- the same in a child Neovim
 local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*/[^/]*$") .. "/lib.lua")
 lib.run(function(t)
   local child = lib.child({
@@ -11,6 +10,6 @@ lib.run(function(t)
       })
     ]],
   })
-  child.lua("vim.cmd('split') vim.cmd('silent! only')")
+  child.lua("vim.cmd('split') vim.cmd('silent only')")
   t.check("the command has run", child.lua("return #vim.api.nvim_list_wins()"), 1)
 end)

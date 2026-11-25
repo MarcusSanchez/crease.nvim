@@ -161,7 +161,7 @@ lib.run(function(t)
     return vim.api.nvim_buf_line_count(0) > 1
   end, 5)
   local health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   check("the health check says which, and what holds each", {
     health:find("`zc` is left alone: it is mine", 1, true) ~= nil,
     health:find("`<Space>` is left alone: it is the leader key", 1, true) ~= nil,
@@ -206,7 +206,7 @@ lib.run(function(t)
     return vim.api.nvim_buf_line_count(0) > 1
   end, 5)
   health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   check("the health check says when no key is mapped", health:find("No key is mapped", 1, true) ~= nil, true)
 
   -- what is no key table is an error, and changes nothing
@@ -242,7 +242,7 @@ lib.run(function(t)
       vim.o.shiftwidth = 4
       require("crease").setup()
       function Fresh(lnum, col)
-        vim.cmd("silent! bwipeout!")
+        vim.cmd("silent bwipeout!")
         vim.fn.writefile({ "top", "    abc def ghi", "        deep", "        deeper", "    tail", "end" }, "keys.txt")
         vim.cmd.edit("keys.txt")
         vim.cmd("normal! zR")
@@ -256,7 +256,7 @@ lib.run(function(t)
             break
           end
           seen[#seen + 1] = s .. ".." .. vim.fn.foldclosedend(3)
-          vim.cmd("silent! 3foldopen")
+          vim.cmd("3foldopen")
         end
         return { c[1] .. ":" .. c[2], table.concat(seen, " ") }
       end
@@ -336,7 +336,7 @@ lib.run(function(t)
     session.lua("vim.api.nvim_input('<Esc>')")
     session.lua("return 1")
     session.lua([[
-      vim.cmd("silent! bwipeout!")
+      vim.cmd("silent bwipeout!")
       vim.fn.writefile({ "one two", "three", "    a b", "    c", "end" }, "far.txt")
       vim.cmd.edit("far.txt")
       vim.cmd("normal! zR")

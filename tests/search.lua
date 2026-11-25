@@ -99,7 +99,7 @@ lib.run(function(t)
     return vim.fn.line(".")
   end
   local function fresh()
-    vim.cmd("silent! bwipeout!")
+    vim.cmd("silent bwipeout!")
     vim.fn.writefile({ "a 1", "    b 2", "    c 2", "d 1", "    e 2", "    f 2", "g 1" }, "way.txt")
     vim.cmd.edit("way.txt")
     vim.cmd("normal! zR")
@@ -162,7 +162,7 @@ lib.run(function(t)
   server.held = true
   vim.filetype.add({ extension = { sfx = "standinft" } })
   server.enable({ "standinft" })
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   vim.fn.writefile(vim.fn.readfile("search.txt"), "visit.sfx")
   vim.cmd.edit("visit.sfx")
   vim.cmd("normal! zR")
@@ -193,7 +193,7 @@ lib.run(function(t)
   vim.cmd("normal! 2Gzo")
   left[2] = vim.fn.foldclosed(3)
   check("and leaving closes it, and the fold inside it", left, { 2, 3 })
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
 
   -- Two folds side by side inside one closed fold, a match in each: each
   -- is open while the cursor is in it, the one around them for as long as
@@ -232,7 +232,7 @@ lib.run(function(t)
   vim.cmd("normal! 2Gzo")
   after[2], after[3] = vim.fn.foldclosed(3), vim.fn.foldclosed(6)
   check("and the cursor gone from all three: all three closed", after, { 2, 3, 6 })
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
 
   -- two windows on one file, a visit in each: each window's own
   fresh()
@@ -311,7 +311,7 @@ lib.run(function(t)
     visiting,
     #search.visiting(vim.api.nvim_get_current_win()),
   }, { 1, 0 })
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
 
   -- a write is no edit: the visit goes on across it, and the fold it has
   -- open is still saved as closed
@@ -383,7 +383,7 @@ lib.run(function(t)
   )
 
   -- and so are the folds of the visit inside one closed by hand
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   vim.fn.writefile({ "a 1", "    b 2", "        c x", "        d 2", "    e 2", "f 1" }, "inside.txt")
   vim.cmd.edit("inside.txt")
   vim.cmd("normal! zR")
@@ -430,7 +430,7 @@ lib.run(function(t)
     #search.visiting(vim.api.nvim_get_current_win()),
     vim.fn.foldclosed(5),
   }, { 0, -1 })
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   -- a visit whose text was changed is not taken by a window split from its
   -- window: the fold stays open there too
   fresh()
@@ -468,7 +468,7 @@ lib.run(function(t)
   local function held(name, ranges)
     server.ranges = standin.ranges(ranges)
     server.held = true
-    vim.cmd("silent! bwipeout!")
+    vim.cmd("silent bwipeout!")
     vim.fn.writefile(vim.fn.readfile("search.txt"), name)
     vim.cmd.edit(name)
     vim.cmd("normal! zR")
@@ -511,7 +511,7 @@ lib.run(function(t)
   }, { { 5, -1, 3 }, true, -1, 3, 1 })
   -- folds built anew with nothing closed again (any later answer): no fold
   -- is opened, the visit's or another
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   vim.fn.writefile(
     { "top", "    a", "        a1", "        a2 x", "    b", "        b1", "        b2 x", "end" },
     "later.txt"
@@ -555,7 +555,7 @@ lib.run(function(t)
   -- the first answer: nothing is opened
   server.ranges = standin.ranges({ { 1, 2 }, { 4, 5 } })
   server.held = true
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   vim.fn.writefile({ "a 1", "    b 2", "    c x", "d 1", "    e 2", "    f 2", "g 1" }, "ended.sfx")
   vim.cmd.edit("ended.sfx")
   vim.cmd("normal! zR")
@@ -576,7 +576,7 @@ lib.run(function(t)
     require("crease.ranges").has(0),
     vim.fn.foldclosed(5),
   }, { { 3, -1 }, { 2, 5 }, true, 5 })
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   -- a visit of an inner fold with the outer one open, every fold closed
   -- (zM), and n round the file to the same match: the outer fold joins the
   -- visit after the inner one, and leaving closes both
@@ -602,7 +602,7 @@ lib.run(function(t)
     { 3, -1, -1 },
     { 2, 3 },
   })
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
 
   -- The keys a stock user searches with, mapped as the help file says
   -- (the fixture has n, * and # on the same function).
@@ -622,7 +622,7 @@ lib.run(function(t)
     end)
   end
   local function star()
-    vim.cmd("silent! bwipeout!")
+    vim.cmd("silent bwipeout!")
     vim.fn.writefile({
       "alpha one",
       "    beta alpha",
@@ -892,7 +892,7 @@ lib.run(function(t)
     visited(),
     awaited,
   }, { { "2:0", 2, 5 }, 0, false })
-  vim.cmd("silent! bwipeout!")
+  vim.cmd("silent bwipeout!")
   for _, lhs in ipairs({ "N", "g*", "g#" }) do
     vim.keymap.del("n", lhs)
   end
@@ -931,7 +931,7 @@ lib.run(function(t)
         end
       end
       function Fresh(lnum, col, pattern, visit, lines)
-        vim.cmd("silent! bwipeout!")
+        vim.cmd("silent bwipeout!")
         require("crease").setup({ search = { visit = visit ~= false } })
         vim.fn.writefile(lines or {
           "alpha one",
@@ -1230,7 +1230,7 @@ lib.run(function(t)
       vim.o.shiftwidth = 4
       require("crease").setup()
       function Fresh(lnum, col)
-        vim.cmd("silent! %bwipeout!")
+        vim.cmd("silent %bwipeout!")
         vim.fn.writefile({ "top", "    begin none", "    speling needle", "end" }, "spelt.txt")
         vim.cmd.edit("spelt.txt")
         vim.cmd("setlocal spell spelllang=en | normal! zR")
