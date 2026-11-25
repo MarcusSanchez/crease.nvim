@@ -81,9 +81,10 @@ lib.run(function(t)
     keys = { close = { "zc", "zq" }, caret = { w = false, ["<Left>"] = "h" } },
     languages = { nolang = { comment = { "#" } } },
   })
+  local listed = report()
   check(
     "each option given another way is listed by its full name, with its value",
-    all(report(), {
+    all(listed, {
       "Every option is at its default",
       "`close_imports = false`",
       "`caret.cross = true`",
@@ -96,6 +97,12 @@ lib.run(function(t)
     }),
     { "not said", "said", "said", "said", "said", "said", "said", "said", "not said" }
   )
+  listed = vim.tbl_filter(function(line)
+    return line:match("^%- `[^`]+ = ") ~= nil
+  end, listed)
+  local sorted = vim.deepcopy(listed)
+  table.sort(sorted)
+  check("in the order of their names", { #listed, listed }, { 7, sorted })
   crease.setup({ keys = false, options = false })
   check(
     "a table switched off whole is listed as that, and `options = false` as its three switches",
