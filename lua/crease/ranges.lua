@@ -184,14 +184,30 @@ local function told(ev)
   if m ~= "textDocument/didChange" and m ~= "textDocument/didOpen" then
     return
   end
+  local client = vim.lsp.get_client_by_id(ev.data.client_id)
+  if not client then
+    return
+  end
   -- (the buffer is the document the server was told of. The event's own
   -- buffer is the current one on Neovim 0.11, whichever buffer changed:
-  -- a file changed while another is current would keep its old folds.)
+  -- a file changed while another is current would keep its old folds.
+  -- Where the event's buffer is not that document, it is looked for among
+  -- the client's buffers and not by its name: a buffer with no name
+  -- cannot be found by one, and is the same document to a server as
+  -- every other such buffer.)
   local document = ev.data.params and ev.data.params.textDocument
-  local buf = document and document.uri and vim.uri_to_bufnr(document.uri) or ev.buf
-  if states[buf] then
-    local client = vim.lsp.get_client_by_id(ev.data.client_id)
-    if client and supports(client, buf) then
+  local uri = document and document.uri
+  local bufs = { ev.buf }
+  if uri and vim.uri_from_bufnr(ev.buf) ~= uri then
+    bufs = {}
+    for buf in pairs(client.attached_buffers or {}) do
+      if api.nvim_buf_is_valid(buf) and vim.uri_from_bufnr(buf) == uri then
+        bufs[#bufs + 1] = buf
+      end
+    end
+  end
+  for _, buf in ipairs(bufs) do
+    if states[buf] and supports(client, buf) then
       ask(buf, client)
     end
   end

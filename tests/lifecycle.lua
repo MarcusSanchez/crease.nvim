@@ -756,4 +756,92 @@ lib.run(function(t)
   check("a late setup() asks the servers that are already there", child.lua(held), makes("abi"))
   check("and Vim holds their folds", child.lua("return { vim.fn.foldlevel(1), vim.fn.foldlevel(7) }"), { 1, 2 })
   child.stop()
+
+  -- a buffer with no name ----------------------------------------------------------------
+
+  -- (it has no address of its own: to a server every such buffer is the
+  -- same document)
+  vim.cmd("silent! only")
+  vim.cmd("enew")
+  local nameless = vim.api.nvim_get_current_buf()
+  vim.api.nvim_buf_set_lines(nameless, 0, -1, false, text)
+  local buffers = #vim.api.nvim_list_bufs()
+  local unnamed = standin.new()
+  unnamed.ranges = sends("ab")
+  unnamed.attach(nameless)
+  vim.wait(2000, function()
+    return known(nameless) == makes("ab")
+  end, 5)
+  check("a buffer with no name gets its server's folds", { vim.api.nvim_buf_get_name(nameless), known(nameless) }, {
+    "",
+    makes("ab"),
+  })
+  -- (another answer than the folds moved with the text: only a new
+  -- answer gives it)
+  unnamed.ranges = sends("a", 1)
+  edit(unnamed, nameless)
+  check(
+    "and is asked about again after a change, with no buffer made for it",
+    { known(nameless), #vim.api.nvim_list_bufs() - buffers },
+    { makes("a", 1), 0 }
+  )
+  -- changed while another buffer is the current one, the server having a
+  -- file as well
+  vim.cmd("split " .. vim.fn.fnameescape(dir .. "/beside.txt"))
+  local beside = vim.api.nvim_get_current_buf()
+  vim.api.nvim_buf_set_lines(beside, 0, -1, false, text)
+  vim.cmd("silent write")
+  vim.lsp.buf_attach_client(beside, unnamed.client_id) -- (the same client: `attach` starts another)
+  vim.wait(2000, function()
+    return known(beside) ~= "none"
+  end, 5)
+  t.wait(300) -- (a file just opened is asked about once more, soon)
+  local function documents(from)
+    return vim.tbl_map(function(request)
+      return request.params.textDocument.uri
+    end, vim.list_slice(unnamed.asked(), from + 1))
+  end
+  local asked_before = #unnamed.asked()
+  unnamed.ranges = sends("ab", 2)
+  edit(unnamed, nameless)
+  check("also while a file of the same server is current, and about that document alone", {
+    vim.api.nvim_get_current_buf() == beside and vim.lsp.buf_is_attached(beside, unnamed.client_id),
+    known(nameless),
+    documents(asked_before),
+  }, { true, makes("ab", 2), { vim.uri_from_bufnr(nameless) } })
+  -- (and told of it by an event that names the current buffer, as Neovim
+  -- 0.11 says every such change)
+  asked_before = #unnamed.asked()
+  vim.api.nvim_exec_autocmds("LspNotify", {
+    modeline = false,
+    data = {
+      client_id = unnamed.client_id,
+      method = "textDocument/didChange",
+      params = { textDocument = { uri = vim.uri_from_bufnr(nameless) } },
+    },
+  })
+  vim.wait(2000, function()
+    return #unnamed.asked() > asked_before
+  end, 5)
+  settle()
+  check("the same by an event that names the file: the nameless buffer alone is asked about", documents(asked_before), {
+    vim.uri_from_bufnr(nameless),
+  })
+  -- a scratch buffer the server has: the plugin holds nothing for it
+  vim.cmd("new")
+  vim.bo.buftype = "nofile"
+  local scratch = vim.api.nvim_get_current_buf()
+  vim.api.nvim_buf_set_lines(scratch, 0, -1, false, text)
+  asked_before = #unnamed.asked()
+  vim.lsp.buf_attach_client(scratch, unnamed.client_id)
+  t.wait(100)
+  vim.api.nvim_buf_set_lines(scratch, 0, 0, false, { "// above" })
+  t.wait(150)
+  check(
+    "a scratch buffer of the server's is not asked about, attached or changed, nor is any other for it",
+    { vim.lsp.buf_is_attached(scratch, unnamed.client_id), known(scratch), #unnamed.asked() - asked_before },
+    { true, "none", 0 }
+  )
+  vim.cmd("bwipeout!")
+  stop(unnamed)
 end)
