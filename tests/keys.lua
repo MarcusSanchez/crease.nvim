@@ -432,8 +432,10 @@ lib.run(function(t)
       function(line)
         return (line:gsub("^.-OK ", ""))
       end,
+      -- (what it finds well about the keys: the options given and the
+      -- headings speak of keys too)
       vim.tbl_filter(function(line)
-        return line:find("key", 1, true) ~= nil
+        return line:find("key", 1, true) ~= nil and line:find(" OK ", 1, true) ~= nil
       end, lines)
     )
   end

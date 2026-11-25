@@ -32,21 +32,36 @@ local function treesitter_folds(buf)
   return known
 end
 
-local function level(lnum)
-  local buf = api.nvim_get_current_buf()
+--- Where a buffer's folds come from: a server's ranges where one has
+--- answered, else treesitter's fold query, else indentation, as far as
+--- the `sources` option allows.
+---@return "server"|"treesitter"|"indent"|"none"
+local function source(buf)
   local st = states[buf]
   if st and st.levels then
+    return "server"
+  end
+  local sources = config.options.sources
+  if sources.treesitter and treesitter_folds(buf) then
+    return "treesitter"
+  end
+  return sources.indent and "indent" or "none"
+end
+
+local function level(lnum)
+  local buf = api.nvim_get_current_buf()
+  local from = source(buf)
+  if from == "server" then
+    local st = states[buf]
     if st.moved then
       relevel(st) -- lines came or went since the levels were worked out
     end
     local l = st.levels[lnum - 1]
     return l and ((l[2] or "") .. l[1]) or "0"
-  end
-  local sources = config.options.sources
-  if sources.treesitter and treesitter_folds(buf) then
+  elseif from == "treesitter" then
     return vim.treesitter.foldexpr(lnum)
   end
-  return sources.indent and indent_level(lnum) or "0"
+  return from == "indent" and indent_level(lnum) or "0"
 end
 
 --- 'foldexpr': server levels, else treesitter's, else indentation, as far
@@ -59,5 +74,7 @@ end
 
 --- (forgotten for a buffer when its filetype is set: asked again then)
 M.treesitter = treesitter
+
+M.source = source
 
 return M

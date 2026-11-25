@@ -37,6 +37,16 @@ local function ours()
   return vim.wo.foldmethod == "expr" and vim.wo.foldexpr == M.foldexpr
 end
 
+--- Whether the current window folds a way nobody chose for it: Vim's
+--- manual default or an expression that is nobody's, or the way the window
+--- starts every buffer with.
+local function free()
+  local method, expr = vim.wo.foldmethod, vim.wo.foldexpr
+  local nobodys = method == "manual" or (method == "expr" and unchosen[expr])
+  local follows = method == vim.go.foldmethod and (method ~= "expr" or expr == vim.go.foldexpr)
+  return nobodys or follows
+end
+
 --- Make the current window fold the plugin's way, unless
 ---  - it shows something that is not a file;
 ---  - it folds a way somebody chose for it: a method other than Vim's
@@ -51,14 +61,30 @@ local function take()
   elseif ours() then
     return true
   end
-  local method, expr = vim.wo.foldmethod, vim.wo.foldexpr
-  local free = method == "manual" or (method == "expr" and unchosen[expr])
-  local follows = method == vim.go.foldmethod and (method ~= "expr" or expr == vim.go.foldexpr)
-  if not (free or follows) then
+  if not free() then
     return false
   end
   vim.wo[0][0].foldmethod, vim.wo[0][0].foldexpr = "expr", M.foldexpr
   return true
+end
+
+--- How a window stands with the plugin, for the health check: "ours"
+--- (it folds the plugin's way); else "off" (`options.foldexpr` is), "no
+--- file", "free" (it folds a way nobody chose, and would be taken) or
+--- "chosen".
+---@param win integer
+---@return "ours"|"off"|"no file"|"free"|"chosen"
+function M.standing(win)
+  return vim.api.nvim_win_call(win, function()
+    if ours() then
+      return "ours"
+    elseif not config.options.options.foldexpr then
+      return "off"
+    elseif not file() then
+      return "no file"
+    end
+    return free() and "free" or "chosen"
+  end)
 end
 
 --- The fold line goes with the folds. Have the current window draw its

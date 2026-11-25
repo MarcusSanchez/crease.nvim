@@ -1,24 +1,118 @@
 -- :checkhealth crease
 local M = {}
 
-function M.check()
-  vim.health.start("crease.nvim")
-  if vim.fn.has("nvim-0.11") == 1 then
-    vim.health.ok("Neovim " .. tostring(vim.version()))
-  else
-    vim.health.error("Neovim 0.11 or newer is required")
+local api = vim.api
+
+--- A value as a line of the report shows it.
+local function shown(value)
+  if type(value) == "function" then
+    return "a function"
   end
-  if require("crease.config").configured then
-    vim.health.ok("setup() has been called")
+  return (vim.inspect(value, { newline = " ", indent = "" }):gsub("%s+", " "))
+end
+
+--- The options setup() was given that are not as the defaults have them,
+--- each by its full name.
+---@param out string[]
+local function given(opts, defaults, path, out)
+  for name, value in pairs(opts) do
+    local full, default = path .. tostring(name), type(defaults) == "table" and defaults[name] or nil
+    if type(value) == "table" and next(value) ~= nil and not vim.islist(value) then
+      given(value, default, full .. ".", out)
+    elseif not vim.deep_equal(value, default) then
+      out[#out + 1] = ("`%s = %s`"):format(full, shown(value))
+    end
+  end
+  return out
+end
+
+--- Where Vim says an option was last set, as a remark for a line of the
+--- report: "" where it does not say.
+---@param win? integer for a window's own value
+local function last_set(option, win)
+  local function ask()
+    return api.nvim_exec2(("verbose %s %s?"):format(win and "setlocal" or "set", option), { output = true }).output
+  end
+  local said, out = pcall(function()
+    return win and api.nvim_win_call(win, ask) or ask()
+  end)
+  local from = said and out:match("Last set from ([^\n]*)")
+  return from and (" (last set from %s)"):format(vim.trim(from)) or ""
+end
+
+--- The window the health check was run from. The report has a window of
+--- its own by now: in a tab page of its own, or floating over the one it
+--- was asked for in.
+---@return integer?
+local function whence()
+  local win = vim.fn.win_getid(vim.fn.winnr("#"))
+  if win == 0 then
+    local tab = vim.fn.tabpagenr("#")
+    win = tab > 0 and vim.fn.win_getid(vim.fn.tabpagewinnr(tab), tab) or 0
+  end
+  return win ~= 0 and win ~= api.nvim_get_current_win() and api.nvim_win_is_valid(win) and win or nil
+end
+
+--- What setup() was given.
+local function options(config)
+  vim.health.start("crease.nvim: the options given to setup()")
+  local lines = given(config.given, config.defaults, "", {})
+  table.sort(lines)
+  if #lines == 0 then
+    vim.health.ok("Every option is at its default")
+  end
+  for _, line in ipairs(lines) do
+    vim.health.info(line)
+  end
+end
+
+--- Vim's options that the plugin leans on, and what somebody has made of
+--- them since.
+local function vims(config)
+  vim.health.start("crease.nvim: Vim's options")
+  local opts = config.options
+  if not opts.options.foldexpr then
+    vim.health.info("`options.foldexpr` is off: no window is made to fold the plugin's way")
+  end
+  if not (opts.options.foldtext and opts.line.enabled) then
+    vim.health.info(
+      ("`%s` is off: closed folds are drawn as Vim draws them"):format(
+        opts.line.enabled and "options.foldtext" or "line.enabled"
+      )
+    )
+  end
+  -- 'foldopen': what the search's visit and the caret each took out of it
+  local foldopen = vim.opt.foldopen:get()
+  if not opts.search.visit then
+    vim.health.info("`search.visit` is off: a search opens folds as 'foldopen' says")
+  elseif vim.list_contains(foldopen, "search") or vim.list_contains(foldopen, "all") then
+    vim.health.warn(
+      ("'foldopen' has `%s` again%s: a search opens the folds it lands in for good"):format(
+        vim.list_contains(foldopen, "search") and "search" or "all",
+        last_set("foldopen")
+      ),
+      { "Take it out: `set foldopen-=search`", "Or leave searches to Vim: `search.visit = false`" }
+    )
   else
-    vim.health.warn("setup() has not been called: nothing folds the plugin's way", {
-      'Call require("crease").setup() from your configuration.',
-    })
+    vim.health.ok("'foldopen' has no `search`: a search opens a fold only while the cursor is in it")
+  end
+  if not opts.caret.enabled then
+    vim.health.info("`caret.enabled` is off: there is no caret, and 'foldopen' keeps its `hor`")
+  elseif vim.list_contains(foldopen, "hor") or vim.list_contains(foldopen, "all") then
+    vim.health.warn(
+      ("'foldopen' has `%s` again%s: Vim's own sideways motions (`f`, `t`, `;`) open the fold the caret walks"):format(
+        vim.list_contains(foldopen, "hor") and "hor" or "all",
+        last_set("foldopen")
+      ),
+      { "Take it out: `set foldopen-=hor`", "Or do without the caret: `caret.enabled = false`" }
+    )
+  else
+    vim.health.ok("'foldopen' has no `hor`: Vim's sideways motions do not open the fold the caret walks")
   end
   -- what a session will do to the folds
   if not vim.o.sessionoptions:find("folds", 1, true) then
     vim.health.ok("'sessionoptions' has no `folds`: a session leaves the folds alone")
-  elseif require("crease.config").options.persist.enabled then
+  elseif opts.persist.enabled then
     vim.health.ok(
       "'sessionoptions' has `folds`: a session closes folds by their line numbers."
         .. " When one is loaded, those are opened, and the folds kept are closed"
@@ -31,55 +125,231 @@ function M.check()
       { "Take it out: `set sessionoptions-=folds`", "Or let the plugin keep the folds: `persist.enabled = true`" }
     )
   end
-  -- the keys: which of the defaults somebody else holds
-  local keys = require("crease.keys")
-  if not require("crease.config").options.keys then
+  -- Vim's own cursor while the caret shows: hidden by 'guicursor', which a
+  -- terminal has to follow
+  if not opts.caret.enabled then
+    return
+  elseif not opts.caret.hide_cursor then
+    vim.health.info("`caret.hide_cursor` is off: Vim's cursor shows beside the caret")
+  elseif vim.o.guicursor == "" and not require("crease.caret").hidden() then
+    vim.health.info("'guicursor' is empty: Vim's cursor is not hidden while the caret shows, and both show")
+  elseif vim.env.TERM_PROGRAM == "Apple_Terminal" then
+    vim.health.warn(
+      "While the caret shows, Vim's cursor is made a thin bar in the fold line's colour, by 'guicursor'."
+        .. " Terminal.app does not give its cursor another colour: there the bar shows beside the caret",
+      { "`caret.hide_cursor = false` leaves the cursor as it is, beside the caret" }
+    )
+  else
+    vim.health.ok(
+      "While the caret shows, Vim's cursor is made a thin bar in the fold line's colour, by 'guicursor'"
+        .. (
+          vim.env.TMUX and ". Inside tmux that reaches the terminal only if tmux passes it on (|tui-cursor-tmux|)"
+          or ""
+        )
+    )
+  end
+end
+
+--- The keys: which of the defaults somebody else holds.
+local function keys(config)
+  vim.health.start("crease.nvim: keys")
+  local mapped = require("crease.keys")
+  if not config.options.keys then
     vim.health.ok("No key is mapped (`keys = false`)")
-  elseif #keys.left == 0 then
-    local options = require("crease.config").options
-    if options.keys.caret and options.caret.enabled then
+  elseif #mapped.left == 0 then
+    if config.options.keys.caret and config.options.caret.enabled then
       vim.health.ok("Every default key is the plugin's")
     else
       vim.health.ok("The default fold keys are the plugin's; the caret's keys are not mapped")
     end
   end
-  for _, left in ipairs(keys.left) do
+  for _, left in ipairs(mapped.left) do
     vim.health.warn(("`%s` is left alone: it is %s"):format(left.lhs, left.by), {
       "To give it to the plugin all the same, name it in `keys` (|crease-keys|).",
     })
   end
-  -- flash: whether its matches on a fold line are the drawn line's
-  local flash = require("crease.integrations.flash").status
+end
+
+--- flash: whether its matches on a fold line are the drawn line's.
+local function flash()
+  vim.health.start("crease.nvim: flash")
+  local status = require("crease.integrations.flash").status
   local quiet = {
     off = "switched off (`integrations.flash`)",
     ["the caret is switched off"] = "on its own, since the caret is switched off",
     ["flash is not loaded"] = "not loaded",
   }
-  if flash == "on" then
+  if status == "on" then
     vim.health.ok("flash: matches on a closed fold are the fold line's, labelled there")
-  elseif flash == nil or quiet[flash] then
-    vim.health.info("flash: " .. (quiet[flash] or "not loaded"))
-  elseif flash == "flash is not installed" then
+  elseif status == nil or quiet[status] then
+    vim.health.info("flash: " .. (quiet[status] or "not loaded"))
+  elseif status == "flash is not installed" then
     vim.health.warn("flash: `integrations.flash` is on, and flash is not installed", {
       'Install flash.nvim, or leave the option at "auto".',
     })
   else
-    vim.health.warn(("flash: not hooked into, since %s; on a closed fold flash is on its own"):format(flash), {
+    vim.health.warn(("flash: not hooked into, since %s; on a closed fold flash is on its own"):format(status), {
       "This version of flash is not one the plugin knows: please report it.",
     })
   end
+end
+
+--- The window the check was run from: whether it folds the plugin's way,
+--- where its folds come from, and what draws and colours them closed.
+local function window(config)
+  vim.health.start("crease.nvim: the window this was run from")
+  local win = whence()
+  if not win then
+    vim.health.info("No window to speak of: run it from the window in question")
+    return
+  end
+  local buf = api.nvim_win_get_buf(win)
+  local name, filetype = api.nvim_buf_get_name(buf), vim.bo[buf].filetype
+  vim.health.info(
+    ("%s, %s"):format(
+      name == "" and "A buffer with no name" or ("`%s`"):format(vim.fn.fnamemodify(name, ":~:.")),
+      filetype == "" and "of no filetype" or ("filetype `%s`"):format(filetype)
+    )
+  )
+  -- how it folds
+  local theirs = require("crease.options")
+  local standing = theirs.standing(win)
+  local method = vim.wo[win].foldmethod
+  local way = method == "expr" and ("the expression `%s`"):format(vim.wo[win].foldexpr) or ("`%s`"):format(method)
+  if standing == "ours" then
+    vim.health.ok(
+      "It folds the plugin's way"
+        .. (config.options.options.foldexpr and "" or ": taken before `options.foldexpr` was switched off")
+    )
+  elseif standing == "off" then
+    vim.health.info(("It folds by %s: `options.foldexpr` is off"):format(way))
+  elseif standing == "no file" then
+    vim.health.info(
+      ("It shows no file (%s): left to fold as it does, by %s"):format(
+        vim.bo[buf].buftype ~= "" and ("'buftype' is `%s`"):format(vim.bo[buf].buftype) or "a directory",
+        way
+      )
+    )
+  elseif standing == "free" then
+    vim.health.warn(
+      ("It folds by %s, which nobody chose, and has not been taken over:"):format(way)
+        .. " it was given its file while autocommands were off",
+      { "Show the file in it again (`:edit`), and it is taken over." }
+    )
+  elseif vim.wo[win].diff then
+    vim.health.info("It is in diff mode, which folds what did not change: left alone")
+  else
+    vim.health.info(
+      ("It folds by %s, which was chosen for this window%s: left alone."):format(
+        way,
+        last_set(method == "expr" and "foldexpr" or "foldmethod", win)
+      ) .. " `:setlocal foldmethod< foldexpr<` and `:edit` give it to the plugin"
+    )
+  end
+  -- where its folds come from
+  local st = require("crease.state").states[buf]
+  local clients = vim.lsp.get_clients({ bufnr = buf })
+  if standing == "ours" then
+    local from = require("crease.expr").source(buf)
+    if from == "server" then
+      local names = {}
+      for _, client in ipairs(clients) do
+        if st.answers[client.id] then
+          names[#names + 1] = ("`%s`"):format(client.name)
+        end
+      end
+      vim.health.ok(("Its folds are its language server's (%s): %d"):format(table.concat(names, ", "), #st.ranges))
+    elseif from == "treesitter" then
+      vim.health.ok("Its folds are treesitter's: no language server has given it any")
+    elseif from == "indent" then
+      vim.health.ok(
+        "Its folds are by indentation: no language server has given it any, and there is no parser with a fold query"
+      )
+    else
+      vim.health.info("It has no folds: no language server has given it any, and `sources` allows nothing else")
+    end
+  end
+  -- its servers
+  if not config.options.sources.lsp then
+    vim.health.info("`sources.lsp` is off: language servers are not asked for folds")
+  elseif #clients == 0 then
+    vim.health.info("No language server is attached to it")
+  end
+  for _, client in ipairs(config.options.sources.lsp and clients or {}) do
+    if not require("crease.server").supports(client, buf) then
+      vim.health.info(("`%s` is attached, and has no folding ranges to give"):format(client.name))
+    elseif not (st and st.answers[client.id]) then
+      vim.health.info(("`%s` gives folding ranges, and has not answered yet"):format(client.name))
+    end
+  end
+  -- its parser
+  local lang = filetype ~= "" and vim.treesitter.language.get_lang(filetype) or nil
+  local found, added = pcall(vim.treesitter.language.add, lang or "")
+  if lang and found and added == true then
+    vim.health.ok(("There is a treesitter parser for it (`%s`)"):format(lang))
+  elseif filetype ~= "" then
+    vim.health.info(
+      ("There is no treesitter parser for `%s`: without a server its folds are by indentation%s"):format(
+        filetype,
+        require("crease.languages").supplement(lang, filetype)
+            and ", and nothing is added to a server's folds (|crease-languages|)"
+          or ""
+      )
+    )
+  end
+  -- its closed folds
+  local text = vim.wo[win].foldtext
+  if text == theirs.foldtext then
+    local by = require("crease.line.colours").by(buf)
+    vim.health.ok(
+      "Its closed folds are drawn as a line of code, "
+        .. (
+          (by == "treesitter" and "coloured by treesitter")
+          or (by ~= "" and ("coloured by Vim's `%s` syntax"):format(by))
+          or "in one colour: nothing colours this buffer"
+        )
+    )
+  elseif standing == "ours" and config.options.options.foldtext and config.options.line.enabled then
+    vim.health.info(
+      ("Its closed folds are drawn by a 'foldtext' of its own, `%s`%s: left alone"):format(
+        text,
+        last_set("foldtext", win)
+      )
+    )
+  end
+end
+
+function M.check()
+  vim.health.start("crease.nvim")
+  if vim.fn.has("nvim-0.11") == 1 then
+    vim.health.ok("Neovim " .. tostring(vim.version()))
+  else
+    vim.health.error("Neovim 0.11 or newer is required")
+  end
+  local config = require("crease.config")
+  if not config.configured then
+    vim.health.warn("setup() has not been called: nothing folds the plugin's way", {
+      'Call require("crease").setup() from your configuration.',
+    })
+    return
+  end
+  vim.health.ok("setup() has been called")
   -- what Neovim would have swallowed
   local guard = require("crease.guard")
-  local errors = guard.errors
-  if next(errors) == nil then
+  if next(guard.errors) == nil then
     vim.health.ok("No errors in the fold expression, the fold line or the folds kept")
   end
-  for what, err in pairs(errors) do
+  for what, err in pairs(guard.errors) do
     vim.health.error(
       ("%s failed (%d times since Neovim started); the first time:"):format(what, guard.counts[what]),
       vim.split(err, "\n")
     )
   end
+  options(config)
+  vims(config)
+  keys(config)
+  flash()
+  window(config)
 end
 
 return M

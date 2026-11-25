@@ -33,6 +33,9 @@ require("crease").setup()
 
 See `:help crease` for the options.
 
+When something is not as expected, run `:checkhealth crease` from the window
+in question: it says how that window folds, and why.
+
 ## Tests
 
 ```

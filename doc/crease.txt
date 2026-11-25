@@ -32,12 +32,24 @@ Nothing happens until `setup()` is called: >lua
 It can be called at any time: files that are open and language servers that
 are running are taken up as they are.
 
-Run |:checkhealth| `crease` to check the installation: it says whether
-setup() has been called. It also shows an error raised inside the fold
-expression or the fold line: Neovim itself discards those, and a file is
-left without folds, or a fold without its line, and without a message. The
-plugin says so the first time it happens, and keeps that error for the
-health check.
+Run |:checkhealth| `crease` when something is not as expected, from the
+window in question. It says:
+
+- whether setup() has been called, and which options it was given other
+  than the defaults;
+- an error raised inside the fold expression or the fold line. Neovim
+  itself discards those, and a file is left without folds, or a fold
+  without its line, and without a message. The plugin says so the first
+  time it happens, and keeps that error for the health check;
+- what has become of the options of Vim's it leans on: `search` or `hor`
+  given back to 'foldopen' since setup(), what a session will do to the
+  folds, and what hiding the cursor asks of a terminal;
+- which default keys were left to what held them, and whether flash is
+  hooked into;
+- of the window it was run from: whether it folds the plugin's way, and
+  if not, why; whether its folds are a language server's, treesitter's
+  or by indentation; which of its servers give folding ranges; whether
+  there is a parser for it; and what draws and colours its closed folds.
 
 ==============================================================================
 OPTIONS                                                       *crease-options*
