@@ -1763,7 +1763,73 @@ lib.run(function(t)
     macro({ "one", "    a", "    b" }, 2, "hx"),
     macro({ "one", "    a", "    b" }, 2, "3hx"),
     macro({ "one", "    a", "    b" }, 2, "lhhx"),
-  }, { "    a", "    a", "    a" })
+    macro({ "one", "    a", "    b" }, 2, "0x"), -- (a key that is where it goes has not failed)
+  }, { "    a", "    a", "    a", "   a" })
+  -- a window made narrower: a caret that was near its edge is in view
+  -- still, the fold line drawn from where it would be had the caret gone
+  -- there at that width
+  local function narrowed(before)
+    keyed.typed("<Esc>")
+    keyed.lua("File(...)", { "top", "    call(" .. ("argument, "):rep(12) .. "last)", "    b" }, 2, 2, 0)
+    keyed.lua("vim.cmd('silent! only') vim.wo.wrap = false vim.cmd('vsplit') vim.cmd('vertical resize 70')")
+    if before then
+      keyed.typed(":vertical resize 24<CR>")
+    end
+    keyed.typed("40l")
+    if not before then
+      keyed.typed(":vertical resize 24<CR>")
+    end
+    keyed.typed("<Ignore>")
+    local seen = keyed.lua([[
+      local st = require("crease.caret").state(vim.api.nvim_get_current_win())
+      return { vim.fn.winsaveview().leftcol, vim.api.nvim_win_get_width(0), st and st.cell or "no caret", vim.fn.getcurpos()[5] }
+    ]])
+    keyed.lua("vim.cmd('silent! only')")
+    return seen
+  end
+  -- (and the column a later j or k heads for is left as it was)
+  keyed.typed("<Esc>")
+  keyed.lua("File(...)", { "top", "    call(" .. ("argument, "):rep(12) .. "last)", "    b" }, 2, 2, 0)
+  keyed.lua("vim.cmd('silent! only') vim.wo.wrap = false vim.cmd('vsplit') vim.cmd('vertical resize 70')")
+  keyed.typed("40l")
+  keyed.lua("local c = vim.fn.getcurpos() vim.fn.cursor({ c[2], c[3], 0, 78 })")
+  keyed.typed(":vertical resize 24<CR>")
+  keyed.typed("<Ignore>")
+  check("typed: a window made narrower leaves the column the cursor heads for as it was", {
+    keyed.lua("return vim.fn.winsaveview().leftcol > 0"),
+    keyed.lua("return vim.fn.getcurpos()[5]"),
+  }, { true, 78 })
+  keyed.lua("vim.cmd('silent! only')")
+  local at_that_width = narrowed(true)
+  check("typed: a window made narrower shows its caret still, as if it had gone there at that width", {
+    at_that_width[1] > 0,
+    narrowed(false),
+  }, { true, at_that_width })
+  -- 'langmap': a key typed for another is that key to the caret as well
+  keyed.typed("<Esc>")
+  keyed.lua("File(...)", { "one", "    a b c", "    b" }, 2, 2, 0)
+  keyed.lua("vim.o.langmap = 'ql,Qh'")
+  keyed.typed("qq")
+  local by_langmap = keyed.lua("return Seen()")
+  keyed.typed("Q")
+  check("typed: with 'langmap', the keys that stand for l and h step along the fold line", {
+    by_langmap,
+    keyed.lua("return Seen()"),
+  }, { "2:2 closed cell 3", "2:1 closed cell 2" })
+  keyed.lua("vim.o.langmap = ''")
+  -- 'selectmode': the caret's v where v starts Select mode
+  keyed.typed("<Esc>")
+  keyed.lua("File(...)", { "one", "    a b c", "    b" }, 2, 2, 0)
+  keyed.lua("vim.o.selectmode = 'cmd'")
+  keyed.typed("v")
+  local selecting = { keyed.lua("return vim.api.nvim_get_mode().mode"), keyed.lua("return vim.fn.foldclosed(2)") }
+  keyed.typed("<Esc>")
+  keyed.typed("<Ignore>")
+  check("typed: with 'selectmode' the caret's v opens the fold for Select mode, and it is closed again after", {
+    selecting,
+    keyed.lua("return Seen()"),
+  }, { { "s", -1 }, "2:0 closed cell 1" })
+  keyed.lua("vim.o.selectmode = ''")
   -- there too an edit is Vim's own: an x on a closed fold takes the fold
   foreign("x")
   check("typed, in a window whose folds are not the plugin's: x on a closed fold is Vim's own", {

@@ -237,7 +237,8 @@ while the caret has not been moved acts from that place: `zo` after `zc`
 comes back to it, and `2zo` after `zC` opens the two levels around it. Once
 the caret is moved or an edit is made on it, or the cursor has left the fold,
 the place is the caret's. An Ex command (`:foldopen`) is no key, and acts
-where the caret is.
+where the caret is. `j` and `k` from the closed fold go on from the column
+the cursor was heading for, as they do in Vim.
 
 They count as Vim's own keys do, and on a line in no region they say what
 Vim says (`E490: No fold found`). With folding switched off (`zn`) they
@@ -597,8 +598,12 @@ closed fold is opened for them as your 'foldopen' says (`hor` counts as in
 it where the caret took it out). What Vim refuses (`x` where nothing may be
 changed) is Vim's error, here and on a caret, and stops a macro as Vim's
 own does. A motion that cannot be carried out (`b` at the start of the
-file, `3l` at a line's end) fails as the key does: nothing is said, and
-what was typed ahead is dropped, in a macro and under `:normal` alike.
+file, `3l` at a line's end, `h` on a fold line's first cell) fails as the
+key does: nothing is said, and what was typed ahead is dropped, in a macro
+and under `:normal` alike.
+
+When its window is made wider or narrower the caret is kept in view, as it
+was when it went where it is.
 
 `caret.enabled`         Off, there is no caret: the fold line is drawn
                         without one and 'foldopen' is left as it is.

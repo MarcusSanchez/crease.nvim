@@ -1494,6 +1494,30 @@ function M.setup()
       began = { win = win, lnum = cur[1], col = cur[2] }
     end,
   })
+  -- A window of another width: a caret that was near its edge may be out
+  -- of view, and is placed anew on its cell, which scrolls the fold line
+  -- for it as when it went there. (The column a later j or k heads for
+  -- stays.)
+  api.nvim_create_autocmd("WinResized", {
+    group = group,
+    callback = function()
+      for _, win in ipairs(vim.v.event.windows or {}) do
+        local st = states[win]
+        if st and api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == st.buf then
+          api.nvim_win_call(win, function()
+            local start = vim.fn.foldclosed(api.nvim_win_get_cursor(win)[1])
+            if start == st.start and M.cell_at(win, st.buf, start) then
+              local stop = vim.fn.foldclosedend(start)
+              local cells = cells_of(st.buf, start, stop)
+              if cells[st.cell] then
+                place(win, st.buf, start, stop, cells, st.cell, vim.fn.winsaveview().curswant)
+              end
+            end
+          end)
+        end
+      end
+    end,
+  })
   api.nvim_create_autocmd("InsertEnter", { group = group, callback = insert_enter })
   api.nvim_create_autocmd("InsertLeave", { group = group, callback = insert_leave })
   -- (Visual mode, and Select mode it may turn into)
