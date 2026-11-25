@@ -223,7 +223,12 @@ local function window(config)
   local standing = theirs.standing(win)
   local method = vim.wo[win].foldmethod
   local way = method == "expr" and ("the expression `%s`"):format(vim.wo[win].foldexpr) or ("`%s`"):format(method)
-  if standing == "ours" then
+  if standing == "ours" and config.options.options.foldexpr and theirs.marked(win) then
+    vim.health.info(
+      "It folds the plugin's way still, though it is marked (`w:crease_disable` or `b:crease_disable`):"
+        .. " a mark acts when a file is next shown in the window (`:edit`)"
+    )
+  elseif standing == "ours" then
     vim.health.ok(
       "It folds the plugin's way"
         .. (config.options.options.foldexpr and "" or ": set so by hand, `options.foldexpr` being off")
@@ -251,11 +256,19 @@ local function window(config)
   elseif vim.wo[win].diff then
     vim.health.info("It is in diff mode, which folds what did not change: left alone")
   else
+    -- (what set it may set it again whenever the file is read: nothing
+    -- done to the window takes a modeline's word away)
+    local from = last_set(method == "expr" and "foldexpr" or "foldmethod", win)
     vim.health.info(
-      ("It folds by %s, which was chosen for this window%s: left alone."):format(
-        way,
-        last_set(method == "expr" and "foldexpr" or "foldmethod", win)
-      ) .. " `:setlocal foldmethod< foldexpr<` and `:edit` give it to the plugin"
+      ("It folds by %s, which was chosen for this window%s: left alone. "):format(way, from)
+        .. (
+          from:find("from modeline", 1, true)
+            and "The file's modeline asks for it whenever the file is read: the plugin has the window once that is gone from the file"
+          or (
+            "`:setlocal foldmethod< foldexpr<` and `:edit` give it to the plugin,"
+            .. " unless it is set again as the file is read (a filetype plugin does that)"
+          )
+        )
     )
   end
   -- where its folds come from

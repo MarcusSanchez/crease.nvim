@@ -363,4 +363,50 @@ lib.run(function(t)
   child.lua("vim.cmd('wincmd p') vim.cmd('let w:crease_disable = 0') vim.cmd('edit')")
   check("a mark of 0 is no mark", child.lua(way), taken)
   child.stop()
+
+  -- Vim hands a window's values on with no word to anybody: to a window
+  -- split from it, and to whichever window the buffer is next shown in.
+  -- They are the plugin's doing there as well, and given back alike.
+  child = lib.child({ cwd = dir, init = setup, args = { "b.txt" } })
+  child.lua("vim.cmd('edit c.txt') vim.cmd('vsplit')")
+  local split = child.lua(way)
+  child.lua("vim.cmd('let w:crease_disable = 1') vim.cmd('edit')")
+  check("a window split from one the plugin has, and then marked, is given back when its file is shown again", {
+    split,
+    child.lua(way),
+  }, { taken, vims })
+  child.lua("vim.cmd('buffer b.txt')")
+  check("and so is a buffer new to it, which comes with what another window had for it", child.lua(way), vims)
+  child.stop()
+  child = lib.child({ cwd = dir, init = setup, args = { "b.txt" } })
+  child.lua("vim.cmd('split') vim.cmd('vsplit') vim.cmd('tab split')")
+  child.lua("require('crease').setup({ options = { foldexpr = false, foldtext = false } })")
+  check(
+    "a later setup() with its switches off gives back the windows split from one it took",
+    child.lua(([[
+      local out = {}
+      for _, win in ipairs(vim.api.nvim_list_wins()) do
+        out[#out + 1] = vim.api.nvim_win_call(win, function()
+          %s
+        end)
+      end
+      return out
+    ]]):format(way)),
+    { vims, vims, vims, vims }
+  )
+  child.stop()
+  child = lib.child({ cwd = dir, init = setup, args = { "b.txt" } })
+  child.lua("vim.cmd('edit c.txt') require('crease').setup({ options = false }) vim.cmd('edit b.txt')")
+  check("and a buffer that was out of sight then, when it is shown again", child.lua(way), vims)
+  -- (given back, a window is its user's: what is set there by hand stays)
+  child.lua(("vim.cmd([[setlocal foldmethod=expr foldexpr=%s foldtext=%s]]) vim.cmd('edit')"):format(ours, text))
+  check("a window given back and then set to the plugin's expression by hand keeps it", child.lua(way), {
+    "expr",
+    ours,
+    text,
+    0,
+  })
+  child.lua("require('crease').setup() require('crease').setup({ options = false })")
+  check("until the plugin has taken it again: then it is given back again", child.lua(way), vims)
+  child.stop()
 end)

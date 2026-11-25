@@ -626,6 +626,22 @@ lib.run(function(t)
   local folds_its_own = vim.api.nvim_get_current_win()
   vim.cmd("setlocal foldmethod=expr foldexpr=v:lnum<=3?1:0 foldlevel=99")
   vim.cmd("normal! zx")
+  -- (and a third, which folds them so too, and has shown another buffer
+  -- meanwhile by an expression that asks the plugin's: Vim puts the
+  -- window's own expression back for this buffer with no word of it)
+  vim.cmd("split")
+  local back_to_its_own = vim.api.nvim_get_current_win()
+  vim.cmd("normal! zx")
+  function _G.AsksThePlugins()
+    return require("crease").foldexpr()
+  end
+  vim.cmd("enew")
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { "a", "  b", "c" })
+  vim.cmd("setlocal foldmethod=expr foldexpr=v:lua.AsksThePlugins() foldlevel=99")
+  vim.cmd("normal! zx")
+  local asked_there = require("crease.expr").folds(back_to_its_own)
+  vim.bo.modified = false
+  vim.cmd("buffer " .. buf)
   vim.api.nvim_set_current_win(opened_in)
   local importing = standin.new()
   importing.ranges = standin.ranges({ { 0, 1, "imports" }, { 4, 7 } })
@@ -637,6 +653,13 @@ lib.run(function(t)
       return { vim.fn.foldlevel(2), vim.fn.foldclosed(2) }
     end),
   }, { { 1, -1 } })
+  check("nor in one that asked the plugin's expression for another buffer, and folds this one its own way", {
+    asked_there,
+    vim.api.nvim_win_call(back_to_its_own, function()
+      return { vim.wo.foldexpr, vim.fn.foldlevel(2), vim.fn.foldclosed(2) }
+    end),
+  }, { true, { "v:lnum<=3?1:0", 1, -1 } })
+  _G.AsksThePlugins = nil
   vim.cmd("only")
   vim.cmd("normal! zR")
   stop(importing)

@@ -317,6 +317,24 @@ lib.run(function(t)
   vim.cmd("setlocal foldmethod< foldexpr<")
   vim.cmd("edit")
   check("and that does give it back", says(report(), "It folds the plugin's way"), "ok")
+  -- (what the file itself asks for is asked for again whenever it is
+  -- read: no setting of the window's takes that away)
+  file("moded.txt", { "one", "  two", "four", "# vim: set foldmethod=marker:" })
+  check(
+    "a way of folding the file's own modeline chose: named, and that it is the file's to change",
+    all(report(), {
+      "It folds by `marker`, which was chosen for this window (last set from modeline",
+      "The file's modeline asks for it whenever the file is read",
+      "give it to the plugin",
+    }),
+    { vim.wo.foldmethod == "marker" and "said" or "the modeline was not read", "said", "not said" }
+  )
+  vim.cmd("setlocal foldmethod< foldexpr<")
+  vim.cmd("edit")
+  check("and the same done there gives nothing back: the modeline is read again", {
+    vim.wo.foldmethod,
+    says(report(), "It folds the plugin's way"),
+  }, { "marker", "not said" })
   vim.cmd("setlocal foldmethod=expr foldexpr=MyFolds()")
   check("an expression of its own, by its text", says(report(), "It folds by the expression `MyFolds()`"), "said")
   file("g.txt")
@@ -376,6 +394,19 @@ lib.run(function(t)
     all(report(), { "It is kept out by its mark", "It folds the plugin's way" }),
     { "said", "not said" }
   )
+  -- (a mark acts when a file is next shown: until then the window is the
+  -- plugin's, and the report says both)
+  file("m.txt")
+  vim.b.crease_disable = true
+  check(
+    "a buffer marked while the plugin has its window: that it is the plugin's still, and until when",
+    all(report(), {
+      "It folds the plugin's way still, though it is marked",
+      "It is kept out by its mark",
+    }),
+    { "said", "not said" }
+  )
+  vim.b.crease_disable = nil
 
   -- a fold line of the window's own
   crease.setup()

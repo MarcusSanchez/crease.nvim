@@ -121,7 +121,8 @@ and 'guicursor' is changed for as long as the caret shows (|crease-caret|).
 With `search.visit` on, `search` is taken out of 'foldopen' too
 (|crease-search|). It sets no others.
 ('fillchars' is not one of them: see |crease-line|.)
-`options = false` leaves every window alone.
+`options = false` takes no window, and gives back the windows an earlier
+setup() took.
 
 Vim's fold options are local to a window, so nothing is set in advance. A
 window is taken when a file is shown in it, and when setup() runs, if it
@@ -158,14 +159,14 @@ window is given back.
         vim.w.crease_disable = true   -- this window, whatever it shows
 <
     A window so marked is not taken, and one the plugin had is given back
-    the next time a file is shown in it (`:edit`). False, 0 or no mark at
-    all is no mark. Another fold method chosen for the window keeps it out
-    as well.
+    the next time a file is shown in it (`:edit`): so is a window split
+    from one the plugin had. False, 0 or no mark at all is no mark. Another
+    fold method chosen for the window keeps it out as well.
 
     With the switch off, no window is taken, and the windows an earlier
-    setup() took are given back: they fold as Vim has them. Set the two
-    yourself where you want the plugin's folds; what you set is left
-    alone: >vim
+    setup() took are given back: they fold as Vim has them, and a file out
+    of sight then does when it is next shown. Set the two yourself where
+    you want the plugin's folds; what you set is left alone: >vim
         setlocal foldmethod=expr foldexpr=v:lua.require'crease'.foldexpr()
 <
     A server's new answer has the folds worked out again in the windows
@@ -843,7 +844,8 @@ FUNCTIONS                                                   *crease-functions*
 
 require("crease").setup({opts})                               *crease.setup()*
     Configure the plugin and switch it on. Calling it again replaces the
-    configuration; a window it took earlier is not given back.
+    configuration: the windows and keys an earlier call took are given
+    back where the switch for them is off by now.
 
 require("crease").foldexpr({lnum})                         *crease.foldexpr()*
     The fold level of line {lnum} of the current buffer (|v:lnum| if not
