@@ -796,8 +796,9 @@ Folds ~
   closed is open until the server has answered (|crease-fold|).
 - Where treesitter builds a file's folds anew more than two seconds after
   the folds kept were closed, they are not closed again.
-- On Neovim 0.11, a buffer with no name that changes while another buffer
-  with no name is current is not asked about again.
+- On Neovim 0.11, of two buffers with no name that have changed equally
+  often, a change to one has both asked about: the other shows the first
+  one's folds until it changes itself.
 
 The fold line ~
 

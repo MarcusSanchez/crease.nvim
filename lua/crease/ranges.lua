@@ -210,20 +210,25 @@ local function told(ev)
   -- (the buffer is the document the server was told of. The event's own
   -- buffer is the current one on Neovim 0.11, whichever buffer changed:
   -- a file changed while another is current would keep its old folds.
-  -- Where the event's buffer is not that document, it is looked for among
-  -- the client's buffers and not by its name: a buffer with no name
-  -- cannot be found by one, and is the same document to a server as
-  -- every other such buffer.)
+  -- Where the event's buffer need not be that document, it is looked for
+  -- among the client's buffers and not by its name: a buffer with no
+  -- name cannot be found by one, and has the same address to a server as
+  -- every other such buffer. Of several with one address, the one told
+  -- of is at the version the notification names.)
   local document = ev.data.params and ev.data.params.textDocument
   local uri = document and document.uri
   local bufs = { ev.buf }
-  if uri and vim.uri_from_bufnr(ev.buf) ~= uri then
-    bufs = {}
+  if uri and (vim.fn.has("nvim-0.12") == 0 or vim.uri_from_bufnr(ev.buf) ~= uri) then
+    local same = {}
     for buf in pairs(client.attached_buffers or {}) do
       if api.nvim_buf_is_valid(buf) and vim.uri_from_bufnr(buf) == uri then
-        bufs[#bufs + 1] = buf
+        same[#same + 1] = buf
       end
     end
+    bufs = vim.tbl_filter(function(buf)
+      return #same == 1 or vim.lsp.util.buf_versions[buf] == document.version
+    end, same)
+    bufs = #bufs > 0 and bufs or same
   end
   for _, buf in ipairs(bufs) do
     if states[buf] and supports(client, buf) then

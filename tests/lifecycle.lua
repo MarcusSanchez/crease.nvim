@@ -1043,6 +1043,34 @@ lib.run(function(t)
   check("the same by an event that names the file: the nameless buffer alone is asked about", documents(asked_before), {
     vim.uri_from_bufnr(nameless),
   })
+  -- two buffers with no name on one server, which have one address
+  -- between them: the one that changed is asked about, whichever is the
+  -- current one, and the other keeps the folds it has
+  vim.cmd("new")
+  local second = vim.api.nvim_get_current_buf()
+  vim.api.nvim_buf_set_lines(second, 0, -1, false, text)
+  unnamed.ranges = sends("ab")
+  vim.lsp.buf_attach_client(second, unnamed.client_id)
+  vim.wait(2000, function()
+    return known(second) ~= "none"
+  end, 5)
+  t.wait(300) -- (asked about once more, soon)
+  -- (told apart by how often each has changed: not the same number here)
+  if vim.b[second].changedtick == vim.b[nameless].changedtick + 1 then
+    vim.api.nvim_buf_set_lines(second, -1, -1, false, { "" })
+    t.wait(300)
+  end
+  local its_folds = known(second)
+  asked_before = #unnamed.asked()
+  unnamed.ranges = sends("ab", 3)
+  edit(unnamed, nameless)
+  check("of two buffers with no name, the one changed is asked about while the other is current and keeps its folds", {
+    vim.api.nvim_get_current_buf() == second,
+    known(nameless),
+    known(second) == its_folds,
+    #unnamed.asked() - asked_before,
+  }, { true, makes("ab", 3), true, 1 })
+  vim.cmd("bwipeout!")
   -- a scratch buffer the server has: the plugin holds nothing for it
   vim.cmd("new")
   vim.bo.buftype = "nofile"
