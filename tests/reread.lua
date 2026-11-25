@@ -157,6 +157,22 @@ lib.run(function(t)
     closed(),
   }, { "2..5 3..4 7..10 8..9", "2..5 8..9" })
 
+  -- a fold closed inside a closed one: both are found again
+  vim.cmd("normal! zR")
+  check("a body closed, and the function around it closed", {
+    folds.close_exact(3, 4),
+    folds.close_exact(2, 5),
+    closed(),
+  }, { true, true, "2..5" })
+  reread(with({ "// new", "// newer" }, bodies), with_bodies(2))
+  local around = closed()
+  vim.cmd("silent! 3foldopen")
+  check("read again with a line more above: the function is closed where it is now, and its body inside it", {
+    known(),
+    around,
+    closed(),
+  }, { "3..6 4..5 8..11 9..10", "3..6", "4..5" })
+
   -- a window in diff mode: its folds are diff's, the lines that are the
   -- same, and stay as diff made them
   local long = {}

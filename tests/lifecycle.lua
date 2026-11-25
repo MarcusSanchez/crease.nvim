@@ -802,6 +802,27 @@ lib.run(function(t)
   check("and Vim holds their folds", child.lua("return { vim.fn.foldlevel(1), vim.fn.foldlevel(7) }"), { 1, 2 })
   child.stop()
 
+  -- a fold closed inside a closed one, across a server's first answer ---------------------------
+
+  local nested = open("nested.txt", { "a", "  b {", "    c {", "      d", "    }", "  }", "g" })
+  local by_indent = { folds.close_exact(3, 5), folds.close_exact(2, 6) }
+  local nesting = standin.new()
+  nesting.ranges = standin.ranges({ { 1, 4 }, { 2, 3 } })
+  nesting.attach(nested)
+  vim.wait(2000, function()
+    return known(nested) ~= "none"
+  end, 5)
+  settle()
+  local outer = spans(folds.closed(0))
+  vim.cmd("silent! 2foldopen")
+  check("two folds by indentation, one closed inside the other closed: both are closed in the server's folds", {
+    by_indent,
+    known(nested),
+    outer,
+    spans(folds.closed(0)),
+  }, { { true, true }, "2..6 3..5", "2..6", "3..5" })
+  stop(nesting)
+
   -- windows that fold the buffer by another expression ------------------------------------------
 
   local shared = open("others.txt")

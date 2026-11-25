@@ -421,10 +421,15 @@ lib.run(function(t)
   indent_fold(2)
   press("Oq<Esc>")
   settled()
-  check("a line opened above the fold's first: the fold, a line down, is closed", {
+  -- (the new line has the fold's indentation, and joins it once the folds
+  -- are worked out as Insert mode is left: there is no fold of the old
+  -- lines to close again, and the longer one is left open, as Vim's own
+  -- indent method leaves a fold typed beside)
+  check("a line opened above the fold's first, at its indentation: it joins the fold, which is left open", {
     vim.fn.foldclosed(3) .. ".." .. vim.fn.foldclosedend(3),
+    { vim.fn.foldlevel(2), vim.fn.foldlevel(3), vim.fn.foldlevel(4), vim.fn.foldlevel(5) },
     vim.fn.getline(2),
-  }, { "3..4", "\tq" })
+  }, { "-1..-1", { 1, 1, 1, 0 }, "\tq" })
   indent_fold(2)
   -- (Vim is idle, once, while CTRL-O waits for its command: the fold is
   -- looked at then)

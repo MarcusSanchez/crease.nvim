@@ -123,15 +123,17 @@ local function rebuild(buf, first)
     for win, list in pairs(read and read.closed or {}) do
       if api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == buf then
         api.nvim_win_call(win, function()
+          local again = {}
           for _, fold in ipairs(list) do
             local r = counterpart(read.ranges, first.ranges, fold)
             if r then
               local s, e = toggle.fold(buf, win, r.s, r.e)
               if s then
-                folds.close_exact(s, e)
+                again[#again + 1] = { start = s, stop = e }
               end
             end
           end
+          folds.close_all(again) -- (one inside another: the inner one first)
         end)
       end
     end

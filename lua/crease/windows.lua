@@ -186,6 +186,6 @@ local function reach(start, stop)
   return false
 end
 
-M.foldupdate, M.reach = foldupdate, reach
+M.foldupdate, M.reach, M.reevaluate = foldupdate, reach, reevaluate
 
 return M

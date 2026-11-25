@@ -265,6 +265,26 @@ function M.setup()
       treesitter[ev.buf] = nil
     end,
   })
+  -- Vim does not work an expression's folds out again when Insert mode is
+  -- left, as it does those of its own indent method: a line typed in
+  -- keeps the level it had while it was blank, or has none. Where the
+  -- levels are by indentation, they are worked out for the lines that
+  -- were typed in. (A server's levels follow its next answer, and
+  -- treesitter's are Neovim's own to bring up to date.)
+  api.nvim_create_autocmd("InsertLeave", {
+    group = expression,
+    callback = function(ev)
+      local first, last = vim.fn.line("'["), vim.fn.line("']")
+      if expr.source(ev.buf) ~= "indent" or first < 1 or last < first then
+        return
+      end
+      for _, win in ipairs(vim.fn.win_findbuf(ev.buf)) do
+        if expr.folds(win) then
+          windows.reevaluate(win, ev.buf, first - 1, last)
+        end
+      end
+    end,
+  })
   -- a window told to fold another way asks the expression no more, until
   -- it does
   api.nvim_create_autocmd("OptionSet", {

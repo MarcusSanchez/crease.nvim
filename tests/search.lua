@@ -502,13 +502,13 @@ lib.run(function(t)
   vim.cmd("normal! 3G") -- onto the closed inner fold
   vim.api.nvim_exec_autocmds("CursorMoved", {})
   answer()
-  check("known limit: a fold closed inside the visited one is open after the first answer, and not of the visit", {
+  check("a fold closed inside the visited one is closed still after the first answer, and not of the visit", {
     outer,
     require("crease.ranges").has(0),
     vim.fn.foldclosed(2),
     vim.fn.foldclosed(3),
     visit(),
-  }, { { 5, -1, 3 }, true, -1, -1, 1 })
+  }, { { 5, -1, 3 }, true, -1, 3, 1 })
   -- folds built anew with nothing closed again (any later answer): no fold
   -- is opened, the visit's or another
   vim.cmd("silent! bwipeout!")

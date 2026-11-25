@@ -85,29 +85,60 @@ function M.closed_set(win)
   return set
 end
 
+local close_exact
+
 --- Closed folds in the window, outermost first, counting the ones
---- `M.visiting` names as closed.
+--- `M.visiting` names as closed. With `deep`, the folds closed inside
+--- them as well, each after the fold that holds it: a closed fold hides
+--- what is closed inside it, so it is opened to look, and closed as it
+--- was.
+---@param deep? boolean
 ---@return crease.Fold[]
-function M.closed(win)
+function M.closed(win, deep)
   local folds = {}
+  local function walk(first, last, visiting)
+    local line = first
+    while line <= last do
+      local start = vim.fn.foldclosed(line)
+      if start ~= -1 then
+        local stop = vim.fn.foldclosedend(line)
+        folds[#folds + 1] = { start = start, stop = stop }
+        if deep then
+          vim.cmd(("silent! %dfoldopen"):format(start))
+          -- (unless it would not open)
+          if vim.fn.foldclosed(start) ~= start or vim.fn.foldclosedend(start) ~= stop then
+            walk(start, stop)
+            close_exact(start, stop)
+          end
+        end
+        line = stop + 1
+      elseif visiting and visiting[1] and line == visiting[1].start then
+        for _, v in ipairs(visiting) do -- the inner ones opened with it
+          folds[#folds + 1] = { start = v.start, stop = v.stop }
+        end
+        if deep then
+          -- (what is closed inside a visited fold is in plain sight)
+          local held = {}
+          for _, v in ipairs(visiting) do
+            held[v.start .. ":" .. v.stop] = true
+          end
+          local inside = #folds
+          walk(visiting[1].start, visiting[1].stop)
+          for index = #folds, inside + 1, -1 do
+            if held[folds[index].start .. ":" .. folds[index].stop] then
+              table.remove(folds, index)
+            end
+          end
+        end
+        line = visiting[1].stop + 1
+      else
+        line = line + 1
+      end
+    end
+  end
   vim.api.nvim_win_call(win, function()
     seeing(function()
-      local visiting = M.visiting and M.visiting(win) or {} -- outermost first
-      local last, line = vim.fn.line("$"), 1
-      while line <= last do
-        local start = vim.fn.foldclosed(line)
-        if start ~= -1 then
-          folds[#folds + 1] = { start = start, stop = vim.fn.foldclosedend(line) }
-          line = vim.fn.foldclosedend(line) + 1
-        elseif visiting[1] and line == visiting[1].start then
-          for _, v in ipairs(visiting) do -- the inner ones opened with it
-            folds[#folds + 1] = { start = v.start, stop = v.stop }
-          end
-          line = visiting[1].stop + 1
-        else
-          line = line + 1
-        end
-      end
+      walk(1, vim.fn.line("$"), M.visiting and M.visiting(win) or {}) -- outermost first
     end)
   end)
   return folds
@@ -121,7 +152,7 @@ end
 --- told by both its ends: the parent of a closed fold may start on the
 --- same line. A fold none of whose lines is its own is left to `M.reach`.
 ---@return boolean
-local function close_exact(start, stop)
+function close_exact(start, stop)
   local function closed()
     return vim.fn.foldclosed(start) == start and vim.fn.foldclosedend(start) == stop
   end
@@ -159,16 +190,47 @@ function M.close_exact(start, stop)
 end
 
 --- The closed folds in every window showing the buffer, to put back after
---- its fold structure is rebuilt.
+--- its fold structure is rebuilt: the ones closed inside a closed one too.
 ---@param buf integer 0 for the current one
 ---@return table<integer, crease.Fold[]>
 function M.snapshot(buf)
   buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
   local out = {}
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-    out[win] = M.closed(win)
+    out[win] = M.closed(win, true)
   end
   return out
+end
+
+--- Close the folds of a list in the current window, each where there is
+--- a fold of exactly its lines. The list has a fold before the ones
+--- inside it, and they are closed the other way round: a fold is closed
+--- while the one that holds it is open. A closed fold that hides one of
+--- them is opened for it, and closed again at the end, whether it is of
+--- the list or somebody else's.
+---@param list { start: integer, stop: integer }[]
+function M.close_all(list)
+  seeing(function()
+    local opened = {}
+    for index = #list, 1, -1 do
+      local fold = list[index]
+      for _ = 1, 20 do
+        local s, e = vim.fn.foldclosed(fold.start), vim.fn.foldclosedend(fold.start)
+        if s == -1 or (s == fold.start and e == fold.stop) then
+          break
+        end
+        vim.cmd(("silent! %dfoldopen"):format(s))
+        if vim.fn.foldclosed(fold.start) == s and vim.fn.foldclosedend(fold.start) == e then
+          break -- it would not open
+        end
+        opened[#opened + 1] = { s, e }
+      end
+      close_exact(fold.start, fold.stop)
+    end
+    for index = #opened, 1, -1 do
+      close_exact(opened[index][1], opened[index][2])
+    end
+  end)
 end
 
 --- Close again what `snapshot` found closed, where the new structure has
@@ -180,9 +242,7 @@ function M.restore(buf, closed)
   for win, folds in pairs(closed or {}) do
     if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf then
       vim.api.nvim_win_call(win, function()
-        for _, fold in ipairs(folds) do
-          M.close_exact(fold.start, fold.stop)
-        end
+        M.close_all(folds)
       end)
     end
   end

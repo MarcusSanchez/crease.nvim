@@ -269,22 +269,29 @@ lib.run(function(t)
   fill(lua, "lua")
   check("the fold expression works again once the cause is gone", crease.foldexpr(1), ">1")
 
-  -- KNOWN LIMIT, not the behaviour wanted. Vim does not work the folds of
-  -- an expression out again when Insert mode is left: a line whose level
-  -- was taken while it was blank keeps it until the folds are next worked
-  -- out (zx). Vim's own indent method has no such gap.
+  -- Vim does not work the folds of an expression out again when Insert
+  -- mode is left (its own indent method does): a line whose level was
+  -- taken while it was blank would keep it. The plugin has them worked out
+  -- for the lines that were typed in.
   vim.cmd("bwipeout!")
   vim.fn.writefile({ "a", "\tbcd", "\tefg", "z" }, "stale.txt")
   vim.cmd.edit("stale.txt")
   vim.cmd("normal! zR")
   vim.api.nvim_win_set_cursor(0, { 2, 2 })
   vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("ciwZ<Esc>", true, false, true), "x", false)
-  local stale = { vim.fn.foldlevel(2), vim.fn.foldlevel(3) }
-  vim.cmd("normal! zx")
-  check("known limit: a word replaced in Insert mode on an indented line leaves its level stale until zx", {
+  check("a word replaced in Insert mode on an indented line: its level is right when Insert mode is left", {
     vim.fn.getline(2),
-    stale,
     { vim.fn.foldlevel(2), vim.fn.foldlevel(3) },
-  }, { "\tZ", { 0, 1 }, { 1, 1 } })
+  }, { "\tZ", { 1, 1 } })
+  vim.cmd("3foldclose")
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("o\tnew<Esc>", true, false, true), "x", false)
+  -- (as with Vim's own indent method: the level is right, and the fold
+  -- is open after typing beside it)
+  check("a line opened above a closed fold by indentation joins it, as Vim's own indent method has it", {
+    vim.fn.getline(2),
+    vim.fn.foldlevel(2),
+    { vim.fn.foldclosed(3), vim.fn.foldclosedend(3) },
+  }, { "\tnew", 1, { -1, -1 } })
   vim.cmd("bwipeout!")
 end)
