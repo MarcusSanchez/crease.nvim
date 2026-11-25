@@ -33,9 +33,7 @@ local own_off_a_fold = {
 
 --- A key by the name Neovim gives it, however it was written.
 local function name(lhs)
-  local key = vim.fn.keytrans(vim.api.nvim_replace_termcodes(lhs, true, true, true))
-  -- (one name for the bar on every Neovim: a later one spells it out)
-  return key == "<Bar>" and "|" or key
+  return vim.fn.keytrans(vim.api.nvim_replace_termcodes(lhs, true, true, true))
 end
 
 --- The fold command a key is mapped to, with the count typed.
