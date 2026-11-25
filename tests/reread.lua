@@ -235,6 +235,11 @@ lib.run(function(t)
   reread(changed, { { 1, 3 } })
   -- (line 16 differs now as well: six lines of context after it)
   check("read again in diff mode: the folds are diff's still, for the text as it is", closed(), "1..8 23..30")
+  -- (and with the server's fold no longer where it was: its first line
+  -- is another, and differs from the other file's as well)
+  changed[2] = "line 2, changed on disk"
+  reread(changed, { { 1, 3 } })
+  check("read again with the server's fold not where it was: diff's folds are left to diff", closed(), "23..30")
   vim.cmd("diffoff!")
   vim.cmd("silent! only")
 

@@ -492,7 +492,39 @@ lib.run(function(t)
   again.release()
   settle()
   check("the one asked for after it is", known(), makes("a", 2))
+  -- the same where the fold is not where it was in what is read: there
+  -- are no folds of the server's until it has answered for that
+  again.ranges = sends("abi")
+  edit(again, buf)
+  vim.cmd("silent write")
+  old_answers = again.waiting
+  again.ranges = sends("a", 4)
+  asked_again = #again.asked()
+  vim.fn.writefile({ "// 1", "// 2", "// 3", "// 4", "fn c() {", "  w", "}" }, dir .. "/reload.sfx")
+  vim.cmd("silent checktime")
+  vim.wait(2000, function()
+    return #again.asked() > asked_again
+  end, 5)
+  settle()
+  again.release(old_answers)
+  settle()
+  check("an answer asked for before a file was read again with its fold moved is not used either", {
+    old_answers > 0,
+    vim.api.nvim_buf_line_count(0),
+    known(),
+  }, { true, 7, "none" })
+  again.release()
+  settle()
+  check("the one asked for after it is", known(), makes("a", 4))
   again.held = false
+  -- (and the file as it was, for what follows)
+  again.ranges = sends("a", 2)
+  asked_again = #again.asked()
+  vim.fn.writefile({ "// newer", "// new on disk", "fn c() {", "  w", "}" }, dir .. "/reload.sfx")
+  vim.cmd("silent checktime")
+  vim.wait(2000, function()
+    return #again.asked() > asked_again and known() == makes("a", 2)
+  end, 5)
   settle()
 
   -- a second server on the buffer: what it said of the old text is not
