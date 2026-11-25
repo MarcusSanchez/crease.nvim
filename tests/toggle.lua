@@ -792,6 +792,7 @@ lib.run(function(t)
     ]],
     two
   )
+  local from = "{ lnum = 4, col = 6, curswant = 9 }"
   local function went(child, ...)
     child.typed("<Esc>")
     if child == session then
@@ -799,7 +800,7 @@ lib.run(function(t)
     else
       child.lua("vim.cmd('normal! zR')")
     end
-    child.lua("vim.fn.winrestview({ lnum = 4, col = 6, curswant = 9 })")
+    child.lua("vim.fn.winrestview(" .. from .. ")")
     for _, keys in ipairs({ ... }) do
       child.typed(keys)
     end
@@ -826,6 +827,16 @@ lib.run(function(t)
     ours[index], theirs[index] = went(session, unpack(keys)), went(vims, unpack(keys))
   end
   check("typed: after $, j and k onto a closed fold and on from it head for the line's end, as Vim's", ours, theirs)
+  -- From a line's first column the cursor heads for the column the fold
+  -- line begins in: gone from the fold and back, the caret is on the very
+  -- cell the fold key left it on, and the place is gone all the same.
+  from = "{ lnum = 4, col = 0, curswant = 0 }"
+  local back = { { "zC", "k", "j", "zo" }, { "zc", "zc", "k", "j", "zo" }, { "zC", "j", "k", "zo", "zo" } }
+  ours, theirs = {}, {}
+  for index, keys in ipairs(back) do
+    ours[index], theirs[index] = went(session, unpack(keys)), went(vims, unpack(keys))
+  end
+  check("typed: from a line's first column, gone from the fold and back, the place is no more, as Vim's", ours, theirs)
   vims.stop()
   session.stop()
 end)
