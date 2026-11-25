@@ -122,7 +122,17 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   check("caret back", drawn(), "{")
   check("the cursor is hidden while the caret shows", vim.o.guicursor:match("n:ver1%-CreaseHiddenCursor$") ~= nil, true)
   local hl = vim.api.nvim_get_hl(0, { name = "CreaseHiddenCursor" })
-  check("in the fold line's colour", hl.bg ~= nil and hl.bg == hl.fg, true)
+  -- (the colour the fold line stands on: the cursor line's where that is
+  -- drawn, else a closed fold's, else ordinary text's)
+  local function ground(group)
+    return vim.api.nvim_get_hl(0, { name = group, link = false }).bg
+  end
+  local stands_on = (vim.wo.cursorline and ground("CursorLine")) or ground("Folded") or ground("Normal")
+  check("in the fold line's colour, both of it", { stands_on ~= nil, hl.bg == stands_on, hl.fg == stands_on }, {
+    true,
+    true,
+    true,
+  })
   vim.cmd("normal! k")
   moved()
   check("moving off the fold restores the cursor", vim.o.guicursor:find("CreaseHiddenCursor") == nil, true)
@@ -222,7 +232,12 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   vim.cmd("normal! j") -- onto the fold
   moved()
   local leftcol = vim.fn.winsaveview().leftcol
-  check("the caret is in view: the window scrolled back (minimally, like Vim)", leftcol <= 27 and leftcol > 0, true)
+  -- (the caret is on the fold line's last cell, 107 columns along: the
+  -- least scroll that shows it puts it in the window's last column of 80)
+  check("the caret is in view: the window scrolled back no further than it must, as Vim scrolls", {
+    vim.api.nvim_win_get_width(0),
+    leftcol,
+  }, { 80, 27 })
   check(
     "the fold line is scrolled by that much",
     s.text(5),
@@ -320,7 +335,9 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   check("curswant kept at the drawn column", vim.fn.winsaveview().curswant, 12)
   vim.cmd("normal! j")
   moved()
-  check("j off the fold keeps the column", cursor(), "11:0")
+  -- (the line below has nothing at that column: the cursor is at its
+  -- end, and is heading for the column still)
+  check("j off the fold keeps the column", { cursor(), vim.fn.winsaveview().curswant }, { "11:0", 12 })
   vim.cmd("normal! k")
   moved()
   check("k back: the same caret", cursor() .. " " .. drawn(), "8:0 )")

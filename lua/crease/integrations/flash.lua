@@ -278,9 +278,20 @@ end
 
 -- the wiring ---------------------------------------------------------------------
 
---- Whether the hooks are in flash, and whether they act: once in they
---- stay, and with the integration switched off each is flash's own again.
-local installed, on = false, false
+--- Whether the hooks act: once in flash they stay, and with the
+--- integration switched off each is flash's own again.
+local on = false
+
+--- The jump put into flash, by which the hooks are known to be in the
+--- flash that is loaded now: a plugin manager that loads flash anew
+--- leaves them in modules that are gone.
+local hook ---@type function?
+
+--- Whether the hooks are in the flash that is loaded.
+function M.stands()
+  local Jump = package.loaded["flash.jump"]
+  return hook ~= nil and type(Jump) == "table" and rawget(Jump, "_jump") == hook
+end
 
 --- What became of the integration, for the health check: nil if it was
 --- never looked for, else "on", "off", "the caret is switched off",
@@ -377,7 +388,7 @@ local function install()
     end
     return _jump(match, state, opts)
   end
-  installed = true
+  hook = Jump._jump
 end
 
 --- Switch the integration as `integrations.flash` says: off; on, with
@@ -399,7 +410,7 @@ function M.setup()
     return
   end
   local function try()
-    if not installed then
+    if not M.stands() then
       local why = unfit()
       if why then
         M.status = why
@@ -411,6 +422,16 @@ function M.setup()
     line.labels = M.labels
     M.status = "on"
   end
+  -- at the end of startup, and whenever a plugin manager says it has
+  -- loaded something: flash loaded late, or loaded anew
+  api.nvim_create_autocmd({ "VimEnter", "User" }, {
+    group = group,
+    callback = function(ev)
+      if (ev.event == "VimEnter" or ev.match == "LazyLoad") and package.loaded["flash"] then
+        try()
+      end
+    end,
+  })
   if want == true then
     if not pcall(require, "flash") then
       M.status = "flash is not installed"
@@ -422,18 +443,7 @@ function M.setup()
   if package.loaded["flash"] then
     return try()
   end
-  -- not loaded yet: at the end of startup, and when a plugin manager says
-  -- it has loaded something late
-  M.status = "flash is not loaded"
-  api.nvim_create_autocmd({ "VimEnter", "User" }, {
-    group = group,
-    callback = function(ev)
-      if (ev.event == "VimEnter" or ev.match == "LazyLoad") and package.loaded["flash"] then
-        try()
-        return true
-      end
-    end,
-  })
+  M.status = "flash is not loaded" -- (yet)
 end
 
 return M

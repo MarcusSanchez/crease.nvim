@@ -15,6 +15,7 @@ CONTENTS                                                              *crease*
     Searches ............................ |crease-search|
     Flash ............................... |crease-flash|
     Keys ................................ |crease-keys|
+    Known limits ........................ |crease-limits|
     Functions ........................... |crease-functions|
 
 ==============================================================================
@@ -768,6 +769,74 @@ back the keys an earlier one mapped.
 As with any mapping, a mapped key typed ahead of a command that fails is
 dropped with it: `fzx` sent in one go, where the line has no `z`, deletes
 nothing.
+
+==============================================================================
+KNOWN LIMITS                                                   *crease-limits*
+
+What the plugin does not do, or does otherwise than might be expected.
+
+Windows ~
+
+- Two windows on one buffer share which fold owns a line that two folds
+  meet on (`} else {`): folding the else in one window opens the if that
+  is folded in the other.
+- A window made while autocommands were off (`:noautocmd split`) is not
+  taken until a file is next shown in it. |:checkhealth| `crease` says so
+  of such a window.
+- `:set foldmethod=indent` typed after setup() tells every window, and a
+  window follows it only until a file is next shown there. `:setlocal`
+  holds.
+- A modeline that asks for fold level 0 gets 99: it cannot be told from
+  Vim's default.
+
+Folds ~
+
+- A file read again from disk with a fold no longer where it was: what was
+  closed is open until the server has answered (|crease-fold|).
+- Where treesitter builds a file's folds anew more than two seconds after
+  the folds kept were closed, they are not closed again.
+- On Neovim 0.11, a buffer with no name that changes while another buffer
+  with no name is current is not asked about again.
+
+The fold line ~
+
+- A control character is drawn two columns wide and counted as one: a tab
+  after it stands a column off. A NUL in a fold's first line cuts the fold
+  line short.
+- With 'list' on and no `tab:` in 'listchars' an open line shows `^I` where
+  the fold line shows blanks.
+- Concealed text is drawn.
+
+The caret ~
+
+- In a macro or a mapping no caret arrives between two keys: `jx` played
+  back deletes where Vim's cursor is, not at the column a typed `j` would
+  have put the caret in.
+- `r` on a fold line reads one character: CTRL-V, CTRL-K and a language
+  mapping after it are not read as Vim reads them, and a counted `r` that
+  is refused does not stop a macro.
+- A closed fold of a single line ('foldminlines' 0): `$` opens it and lands
+  on the line below.
+- The place the cursor had (|crease-fold|) is not taken by a window split
+  from the one that keeps it, the jump list holds the caret's position and
+  not the place, and an Ex command (`:foldopen`) acts where the caret is.
+- Beside a fold, under 'virtualedit' `all`, `<C-o>$` from Insert mode puts
+  what is typed before the line's last character.
+- In Visual mode nothing is mapped: `l` and `w` onto a closed fold do not
+  open it, `hor` being out of 'foldopen'.
+
+Searches ~
+
+- `<C-o>n` from Insert mode is not followed as a visit.
+- An `n` straight after the `q` that ends a recording, both in one mapping,
+  is taken for the register `q` asks for.
+
+Flash ~
+
+- A label on a wide character at the window's edge is drawn `<`.
+- The integration is tried with flash's jump and with its `f`, `t`, `;`
+  and `,`, in one window. `search.multi_window`, label styles other than
+  the overlay, two flash states at once and jumps in Visual mode are not.
 
 ==============================================================================
 FUNCTIONS                                                   *crease-functions*

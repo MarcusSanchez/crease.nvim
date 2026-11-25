@@ -181,7 +181,12 @@ local function flash()
     ["the caret is switched off"] = "on its own, since the caret is switched off",
     ["flash is not loaded"] = "not loaded",
   }
-  if status == "on" then
+  if status == "on" and not require("crease.integrations.flash").stands() then
+    vim.health.warn("flash: it was loaded anew since the plugin hooked into it, and has none of the hooks", {
+      'They are put back by `require("crease.integrations.flash").setup()`, and by themselves when lazy.nvim'
+        .. " says it has loaded something.",
+    })
+  elseif status == "on" then
     vim.health.ok("flash: matches on a closed fold are the fold line's, labelled there")
   elseif status == nil or quiet[status] then
     vim.health.info("flash: " .. (quiet[status] or "not loaded"))

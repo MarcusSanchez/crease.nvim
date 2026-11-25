@@ -288,6 +288,54 @@ lib.run(function(t)
     after.labeler == nil,
     after.label.format({ match = { label = "a", cell = 3 }, hl_group = "L" }),
   }, { true, true, true, { { "a", "L" } } })
+  -- flash loaded anew (a plugin manager's reload of it): its modules are
+  -- other tables, and the hooks are in the ones that are gone
+  crease.setup()
+  local before_it = { F.status, Config.get({}).matcher == F.matcher }
+  for name in pairs(package.loaded) do
+    if name == "flash" or name:find("^flash%.") then
+      package.loaded[name] = nil
+    end
+  end
+  require("flash")
+  -- (the stand-in's jump is given it by the suite, as above)
+  local jump_anew = require("flash.jump")
+  jump_anew.jumped = 0
+  jump_anew._jump = function()
+    jump_anew.jumped = jump_anew.jumped + 1
+  end
+  local anew = require("flash.config").get({}).matcher == F.matcher
+  vim.cmd("silent checkhealth crease")
+  -- (a later Neovim writes the report after the command has returned)
+  vim.wait(2000, function()
+    return vim.api.nvim_buf_line_count(0) > 1
+  end, 5)
+  local told = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+  vim.cmd("silent! bwipeout!")
+  vim.api.nvim_exec_autocmds("User", { pattern = "LazyLoad", data = "flash.nvim" })
+  check("flash loaded anew: the hooks are gone with its old modules, the health check says so, not that all is well", {
+    before_it,
+    anew,
+    told:find("flash: it was loaded anew", 1, true) ~= nil,
+    told:find("flash: matches on a closed fold are the fold line's", 1, true) ~= nil,
+  }, { { "on", true }, false, true, false })
+  check("and they are put into the new ones when the plugin manager says something was loaded", {
+    F.status,
+    require("flash.config").get({}).matcher == F.matcher,
+    F.stands(),
+  }, { "on", true, true })
+  -- (and once more: the word is listened for as long as the integration
+  -- is wanted)
+  for name in pairs(package.loaded) do
+    if name == "flash" or name:find("^flash%.") then
+      package.loaded[name] = nil
+    end
+  end
+  require("flash")
+  require("flash.jump")._jump = function() end
+  local gone_again = F.stands()
+  vim.api.nvim_exec_autocmds("User", { pattern = "LazyLoad", data = "flash.nvim" })
+  check("loaded anew a second time, they are put back a second time", { gone_again, F.stands() }, { false, true })
   crease.setup()
   vim.notify = notify
   vim.cmd("enew!")
