@@ -282,15 +282,15 @@ end
 --- integration switched off each is flash's own again.
 local on = false
 
---- The jump put into flash, by which the hooks are known to be in the
---- flash that is loaded now: a plugin manager that loads flash anew
---- leaves them in modules that are gone.
-local hook ---@type function?
+--- The module of flash's that was hooked into, by which the hooks are
+--- known to be in the flash that is loaded now: a plugin manager that
+--- loads flash anew leaves them in modules that are gone. (By the module
+--- and not by the function put into it: somebody else may wrap that.)
+local hooked ---@type table?
 
 --- Whether the hooks are in the flash that is loaded.
 function M.stands()
-  local Jump = package.loaded["flash.jump"]
-  return hook ~= nil and type(Jump) == "table" and rawget(Jump, "_jump") == hook
+  return hooked ~= nil and package.loaded["flash.jump"] == hooked
 end
 
 --- What became of the integration, for the health check: nil if it was
@@ -388,7 +388,7 @@ local function install()
     end
     return _jump(match, state, opts)
   end
-  hook = Jump._jump
+  hooked = Jump
 end
 
 --- Switch the integration as `integrations.flash` says: off; on, with

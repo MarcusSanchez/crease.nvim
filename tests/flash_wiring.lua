@@ -336,6 +336,18 @@ lib.run(function(t)
   local gone_again = F.stands()
   vim.api.nvim_exec_autocmds("User", { pattern = "LazyLoad", data = "flash.nvim" })
   check("loaded anew a second time, they are put back a second time", { gone_again, F.stands() }, { false, true })
+  -- somebody else's wrap of the same function is not a flash loaded anew:
+  -- the hooks stand, and are not put in a second time
+  local jump_now = require("flash.jump")
+  local inner, config_get = jump_now._jump, require("flash.config").get
+  jump_now._jump = function(...)
+    return inner(...)
+  end
+  vim.api.nvim_exec_autocmds("User", { pattern = "LazyLoad", data = "another.nvim" })
+  check("the same function wrapped by somebody else since: the hooks stand, and none is put in again", {
+    F.stands(),
+    require("flash.config").get == config_get,
+  }, { true, true })
   crease.setup()
   vim.notify = notify
   vim.cmd("enew!")
