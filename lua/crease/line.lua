@@ -72,11 +72,11 @@ function M.setup()
   vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = recoloured })
   -- (Neovim's own colours follow 'background', and load no colourscheme for it)
   vim.api.nvim_create_autocmd("OptionSet", { group = group, pattern = "background", callback = recoloured })
-  -- (how wide some characters are drawn, in every buffer: it changes a
-  -- fold line with no change of the text)
+  -- (how wide some characters are drawn, in every buffer: either changes
+  -- a fold line with no change of the text)
   vim.api.nvim_create_autocmd("OptionSet", {
     group = group,
-    pattern = "ambiwidth",
+    pattern = { "ambiwidth", "emoji" },
     callback = function()
       M.forget()
     end,

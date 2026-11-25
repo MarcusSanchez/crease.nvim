@@ -808,6 +808,11 @@ The fold line ~
 - With 'list' on and no `tab:` in 'listchars' an open line shows `^I` where
   the fold line shows blanks.
 - Concealed text is drawn.
+- A fold line is built once and kept until its text, its folds or its
+  colours change. A change nothing tells of is seen only when the line is
+  next built (the text changed, the file read again, a colourscheme set):
+  a highlight group given a colour by `:highlight` alone, syntax items
+  added by hand, a highlight query replaced, `setcellwidths()`.
 
 The caret ~
 

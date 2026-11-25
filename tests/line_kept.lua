@@ -51,12 +51,14 @@ lib.run(function(t)
     second == first,
   }, { true, 0, true })
   local inner, third = built(buf, 3, 5)
-  check("another fold of the buffer is built for itself, and then kept beside the first", {
+  local inner_again, fourth = built(buf, 3, 5)
+  local outer_again, fifth = built(buf, 1, 6)
+  check("another fold of the buffer is built for itself, and then kept beside the first: each its own", {
     inner > 0,
     said(third) ~= said(first),
-    (built(buf, 3, 5)),
-    (built(buf, 1, 6)),
-  }, { true, true, 0, 0 })
+    { inner_again, fourth == third },
+    { outer_again, fifth == first },
+  }, { true, true, { 0, true }, { 0, true } })
 
   -- (a build that fails is an error each time, and nothing is kept of it)
   line.forget()
@@ -173,8 +175,13 @@ lib.run(function(t)
   -- (a line the fold line shows nothing of costs no build)
   line.forget()
   now(buf, 1, 6)
+  local shown = line.build(buf, 1, 6)
   local hidden = vim.api.nvim_buf_set_extmark(buf, ns, 3, 0, { end_col = 1, hl_group = "KeptRed" })
-  check("a colour laid on a line the fold line shows nothing of: the line kept is handed out", (built(buf, 1, 6)), 0)
+  local none_read, handed = built(buf, 1, 6)
+  check("a colour laid on a line the fold line shows nothing of: the line kept is handed out", {
+    none_read,
+    handed == shown,
+  }, { 0, true })
   vim.api.nvim_buf_del_extmark(buf, ns, hidden)
 
   -- a group that comes to set a colour --------------------------------------------------------
@@ -190,6 +197,20 @@ lib.run(function(t)
     after:find("KeptPlain", 1, true) ~= nil,
     after == fresh(buf, 1, 6),
   }, { true, true, true })
+  -- KNOWN LIMIT, not the behaviour wanted. A group given a colour with
+  -- no word to anybody (`:highlight`, nvim_set_hl() outside a
+  -- colourscheme) is not seen by a fold line that is kept: nothing tells
+  -- of it, and asking every group at every redraw is what the keeping
+  -- saves. The line is right once it is built again.
+  vim.api.nvim_set_hl(0, "KeptLate", { bold = true })
+  vim.api.nvim_buf_del_extmark(buf, ns, plain)
+  plain = vim.api.nvim_buf_set_extmark(buf, ns, 0, 0, { end_col = 3, hl_group = "KeptLate" })
+  now(buf, 1, 6)
+  vim.api.nvim_set_hl(0, "KeptLate", { fg = "#00ff00" })
+  check("known limit: a group given a colour by hand shows on a kept fold line only when it is built again", {
+    now(buf, 1, 6):find("KeptLate", 1, true) == nil,
+    fresh(buf, 1, 6):find("KeptLate", 1, true) ~= nil,
+  }, { true, true })
   vim.api.nvim_buf_del_extmark(buf, ns, plain)
 
   -- the options -----------------------------------------------------------------------------
@@ -217,9 +238,24 @@ lib.run(function(t)
     after == fresh(wide, 1, 3),
   }, { true, true })
   vim.o.ambiwidth = "single"
-  now(tabbed, 1, 3)
+  -- (and one that is an emoji to Vim or is not, by an option)
+  local emoji = file("kept_emoji.txt", { "\240\159\135\166\tb {", "  two", "}", "last" })
+  before = now(emoji, 1, 3)
+  vim.o.emoji = false
+  after = now(emoji, 1, 3)
+  check("'emoji' set: the tab after a character that is one column now is wider", {
+    after ~= before,
+    after == fresh(emoji, 1, 3),
+  }, { true, true })
+  vim.o.emoji = true
+  local kept_before = line.build(tabbed, 1, 3)
   crease.setup()
-  check("setup() again: nothing kept is handed out", (built(tabbed, 1, 3)) > 0, true)
+  local read_again, built_again = built(tabbed, 1, 3)
+  check("setup() again: nothing kept is handed out", {
+    read_again > 0,
+    built_again ~= kept_before,
+    said(built_again) == fresh(tabbed, 1, 3),
+  }, { true, true, true })
 
   -- what colours the buffer --------------------------------------------------------------------
 

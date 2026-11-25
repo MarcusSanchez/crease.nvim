@@ -238,11 +238,11 @@ lib.run(function(t)
   vim.wait(2000, function()
     return slow.waiting > 0
   end, 5)
-  check(
-    "a server that folds and has not answered: said, and the folds are by indentation meanwhile",
+  -- (asked by now, and its answer held: "not yet" is true of a question)
+  check("a server that folds and has not answered: said, and the folds are by indentation meanwhile", {
+    #slow.asked(),
     all(report(), { "`slow` gives folding ranges, and has not answered yet", "Its folds are by indentation" }),
-    { "said", "ok" }
-  )
+  }, { 1, { "said", "ok" } })
   slow.release()
   vim.lsp.get_client_by_id(slow.client_id):stop()
   vim.wait(2000, function()
