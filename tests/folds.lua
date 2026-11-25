@@ -279,4 +279,56 @@ lib.run(function(t)
   folds.close_exact(2, 6)
   check("a visited fold that is closed after all is listed once", closed(first), "2..6 9..10")
   folds.visiting = nil
+
+  -- folds closed inside closed ones: seen, and closed again
+  vim.cmd("silent! only")
+  indent({ 0, 1, 2, 3, 3, 2, 1, 0, 1, 1 })
+  local function deep()
+    return spans(folds.closed(0, true))
+  end
+  folds.close_exact(4, 5)
+  folds.close_exact(3, 6)
+  folds.close_exact(2, 7)
+  check("three folds one inside another, all closed: the outermost alone is in sight", closed(), "2..7")
+  check("looked into, all three are found, each after the one that holds it", deep(), "2..7 3..6 4..5")
+  check("and are left as they were: closed, each inside the other", {
+    closed(),
+    (function()
+      vim.cmd("2foldopen")
+      local second = closed()
+      vim.cmd("3foldopen")
+      return { second, closed() }
+    end)(),
+  }, { "2..7", { "3..6", "4..5" } })
+  vim.cmd("normal! zR")
+  folds.close_exact(2, 7)
+  folds.close_all({ { start = 4, stop = 5 } })
+  local hidden = closed()
+  vim.cmd("2foldopen")
+  vim.cmd("3foldopen")
+  check("a fold of a list that a closed fold hides is closed inside it, and that one closed again", {
+    hidden,
+    closed(),
+  }, { "2..7", "4..5" })
+  vim.cmd("normal! zR")
+  folds.close_all({
+    { start = 2, stop = 7 },
+    { start = 3, stop = 6 },
+    { start = 9, stop = 10 },
+    { start = 30, stop = 40 },
+  })
+  check(
+    "a list of folds, one inside another and one that is no fold: those there are, closed",
+    deep(),
+    "2..7 3..6 9..10"
+  )
+  vim.cmd("normal! zR")
+  folds.close_exact(3, 6)
+  folds.close_exact(2, 7)
+  vim.cmd("setlocal nofoldenable")
+  check("with folding switched off they are found all the same, and it stays off", { deep(), vim.wo.foldenable }, {
+    "2..7 3..6",
+    false,
+  })
+  vim.cmd("setlocal foldenable")
 end)

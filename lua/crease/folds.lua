@@ -117,18 +117,9 @@ function M.closed(win, deep)
           folds[#folds + 1] = { start = v.start, stop = v.stop }
         end
         if deep then
-          -- (what is closed inside a visited fold is in plain sight)
-          local held = {}
-          for _, v in ipairs(visiting) do
-            held[v.start .. ":" .. v.stop] = true
-          end
-          local inside = #folds
+          -- (what is closed inside a visited fold is in plain sight; the
+          -- folds of the visit are open, and not found again)
           walk(visiting[1].start, visiting[1].stop)
-          for index = #folds, inside + 1, -1 do
-            if held[folds[index].start .. ":" .. folds[index].stop] then
-              table.remove(folds, index)
-            end
-          end
         end
         line = visiting[1].stop + 1
       else

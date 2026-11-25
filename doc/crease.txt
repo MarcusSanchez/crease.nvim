@@ -248,6 +248,24 @@ and each is Vim's own key; so it is in a window that folds another way, by
 its differences in diff mode say. Every other `z` command is Vim's own
 everywhere.
 
+A file changed on disk and read again (|:checktime|, 'autoread') has its
+server asked again. Where every fold still begins and ends on the lines it
+did, the folds stay as they are meanwhile, closed ones closed. Otherwise
+they are open until the server has answered, and what was closed is closed
+again where the same fold is found: the same first line, and as many lines.
+
+A fold that is closed inside a closed one stays so through that, and when a
+server's folds replace the ones a file had before it answered.
+
+Vim holds twenty levels of folds. Blocks nested deeper than that are no
+folds of their own: the twentieth holds them.
+
+Where a file has neither a server nor a parser its folds are by indentation.
+Vim does not bring an expression's folds up to date when Insert mode is
+left; the plugin has it do so for the lines that were typed in. A line typed
+beside a closed fold at its indentation joins the fold and leaves it open,
+as with Vim's own indent method.
+
 ==============================================================================
 THE FOLD LINE                                                    *crease-line*
 
@@ -556,6 +574,9 @@ nothing.
 Insert mode on a caret opens the fold, as in Vim, and the fold is closed
 again afterwards; `require("crease.caret").visual()` opens it to select
 from the caret, and it is closed again afterwards too.
+(In a file folded by indentation, a line opened above the fold at its
+indentation joins the fold: there is no fold of the old lines to close
+again, and the longer one is left open.)
 
 Every other key that changes text is Vim's own, and to Vim's operators a
 closed fold is one thing: on a caret `dw`, `cw`, `s` and `D` take the whole

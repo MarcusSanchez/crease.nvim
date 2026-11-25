@@ -818,11 +818,8 @@ function M.shallow(ranges, most)
         around = around + 1
       end
     end
-    if around >= most then
-      deep[r] = true
-    else
-      holding[#holding + 1] = r.e
-    end
+    deep[r] = around >= most or nil
+    holding[#holding + 1] = r.e
   end
   if next(deep) == nil then
     return ranges
