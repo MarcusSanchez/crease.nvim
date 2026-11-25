@@ -93,11 +93,44 @@ local function open_fresh(fresh, first, last)
   end
 end
 
+--- Have Vim work a window's folds out again (see reevaluate), and leave
+--- closed only what was closed before: Vim creates a fold that appears
+--- after an edit *closed* whenever any other fold in the buffer is closed
+--- (a plain Vim quirk: the auto-folded imports were enough), so anything
+--- newly closed is opened again.
+---@param top? integer the rows to work out again, the last one not included; every row if not given
+---@param bottom? integer
+local function worked_out(win, buf, top, bottom)
+  local before = folds.closed_set(win)
+  reevaluate(win, buf, top, bottom)
+  api.nvim_win_call(win, function()
+    for _ = 1, 10 do -- opening one may reveal another closed inside it
+      local opened = false
+      for key in pairs(folds.closed_set(win)) do
+        if not before[key] then
+          vim.cmd(("silent! %sfoldopen"):format(key:match("^(%d+):")))
+          opened = true
+        end
+      end
+      if not opened then
+        break
+      end
+    end
+    -- and the reverse: a fold that was closed and still spans the same
+    -- lines comes out of it closed (worked out right after insert mode,
+    -- it was re-created open)
+    local after = folds.closed_set(win)
+    for key in pairs(before) do
+      if not after[key] then
+        local s, e = key:match("^(%d+):(%d+)$")
+        folds.close_exact(tonumber(s), tonumber(e))
+      end
+    end
+  end)
+end
+
 --- Re-evaluate the folds in every window showing the buffer. Only what was
---- closed before stays closed: Vim creates a fold that appears after an
---- edit *closed* whenever any other fold in the buffer is closed (a plain
---- Vim quirk: the auto-folded imports were enough), so anything newly
---- closed by the update is opened again.
+--- closed before stays closed (see worked_out).
 ---@param buf integer
 local function foldupdate(buf)
   local fresh = fresh_folds(states[buf])
@@ -105,31 +138,8 @@ local function foldupdate(buf)
     -- (a window that folds by an expression of its user's own is no
     -- business of this: its folds are not made of the buffer's levels)
     if expr.folds(win) then
-      local before = folds.closed_set(win)
-      reevaluate(win, buf)
+      worked_out(win, buf)
       api.nvim_win_call(win, function()
-        for _ = 1, 10 do -- opening one may reveal another closed inside it
-          local opened = false
-          for key in pairs(folds.closed_set(win)) do
-            if not before[key] then
-              vim.cmd(("silent! %sfoldopen"):format(key:match("^(%d+):")))
-              opened = true
-            end
-          end
-          if not opened then
-            break
-          end
-        end
-        -- and the reverse: a fold that was closed and still spans the same
-        -- lines comes out of the rebuild closed (a rebuild right after
-        -- insert mode re-created it open)
-        local after = folds.closed_set(win)
-        for key in pairs(before) do
-          if not after[key] then
-            local s, e = key:match("^(%d+):(%d+)$")
-            folds.close_exact(tonumber(s), tonumber(e))
-          end
-        end
         -- (not at fold level 0, where every fold is to be closed: `zM`)
         if #fresh > 0 and vim.wo.foldlevel > 0 and next(folds.closed_set(win)) then
           open_fresh(fresh, 1, api.nvim_buf_line_count(buf))
@@ -186,6 +196,6 @@ local function reach(start, stop)
   return false
 end
 
-M.foldupdate, M.reach, M.reevaluate = foldupdate, reach, reevaluate
+M.foldupdate, M.reach, M.worked_out = foldupdate, reach, worked_out
 
 return M

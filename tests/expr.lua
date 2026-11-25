@@ -294,4 +294,49 @@ lib.run(function(t)
     { vim.fn.foldclosed(3), vim.fn.foldclosedend(3) },
   }, { "\tnew", 1, { -1, -1 } })
   vim.cmd("bwipeout!")
+
+  -- Typed, against Vim's own indent method in a Neovim without the
+  -- plugin: lines typed in while a fold elsewhere is closed. (Vim makes a
+  -- fold that appears then a closed one; what was typed is left open, and
+  -- the cursor where it was.)
+  local function typed_into(init, keys)
+    local child = lib.child({
+      init = "vim.o.shiftwidth = 4\n" .. init .. [[
+
+        vim.fn.writefile({ "a", "    a1", "    a2", "b", "c", "    c1", "    c2", "d" }, "typed.txt")
+        vim.cmd.edit("typed.txt")
+        vim.cmd("normal! zR")
+      ]],
+      cwd = vim.fn.tempname():match("^(.*)/[^/]*$"),
+    })
+    for _, key in ipairs(keys) do
+      child.typed(key)
+    end
+    local left = child.lua([[
+      local out = {}
+      for line = 1, vim.fn.line("$") do
+        out[#out + 1] = line .. ":" .. vim.fn.foldlevel(line) .. (vim.fn.foldclosed(line) ~= -1 and "c" or "")
+      end
+      return table.concat(out, " ") .. ", the cursor on " .. vim.fn.line(".")
+    ]])
+    child.stop()
+    return left
+  end
+  local typing = {
+    { "2Gzc", "4G", "o", "    x<CR>    y", "<Esc>" }, -- a block below a closed fold
+    { "6Gzc", "4G", "o", "    x<CR>    y", "<Esc>" }, -- above one
+    { "2Gzc", "6Gzc", "4G", "o", "    x<CR>y<CR>    z<CR>    w", "<Esc>" }, -- two blocks, between two
+    { "2Gzc", "8G", "A", "<CR>    x<CR>    y", "<Esc>", ":silent undo<CR>" }, -- and taken back
+    { "4G", "o", "    x<CR>    y", "<Esc>" }, -- with nothing closed
+  }
+  local with, without = {}, {}
+  for index, keys in ipairs(typing) do
+    with[index] = typed_into([[require("crease").setup()]], keys)
+    without[index] = typed_into("vim.o.foldmethod = 'indent' vim.o.foldlevel = 99", keys)
+  end
+  check(
+    "typed: lines typed in while another fold is closed are folded and left open, as Vim's indent method has it",
+    with,
+    without
+  )
 end)

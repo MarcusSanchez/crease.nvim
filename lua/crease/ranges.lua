@@ -288,7 +288,8 @@ function M.setup()
   -- left, as it does those of its own indent method: a line typed in
   -- keeps the level it had while it was blank, or has none. Where the
   -- levels are by indentation, they are worked out for the lines that
-  -- were typed in. (A server's levels follow its next answer, and
+  -- were typed in, and what they make is left open as Vim's own method
+  -- leaves it. (A server's levels follow its next answer, and
   -- treesitter's are Neovim's own to bring up to date.)
   api.nvim_create_autocmd("InsertLeave", {
     group = expression,
@@ -299,7 +300,7 @@ function M.setup()
       end
       for _, win in ipairs(vim.fn.win_findbuf(ev.buf)) do
         if expr.folds(win) then
-          windows.reevaluate(win, ev.buf, first - 1, last)
+          windows.worked_out(win, ev.buf, first - 1, last)
         end
       end
     end,
