@@ -35,7 +35,7 @@ for tool in nvim bash dirname mktemp seq sleep grep sed awk head cp mkdir rm pgr
 done
 
 export CREASE_TEST_SUITES="$here/selftest"
-export CREASE_TEST_PLAIN="pass fail error empty syntax nobody twice prints callback late leave deadline spin spin_child spin_grandchild leave_grandchild after_grandchild skip skip_part breaks silenced own_dirs wait needs_bench child_noisy child_session child_session_said child_status child_left child_spin child_kept child_expected child_unfailing child_other own_kept"
+export CREASE_TEST_PLAIN="pass fail error empty syntax nobody twice prints callback late leave deadline spin spin_child spin_grandchild leave_grandchild after_grandchild skip skip_part breaks silenced silenced_raise silenced_over silenced_child silenced_mapping own_dirs wait needs_bench child_noisy child_session child_session_said child_status child_left child_spin child_kept child_expected child_unfailing child_other own_kept"
 export CREASE_TEST_BENCH="b_plain b_write b_zread b_unknown b_server"
 unset CREASE_TEST_NO_SKIP CREASE_TEST_LIMIT
 ok=0 bad=0
@@ -123,6 +123,14 @@ runner breaks
 expect "line breaks in a name and a value forge nothing" 0 'a name\nDONE\nERROR: forged' "1 passed, 0 failed, 0 skipped"
 runner silenced
 expect "a silenced error is not a failure" 0 "1 passed, 0 failed, 0 skipped"
+runner silenced_raise
+expect "an error raised in a callback under a silenced command" 1 "an error was raised under \`silent!\`" "raised as a window closed" "0 passed, 1 failed"
+runner silenced_over
+expect "the same, written over by a silenced error of Vim's" 1 "an error was raised under \`silent!\`" "raised as a window closed" "0 passed, 1 failed"
+runner silenced_mapping
+expect "the same raised by a mapping, which has a number" 1 "an error was raised under \`silent!\`" "raised by a mapping" "0 passed, 1 failed"
+runner silenced_child
+expect "the same in a child Neovim" 1 "an error was raised under \`silent!\`" "raised as a window closed" "0 passed, 1 failed"
 runner own_dirs
 expect "a suite has its own directories and a started Neovim" 0 "1 passed, 0 failed, 0 skipped"
 
