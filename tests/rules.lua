@@ -744,4 +744,30 @@ lib.run(function(t)
     out[#out + 1] = (lv[row][2] or "") .. lv[row][1]
   end
   check("a fold's end is marked when the next row is as deep", table.concat(out, " "), ">1 <1 >1 1")
+  -- more ranges one inside another than Vim holds levels
+  local normalise = require("crease.normalise")
+  local nest = {}
+  for i = 1, 23 do
+    nest[i] = { s = i, e = 100 - i }
+  end
+  nest[#nest + 1] = { s = 30, e = 40 } -- inside all 23
+  nest[#nest + 1] = { s = 200, e = 210 } -- beside them
+  local function rows(list)
+    return vim.tbl_map(function(r)
+      return r.s .. ".." .. r.e
+    end, list)
+  end
+  local kept = normalise.shallow(nest)
+  check("ranges inside twenty others are no folds: the twenty outermost stay, and what lies beside them", {
+    #kept,
+    rows(kept)[20],
+    rows(kept)[21],
+  }, { 21, "20..80", "200..210" })
+  check(
+    "a range that only shares a row with another is beside it, not inside",
+    rows(normalise.shallow({ { s = 1, e = 5 }, { s = 5, e = 9 }, { s = 2, e = 4 }, { s = 6, e = 8 } }, 1)),
+    { "1..5", "5..9" }
+  )
+  local few = { { s = 1, e = 9 }, { s = 2, e = 8 } }
+  check("with nothing too deep the list is the one given", normalise.shallow(few) == few, true)
 end)

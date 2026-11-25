@@ -60,6 +60,13 @@ lib.run(function(t)
   --- server's answer for it (`answer`, rows) in.
   local function reread(lines, answer, meanwhile)
     local asked = #server.asked()
+    -- (whether every fold stands where it stood: its first line and its
+    -- last, each on its row, in what is read)
+    local before, was = known(), vim.api.nvim_buf_get_lines(0, 0, -1, false)
+    local stands = before ~= "none"
+    for s, e in before:gmatch("(%d+)%.%.(%d+)") do
+      stands = stands and was[tonumber(s)] == lines[tonumber(s)] and was[tonumber(e)] == lines[tonumber(e)]
+    end
     server.held = true
     server.ranges = standin.ranges(answer)
     vim.fn.writefile(lines, path)
@@ -69,7 +76,13 @@ lib.run(function(t)
     end, 5)
     t.wait(30)
     assert(vim.deep_equal(vim.api.nvim_buf_get_lines(0, 0, -1, false), lines), "the file was not read again")
-    assert(known() == "none", "the server's old folds are still there")
+    assert(
+      known() == (stands and before or "none"),
+      ("while its server is asked the folds are %s (they %s where they stood)"):format(
+        known(),
+        stands and "stand" or "do not stand"
+      )
+    )
     if meanwhile then
       meanwhile()
     end
@@ -172,6 +185,33 @@ lib.run(function(t)
     around,
     closed(),
   }, { "3..6 4..5 8..11 9..10", "3..6", "4..5" })
+
+  -- read again with every fold where it was (a line changed inside a
+  -- block, a line more at the end): nothing is opened and closed again
+  -- while the server is asked
+  open("stands.sfx")
+  folds.close_exact(5, 7)
+  local stood = vim.deepcopy(text)
+  stood[6] = "  Y"
+  stood[#stood + 1] = "// more"
+  local asked_before = #server.asked()
+  server.held = true
+  server.ranges = standin.ranges(rows)
+  vim.fn.writefile(stood, path)
+  vim.cmd("silent checktime")
+  vim.wait(2000, function()
+    return #server.asked() > asked_before
+  end, 5)
+  t.wait(30)
+  check("read again with every fold where it was: what is closed stays closed while the server is asked", {
+    vim.fn.getline(6),
+    known(),
+    closed(),
+  }, { "  Y", "1..3 5..7 9..11", "5..7" })
+  server.held = false
+  server.release()
+  t.wait(100)
+  check("and when it has answered", { known(), closed() }, { "1..3 5..7 9..11", "5..7" })
 
   -- a window in diff mode: its folds are diff's, the lines that are the
   -- same, and stay as diff made them

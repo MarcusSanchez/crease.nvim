@@ -792,6 +792,46 @@ function M.resolve(ranges, owners)
   return out
 end
 
+--- Vim holds twenty levels of folds. Given more, it makes of every line
+--- that lies deeper a fold of its own beside the others, and closes what
+--- nobody asked for. A range inside twenty others is therefore no fold:
+--- the twentieth holds what lies inside it.
+---@param ranges crease.Range[]
+---@param most? integer
+---@return crease.Range[]
+function M.shallow(ranges, most)
+  most = most or 20
+  local order = vim.list_slice(ranges)
+  table.sort(order, function(a, b)
+    if a.s ~= b.s then
+      return a.s < b.s
+    end
+    return a.e > b.e
+  end)
+  local holding, deep = {}, {} ---@type integer[], table<crease.Range, true>
+  for _, r in ipairs(order) do
+    local around = 0
+    for index = #holding, 1, -1 do
+      if holding[index] < r.s then
+        table.remove(holding, index) -- ended above this one
+      elseif holding[index] >= r.e then
+        around = around + 1
+      end
+    end
+    if around >= most then
+      deep[r] = true
+    else
+      holding[#holding + 1] = r.e
+    end
+  end
+  if next(deep) == nil then
+    return ranges
+  end
+  return vim.tbl_filter(function(r)
+    return not deep[r]
+  end, ranges)
+end
+
 --- Fold levels per row, in 'foldexpr' terms: the level, ">" where a fold
 --- starts, and "<" where one ends and Vim couldn't tell otherwise. Vim ends
 --- an unmarked fold when the level drops, but a "<" line ends every deeper

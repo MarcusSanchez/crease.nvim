@@ -136,11 +136,11 @@ local function apply(buf, st)
   for _, r in ipairs(st.ranges or {}) do
     shown[r.s .. ":" .. r.e] = r
   end
-  st.ranges = normalise.normalize(ranges, lines, vim.bo[buf].filetype)
+  st.ranges = normalise.shallow(normalise.normalize(ranges, lines, vim.bo[buf].filetype))
   for _, r in ipairs(st.ranges) do
     local was = shown[r.s .. ":" .. r.e]
     r.fresh = (was == nil or was.fresh) and true or nil -- not there before, or not shown to Vim yet
-    r.head = lines[r.s + 1]
+    r.head, r.tail = lines[r.s + 1], lines[r.e + 1]
   end
   -- A first answer while someone types is kept, and moved with the lines,
   -- but folds nothing yet: Vim rebuilds no folds until the typing ends,

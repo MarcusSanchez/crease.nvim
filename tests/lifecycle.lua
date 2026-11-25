@@ -482,11 +482,13 @@ lib.run(function(t)
   settle()
   again.release(old_answers)
   settle()
+  -- (its one fold stands where it stood in what was read, and is kept
+  -- until the server has answered for that)
   check("an answer asked for before the file was read again is not used for what was read", {
     old_answers > 0,
     vim.api.nvim_buf_line_count(0),
     known(),
-  }, { true, 5, "none" })
+  }, { true, 5, "3..5" })
   again.release()
   settle()
   check("the one asked for after it is", known(), makes("a", 2))
@@ -822,6 +824,39 @@ lib.run(function(t)
     spans(folds.closed(0)),
   }, { { true, true }, "2..6 3..5", "2..6", "3..5" })
   stop(nesting)
+
+  -- more folds one inside another than Vim holds ---------------------------------------------------
+
+  -- (Vim holds twenty levels: 26 blocks, each inside the one before)
+  local deep, deep_rows = {}, {}
+  for i = 1, 26 do
+    deep[i] = string.rep(" ", i - 1) .. "f" .. i .. "(function() {"
+    deep[53 - i] = string.rep(" ", i - 1) .. "})"
+    deep_rows[i] = { i - 1, 51 - i }
+  end
+  local deepest = open("deep.txt", deep)
+  local nester = standin.new()
+  nester.ranges = standin.ranges(deep_rows)
+  nester.attach(deepest)
+  vim.wait(2000, function()
+    return known(deepest) ~= "none"
+  end, 5)
+  settle()
+  local most = 0
+  for l = 1, #deep do
+    most = math.max(most, vim.fn.foldlevel(l))
+  end
+  vim.cmd("silent! 26foldclose")
+  local at_the_bottom = spans(folds.closed(0))
+  vim.cmd("normal! zR")
+  vim.cmd("silent! 19foldclose")
+  check("26 blocks one inside another: twenty are folds, and the twentieth holds the rest", {
+    #ranges.ranges(deepest),
+    most,
+    at_the_bottom,
+    spans(folds.closed(0)),
+  }, { 20, 20, "20..33", "19..34" })
+  stop(nester)
 
   -- windows that fold the buffer by another expression ------------------------------------------
 

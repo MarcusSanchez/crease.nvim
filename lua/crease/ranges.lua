@@ -104,6 +104,20 @@ function M.inside(buf, lnum, last)
   return goes_on, opens
 end
 
+--- Whether every fold the server gave stands where it stood, in a text
+--- that has been read again: its first line and its last as they were,
+--- each on its row. (A line changed inside a fold moves no fold, and
+--- neither do lines added below the last one.)
+local function stands(buf, st)
+  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  for _, r in ipairs(st.ranges) do
+    if not r.head or lines[r.s + 1] ~= r.head or lines[r.e + 1] ~= r.tail then
+      return false
+    end
+  end
+  return #st.ranges > 0
+end
+
 --- A server that folds has the buffer: keep its ranges for it from here
 --- on, and ask for them.
 local function attach(buf, client)
@@ -126,7 +140,12 @@ local function attach(buf, client)
         shift(st, start_row, stays, old_row, new_row)
       end,
       on_reload = function() -- another text altogether
-        if states[buf] == st then
+        if states[buf] == st and st.levels and stands(buf, st) then
+          -- ... or the text there was, as far as its folds go: they are
+          -- left as they are, closed ones closed, until the server has
+          -- answered for the text there is
+          st.edits = st.edits + 1
+        elseif states[buf] == st then
           -- Vim still has the folds of the text there was, and which of
           -- them are closed. That is kept, to find them again in the
           -- server's folds of the text there is; and they are opened,
