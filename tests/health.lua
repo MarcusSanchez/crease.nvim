@@ -70,6 +70,12 @@ lib.run(function(t)
     all(report(), { "Every option is at its default", "search.visit" }),
     { "ok", "not said" }
   )
+  crease.setup({ caret = {}, keys = { caret = {} }, languages = {} })
+  check(
+    "nor is a table given empty: it changes nothing",
+    all(report(), { "Every option is at its default", "`caret = ", "`keys.caret" }),
+    { "ok", "not said", "not said" }
+  )
   crease.setup({
     close_imports = false,
     caret = { cross = true },
@@ -321,11 +327,17 @@ lib.run(function(t)
   vim.cmd("noautocmd edit " .. vim.fn.fnameescape(dir .. "/a.txt"))
   check(
     "a window given its file with autocommands off: not taken, warned of",
-    all(report(), { "which nobody chose, and has not been taken over", "It folds the plugin's way" }),
+    all(report(), { "which is taken for nobody's choice", "It folds the plugin's way" }),
     { "warning", "not said" }
   )
   vim.cmd("edit")
   check("and taken when the file is shown in it again, as it says", says(report(), "It folds the plugin's way"), "ok")
+  vim.cmd("setlocal foldmethod=manual")
+  check(
+    "a window set to fold by hand since: the same warning, which claims neither cause",
+    all(report(), { "It folds by `manual`, which is taken for nobody's choice", "set so by hand since, or" }),
+    { "warning", "warning" }
+  )
   vim.cmd("help help")
   check("a help window", says(report(), "It shows no file ('buftype' is `help`)"), "said")
   vim.cmd("silent! only")

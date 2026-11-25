@@ -19,6 +19,8 @@ local function given(opts, defaults, path, out)
     local full, default = path .. tostring(name), type(defaults) == "table" and defaults[name] or nil
     if type(value) == "table" and next(value) ~= nil and not vim.islist(value) then
       given(value, default, full .. ".", out)
+    elseif type(value) == "table" and next(value) == nil and type(default) == "table" then
+      -- (a table given empty changes nothing of the default's)
     elseif not vim.deep_equal(value, default) then
       out[#out + 1] = ("`%s = %s`"):format(full, shown(value))
     end
@@ -232,9 +234,10 @@ local function window(config)
     )
   elseif standing == "free" then
     vim.health.warn(
-      ("It folds by %s, which nobody chose, and has not been taken over:"):format(way)
-        .. " it was given its file while autocommands were off",
-      { "Show the file in it again (`:edit`), and it is taken over." }
+      ("It folds by %s, which is taken for nobody's choice (Vim's default, or what every window was told),"):format(way)
+        .. " and has not been taken over: it was set so by hand since, or the window was given its file"
+        .. " while autocommands were off",
+      { "It is taken over when a file is next shown in it (`:edit`)." }
     )
   elseif vim.wo[win].diff then
     vim.health.info("It is in diff mode, which folds what did not change: left alone")
