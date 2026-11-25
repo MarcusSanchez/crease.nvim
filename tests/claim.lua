@@ -325,6 +325,14 @@ lib.run(function(t)
   check("and back", child.lua(way), taken)
   child.stop()
 
+  -- a window taken by a late setup(), with no file shown in it since
+  child = lib.child({ cwd = dir, args = { "b.txt" } })
+  child.lua("require('crease').setup()")
+  local late = child.lua(way)
+  child.lua("require('crease').setup({ options = false })")
+  check("a window a late setup() took is given back as well", { late, child.lua(way) }, { taken, vims })
+  child.stop()
+
   -- what somebody set by hand is theirs, whatever a setup() switches off
   child = lib.child({ cwd = dir, init = "require('crease').setup({ options = false })\n", args = { "b.txt" } })
   child.lua(("vim.cmd([[setlocal foldmethod=expr foldexpr=%s foldtext=%s]])"):format(ours, text))

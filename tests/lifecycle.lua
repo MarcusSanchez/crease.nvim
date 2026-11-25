@@ -585,11 +585,25 @@ lib.run(function(t)
   -- imports close when a file is opened, and only then --------------------------------------------
 
   buf = open("imports.txt")
+  -- (and a second window on it, which folds its first three lines by an
+  -- expression of its user's)
+  local opened_in = vim.api.nvim_get_current_win()
+  vim.cmd("split")
+  local folds_its_own = vim.api.nvim_get_current_win()
+  vim.cmd("setlocal foldmethod=expr foldexpr=v:lnum<=3?1:0 foldlevel=99")
+  vim.cmd("normal! zx")
+  vim.api.nvim_set_current_win(opened_in)
   local importing = standin.new()
   importing.ranges = standin.ranges({ { 0, 1, "imports" }, { 4, 7 } })
   importing.attach(buf)
   settle()
   check("a range the server calls imports is closed as the file opens", spans(folds.closed(0)), "1..3")
+  check("not in a window that folds by another expression, though it has a fold on those very lines", {
+    vim.api.nvim_win_call(folds_its_own, function()
+      return { vim.fn.foldlevel(2), vim.fn.foldclosed(2) }
+    end),
+  }, { { 1, -1 } })
+  vim.cmd("only")
   vim.cmd("normal! zR")
   stop(importing)
   local restarted = standin.new()
@@ -814,6 +828,10 @@ lib.run(function(t)
   end
   vim.cmd("split")
   local users = vim.api.nvim_get_current_win()
+  -- (the plugin's own until it is told otherwise: its folds have been
+  -- worked out by the plugin's expression once)
+  vim.cmd("normal! zx") -- (a split copies its folds: worked out here, they are asked for here)
+  local was_the_plugins = vim.fn.foldlevel(2)
   vim.cmd("setlocal foldmethod=expr foldexpr=v:lnum>=5&&v:lnum<=9?1:0 foldlevel=0")
   vim.cmd("normal! zx")
   vim.cmd("split")
@@ -829,9 +847,10 @@ lib.run(function(t)
     end)
   end
   check("two more windows on a file: one folds by its user's expression, one by an expression that asks the plugin's", {
+    was_the_plugins,
     closed_in(users),
     folded(asking),
-  }, { "5..9", { 1, 1, 1 } })
+  }, { 1, "5..9", { 1, 1, 1 } })
   -- (another answer than the folds moved with the text)
   theirs.ranges = sends("a", 1)
   edit(theirs, shared)
