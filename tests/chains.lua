@@ -118,6 +118,16 @@ lib.run(function(t)
   -- what is closed inside stays closed inside
   check("a branch closed first", folds.close_exact(8, 10), true)
   check("then the chain around it", { folds.close_exact(2, 10), closed() }, { true, "2..10" })
+  -- looked into, as a snapshot looks: the branch inside it is found, and
+  -- the chain is closed again as it was, though no line is its own
+  local looked = {}
+  for _, fold in ipairs(folds.closed(0, true)) do
+    looked[#looked + 1] = fold.start .. ".." .. fold.stop
+  end
+  check("a closed chain looked into: the branch closed inside it is found, and the chain is closed still", {
+    table.concat(looked, " "),
+    closed(),
+  }, { "2..10 8..10", "2..10" })
   open(2)
   check("opened one level, that branch is what is closed inside, and nothing else", closed(), "8..10")
   vim.cmd("normal! zR")
