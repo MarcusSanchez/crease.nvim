@@ -1800,6 +1800,29 @@ lib.run(function(t)
     keyed.lua("return vim.fn.getcurpos()[5]"),
   }, { true, 78 })
   keyed.lua("vim.cmd('silent! only')")
+  -- (the line's end as well, which is Vim's largest number: one more
+  -- is no number to it. Under 'wrap' too, where no window scrolls
+  -- sideways and the fold line is drawn from a column of the caret's.)
+  local function to_the_end(wrap)
+    keyed.typed("<Esc>")
+    keyed.lua("File(...)", { "top", "    call(" .. ("argument, "):rep(12) .. "last)", "    b" }, 2, 2, 0)
+    keyed.lua("vim.cmd('silent! only') vim.wo.wrap = ... vim.cmd('vsplit') vim.cmd('vertical resize 70')", wrap)
+    keyed.typed("40l")
+    keyed.lua("vim.fn.winrestview({ curswant = vim.v.maxcol })")
+    keyed.typed(":vertical resize 24<CR>")
+    keyed.typed("<Ignore>")
+    local st = keyed.lua([[
+      local st = require("crease.caret").state(vim.api.nvim_get_current_win())
+      return { st and st.cell ~= nil, vim.fn.winsaveview().curswant == vim.v.maxcol }
+    ]])
+    keyed.lua("vim.cmd('silent! only')")
+    return st
+  end
+  check("typed: and where it heads for the line's end, it does so still, with 'wrap' off and on", {
+    to_the_end(false),
+    to_the_end(true),
+  }, { { true, true }, { true, true } })
+  keyed.lua("vim.cmd('silent! only')")
   local at_that_width = narrowed(true)
   check("typed: a window made narrower shows its caret still, as if it had gone there at that width", {
     at_that_width[1] > 0,

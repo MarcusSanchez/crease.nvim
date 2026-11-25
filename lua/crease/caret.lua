@@ -473,6 +473,22 @@ local function on_caret()
   return start ~= -1 and M.cell_at(win, buf, start) ~= nil
 end
 
+--- The cursor to a position, with the column a later `j` or `k` heads
+--- for (`curswant`, from 0, as winsaveview() has it). After `$` that is
+--- Vim's largest number, which says the line's end however long the
+--- line. cursor() counts its columns from 1 and takes no number one
+--- larger: it would drop it, and work the column out from the position.
+--- That one is said by winrestview(), which has every line of the
+--- window drawn again.
+local function head_for(lnum, col, coladd, curswant)
+  if curswant >= vim.v.maxcol - 1 then
+    vim.fn.cursor({ lnum, col + 1, coladd })
+    vim.fn.winrestview({ curswant = vim.v.maxcol })
+  else
+    vim.fn.cursor({ lnum, col + 1, coladd, curswant + 1 })
+  end
+end
+
 --- The caret onto cell `target`: the real cursor goes to the position it
 --- stands for, keeping `curswant` (the column a later `j`/`k` heads for)
 --- at the drawn column rather than that position's.
@@ -511,7 +527,7 @@ function place(win, buf, start, stop, cells, target, curswant)
       -- (the column a later j or k heads for, and nothing else:
       -- winrestview() has Vim draw every line of the window again,
       -- whatever it is given)
-      vim.fn.cursor({ cell.lnum, cell.col + 1, 0, (curswant or col) + 1 })
+      head_for(cell.lnum, cell.col, 0, curswant or col)
     end
     shift = wraps and from or nil
   end)
@@ -1063,15 +1079,13 @@ local function plant(key, ch, reg, count)
   vim.fn.setpos("'[", from)
   vim.fn.setpos("']", to)
   -- (only what the operator changed: winrestview() has Vim draw every
-  -- line of the window again, and off a fold the operator moves nothing.
-  -- The column the cursor heads for is a real one here, never the line's
-  -- end: the edit before this set it.)
+  -- line of the window again, and off a fold the operator moves nothing.)
   local now = vim.fn.winsaveview()
   local scrolled = now.topline ~= view.topline or now.leftcol ~= view.leftcol or now.skipcol ~= view.skipcol
   if scrolled or now.topfill ~= view.topfill then
     vim.fn.winrestview(view)
   elseif now.lnum ~= view.lnum or now.col ~= view.col or now.coladd ~= view.coladd or now.curswant ~= view.curswant then
-    vim.fn.cursor({ view.lnum, view.col + 1, view.coladd, view.curswant + 1 })
+    head_for(view.lnum, view.col, view.coladd, view.curswant)
   end
 end
 
@@ -1410,7 +1424,7 @@ function M.refresh(place)
     -- (the column a later j or k heads for is the one the cursor was
     -- heading for where the fold closed around it, as Vim keeps it; a
     -- step along the fold line makes it the caret's own)
-    vim.fn.cursor({ at[1], at[2] + 1, 0, place.curswant + 1 })
+    head_for(at[1], at[2], 0, place.curswant)
     homes[win] = keep(win, buf, place, at)
   end
 end

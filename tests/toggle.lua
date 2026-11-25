@@ -817,6 +817,15 @@ lib.run(function(t)
     ours,
     theirs
   )
+  -- After `$` the column headed for is the line's end, however long the
+  -- line: a j or k that lands on a closed fold, and one that goes on
+  -- from it, head there still.
+  local ends = { { "zc", "gg", "$", "3j", "j" }, { "zc", "G", "$", "9k", "k" }, { "zc", "gg", "$", "3j", "2j" } }
+  ours, theirs = {}, {}
+  for index, keys in ipairs(ends) do
+    ours[index], theirs[index] = went(session, unpack(keys)), went(vims, unpack(keys))
+  end
+  check("typed: after $, j and k onto a closed fold and on from it head for the line's end, as Vim's", ours, theirs)
   vims.stop()
   session.stop()
 end)
