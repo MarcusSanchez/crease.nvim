@@ -312,6 +312,9 @@ lib.run(function(t)
   )
   child.lua("require('crease').setup()")
   check("and one with them on again takes them again, their folds open", child.lua(way), taken)
+  child.lua("require('crease').setup({ options = false })")
+  check("and gives them back again, switched off straight after", child.lua(way), vims)
+  child.lua("require('crease').setup()")
   child.lua("require('crease').setup({ line = { enabled = false } })")
   check("the fold line switched off: the folds stay the plugin's, the line is Vim's", child.lua(way), {
     "expr",
@@ -353,18 +356,35 @@ lib.run(function(t)
   })
   child.stop()
 
-  -- (set as each file opens, by a filetype plugin of the user's, with the
-  -- plugin's own switch off and its fold line on: the window was never
-  -- the plugin's doing)
+  -- (set before the plugin is ever set up, its switches off: the first
+  -- it sees of the window, it is the plugin's way already, and nobody's
+  -- doing but its user's)
+  child = lib.child({ cwd = dir, args = { "b.txt" } })
+  child.lua(("vim.cmd([[setlocal foldmethod=expr foldexpr=%s foldtext=%s]])"):format(ours, text))
+  child.lua("require('crease').setup({ options = false })")
+  check(
+    "a window set by hand before the plugin was set up, with its switches off, keeps what it was set to",
+    child.lua(way),
+    {
+      "expr",
+      ours,
+      text,
+      0,
+    }
+  )
+  child.stop()
+  -- (set as each file opens, by a filetype plugin of the user's that runs
+  -- before the plugin's own look at the file, with the plugin's switch
+  -- off and its fold line on: the window was never the plugin's doing)
   child = lib.child({
     cwd = dir,
     init = ([[
-      require("crease").setup({ options = { foldexpr = false } })
       vim.api.nvim_create_autocmd("FileType", {
         callback = function()
           vim.cmd("setlocal foldmethod=expr foldexpr=%s")
         end,
       })
+      require("crease").setup({ options = { foldexpr = false } })
     ]]):format(ours),
     args = { "b.txt" },
   })
