@@ -64,17 +64,32 @@ local function level(lnum)
   return from == "indent" and indent_level(lnum) or "0"
 end
 
+--- The windows the expression has been asked for. Vim asks it with the
+--- window current, so a window whose own expression calls the plugin's is
+--- told from one that folds another way altogether. (Forgotten for a
+--- window when it is told to fold another way, and when it closes.)
+local asked = {} ---@type table<integer, true>
+local theirs = require("crease.options").foldexpr
+
 --- 'foldexpr': server levels, else treesitter's, else indentation, as far
 --- as the `sources` option allows. An error in here would be swallowed by
 --- Neovim and leave a file without folds and without a word: it is kept
 --- for :checkhealth, said once, and the line gets level 0.
 function M.foldexpr(lnum)
+  asked[api.nvim_get_current_win()] = true
   return guard.call("the fold expression", "0", level, lnum or vim.v.lnum)
+end
+
+--- Whether a window's folds are the plugin's to have worked out again:
+--- it folds by the plugin's expression, or by one that has asked it.
+---@param win integer
+function M.folds(win)
+  return vim.wo[win].foldmethod == "expr" and (vim.wo[win].foldexpr == theirs or asked[win] == true)
 end
 
 --- (forgotten for a buffer when its filetype is set: asked again then)
 M.treesitter = treesitter
 
-M.source = source
+M.source, M.asked = source, asked
 
 return M

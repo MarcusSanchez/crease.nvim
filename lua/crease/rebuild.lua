@@ -5,6 +5,7 @@ local M = {}
 
 local api = vim.api
 local config = require("crease.config")
+local expr = require("crease.expr")
 local folds = require("crease.folds")
 local state = require("crease.state")
 local toggle = require("crease.toggle")
@@ -248,7 +249,8 @@ function autofold(buf)
     if api.nvim_win_get_config(win).relative == "" then
       autofolded[buf] = true -- (with the switch off too: switched on later, it is for files opened after)
     end
-    if api.nvim_win_get_config(win).relative == "" and config.options.close_imports then
+    -- (in a window that folds the plugin's way: another's folds are its own)
+    if api.nvim_win_get_config(win).relative == "" and config.options.close_imports and expr.folds(win) then
       api.nvim_win_call(win, function()
         for _, r in ipairs(st.ranges) do
           if r.kind and autofold_kinds[r.kind] then

@@ -37,6 +37,52 @@ local function ours()
   return vim.wo.foldmethod == "expr" and vim.wo.foldexpr == M.foldexpr
 end
 
+--- The windows the plugin made fold its way, and those it gave its fold
+--- line, each for the buffers it did so for (Vim keeps a window's values
+--- for every buffer it has shown, and puts them back): what a later
+--- setup() with a switch off, or a mark that keeps a window out, gives
+--- back. What somebody set by hand is not among them.
+local taken, drawn = {}, {} ---@type table<integer, table<integer, true>>, table<integer, table<integer, true>>
+
+--- Whether the current window is in `record` for the buffer it shows, and
+--- with `value` given, that it is or is not from here on.
+---@param record table<integer, table<integer, true>>
+---@param value? boolean
+local function recorded(record, value)
+  local win, buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
+  if value ~= nil then
+    record[win] = record[win] or {}
+    record[win][buf] = value or nil
+  end
+  return record[win] ~= nil and record[win][buf] == true
+end
+
+--- The buffers each window has been seen with: a file's folds are opened
+--- once, when a window first shows it, and after that its fold level is
+--- its user's (`zM` stays `zM` when the file is read again).
+local seen = {} ---@type table<integer, table<integer, true>>
+
+--- Whether the current window, or the buffer in it, is marked to be kept
+--- out: `w:crease_disable` or `b:crease_disable`, true or a number that
+--- is not 0.
+local function kept_out()
+  local function marked(value)
+    return value == true or (type(value) == "number" and value ~= 0)
+  end
+  return marked(vim.w.crease_disable) or marked(vim.b.crease_disable)
+end
+
+--- Give the current window back, if the plugin took it and it folds the
+--- plugin's way still: it folds again the way it starts every buffer.
+local function give_back()
+  if recorded(taken) and ours() then
+    vim.cmd("noautocmd setlocal foldmethod< foldexpr< foldlevel<")
+    -- (taken again, its folds start open again)
+    recorded(seen, false)
+  end
+  recorded(taken, false)
+end
+
 --- Whether the current window folds a way nobody chose for it: Vim's
 --- manual default or an expression that is nobody's, or the way the window
 --- starts every buffer with.
@@ -56,28 +102,37 @@ end
 --- choice made for this one, and gives way.
 ---@return boolean whether it folds the plugin's way now
 local function take()
-  if not config.options.options.foldexpr or not file() then
+  if not config.options.options.foldexpr or kept_out() then
+    give_back()
+    return false
+  elseif not file() then
     return false
   elseif ours() then
+    -- (the plugin's still, by what the window had for a buffer before:
+    -- its doing as much as if it had been set now)
+    recorded(taken, true)
     return true
   end
   if not free() then
     return false
   end
   vim.wo[0][0].foldmethod, vim.wo[0][0].foldexpr = "expr", M.foldexpr
+  recorded(taken, true)
   return true
 end
 
 --- How a window stands with the plugin, for the health check: "ours"
---- (it folds the plugin's way); else "off" (`options.foldexpr` is), "no
---- file", "free" (it folds a way nobody chose, and would be taken) or
---- "chosen".
+--- (it folds the plugin's way); else "kept out" (by a mark), "off"
+--- (`options.foldexpr` is), "no file", "free" (it folds a way nobody
+--- chose, and would be taken) or "chosen".
 ---@param win integer
----@return "ours"|"off"|"no file"|"free"|"chosen"
+---@return "ours"|"kept out"|"off"|"no file"|"free"|"chosen"
 function M.standing(win)
   return vim.api.nvim_win_call(win, function()
     if ours() then
       return "ours"
+    elseif kept_out() then
+      return "kept out"
     elseif not config.options.options.foldexpr then
       return "off"
     elseif not file() then
@@ -94,23 +149,25 @@ end
 --- plugin's fold line and folds another way by now gives it back: diff
 --- mode folds what did not change, which is no block of code.
 local function draw()
-  if not (config.options.options.foldtext and config.options.line.enabled) then
-    return
-  end
   local text = vim.wo.foldtext
-  if ours() then
+  if not (config.options.options.foldtext and config.options.line.enabled) then
+    -- switched off: the fold line the plugin gave is given back
+    if recorded(drawn) and text == M.foldtext then
+      vim.cmd("noautocmd setlocal foldtext<")
+    end
+    recorded(drawn, false)
+  elseif ours() then
     if text == "foldtext()" or text == vim.go.foldtext then
       vim.wo[0][0].foldtext = M.foldtext
     end
+    if vim.wo.foldtext == M.foldtext then
+      recorded(drawn, true)
+    end
   elseif text == M.foldtext then
     vim.cmd("noautocmd setlocal foldtext<")
+    recorded(drawn, false)
   end
 end
-
---- The buffers each window has been seen with: a file's folds are opened
---- once, when a window first shows it, and after that its fold level is
---- its user's (`zM` stays `zM` when the file is read again).
-local seen = {} ---@type table<integer, table<integer, true>>
 
 --- Open the folds of the file the current window has just been given.
 --- Vim's default closes every fold of a file as it opens; any other level
@@ -175,6 +232,8 @@ function M.setup()
   local group = vim.api.nvim_create_augroup("crease_options", { clear = true })
   local switches = config.options.options
   if not (switches.foldexpr or (switches.foldtext and config.options.line.enabled)) then
+    -- all switched off: what an earlier setup() took is given back
+    M.claim()
     return
   end
   -- The windows there are. While Neovim is starting, a window may already
@@ -244,11 +303,13 @@ function M.setup()
   vim.api.nvim_create_autocmd({ "WinClosed", "BufDelete", "BufWipeout" }, {
     group = group,
     callback = function(ev)
-      if ev.event == "WinClosed" then
-        seen[tonumber(ev.match)] = nil
-      else
-        for _, buffers in pairs(seen) do
-          buffers[ev.buf] = nil
+      for _, record in ipairs({ seen, taken, drawn }) do
+        if ev.event == "WinClosed" then
+          record[tonumber(ev.match)] = nil
+        elseif record == seen or ev.event == "BufWipeout" then
+          for _, buffers in pairs(record) do
+            buffers[ev.buf] = nil
+          end
         end
       end
     end,

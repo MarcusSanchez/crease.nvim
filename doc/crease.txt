@@ -147,15 +147,30 @@ window is given back.
     plugin already has, it is put back.
 
     A window that folds manually is taken the next time a file is shown in
-    it: manual folding cannot be told from Vim's default. To keep a window
-    out of the plugin's hands, give it another fold method. Switching
-    folding off ('nofoldenable') does not keep it out: the window is taken,
-    and shows the plugin's folds when folding is switched on.
+    it: manual folding cannot be told from Vim's default. Switching
+    folding off ('nofoldenable') does not keep a window out either: it is
+    taken, and shows the plugin's folds when folding is switched on.
 
-    With the switch off, no window is taken. Set them yourself where you
-    want the plugin's folds: >vim
+                                        *b:crease_disable* *w:crease_disable*
+    To keep a buffer or a window out of the plugin's hands, mark it: >lua
+        vim.b.crease_disable = true   -- this buffer, in any window
+        vim.w.crease_disable = true   -- this window, whatever it shows
+<
+    A window so marked is not taken, and one the plugin had is given back
+    the next time a file is shown in it (`:edit`). False, 0 or no mark at
+    all is no mark. Another fold method chosen for the window keeps it out
+    as well.
+
+    With the switch off, no window is taken, and the windows an earlier
+    setup() took are given back: they fold as Vim has them. Set the two
+    yourself where you want the plugin's folds; what you set is left
+    alone: >vim
         setlocal foldmethod=expr foldexpr=v:lua.require'crease'.foldexpr()
 <
+    A server's new answer has the folds worked out again in the windows
+    that fold by the plugin's expression, and in those whose own
+    expression calls it. A window that folds by another expression is
+    left to itself.
 'foldlevel'                                               `options.foldlevel`
     Set to 99 when a window the plugin has first shows a file, if it is
     still 0. Vim's default closes every fold of a file as it opens; the

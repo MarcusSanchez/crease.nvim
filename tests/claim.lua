@@ -286,4 +286,73 @@ lib.run(function(t)
   )
   check("a second setup() with the switch off stops claiming windows", child.lua("return vim.wo.foldmethod"), "manual")
   child.stop()
+
+  -- switched off by a later setup(): what was taken is given back --------------------------------
+
+  local way = "return { vim.wo.foldmethod, vim.wo.foldexpr, vim.wo.foldtext, vim.wo.foldlevel }"
+  local text = require("crease.options").foldtext
+  local taken, vims = { "expr", ours, text, 99 }, { "manual", "0", "foldtext()", 0 }
+  child = lib.child({ cwd = dir, init = setup, args = { "b.txt" } })
+  child.lua("vim.cmd('tab split c.txt') vim.cmd('tabfirst')")
+  local function in_the_other()
+    child.lua("vim.cmd('tabnext')")
+    local there = child.lua(way)
+    child.lua("vim.cmd('tabfirst')")
+    return there
+  end
+  check("a window taken, and one in another tab page", { child.lua(way), in_the_other() }, {
+    taken,
+    taken,
+  })
+  child.lua("require('crease').setup({ options = false })")
+  check(
+    "a later setup() with the options off gives both back: they fold and draw as Vim has them",
+    { child.lua(way), in_the_other() },
+    { vims, vims }
+  )
+  child.lua("require('crease').setup()")
+  check("and one with them on again takes them again, their folds open", child.lua(way), taken)
+  child.lua("require('crease').setup({ line = { enabled = false } })")
+  check("the fold line switched off: the folds stay the plugin's, the line is Vim's", child.lua(way), {
+    "expr",
+    ours,
+    "foldtext()",
+    99,
+  })
+  child.lua("require('crease').setup({ options = { foldtext = false } })")
+  check("the same by its own switch", child.lua("return vim.wo.foldtext"), "foldtext()")
+  child.lua("require('crease').setup()")
+  check("and back", child.lua(way), taken)
+  child.stop()
+
+  -- what somebody set by hand is theirs, whatever a setup() switches off
+  child = lib.child({ cwd = dir, init = "require('crease').setup({ options = false })\n", args = { "b.txt" } })
+  child.lua(("vim.cmd([[setlocal foldmethod=expr foldexpr=%s foldtext=%s]])"):format(ours, text))
+  child.lua("require('crease').setup({ options = false })")
+  check("a window set to the plugin's expression and fold line by hand keeps them", child.lua(way), {
+    "expr",
+    ours,
+    text,
+    0,
+  })
+  child.stop()
+
+  -- kept out by a variable -----------------------------------------------------------------
+
+  child = lib.child({ cwd = dir, init = setup, args = { "b.txt" } })
+  child.lua("vim.cmd('badd c.txt') vim.b[vim.fn.bufnr('c.txt')].crease_disable = true vim.cmd('edit c.txt')")
+  check("a buffer marked before it is shown is not taken", child.lua(way), vims)
+  child.lua("vim.cmd('edit b.txt')")
+  check("another buffer in that window is", child.lua(way), taken)
+  child.lua("vim.b.crease_disable = true vim.cmd('edit')")
+  check("one marked while it is shown is given back when it is shown again", child.lua(way), vims)
+  child.lua("vim.b.crease_disable = false vim.cmd('edit')")
+  check("and taken again once the mark is false", child.lua(way), taken)
+  child.lua("vim.cmd('let w:crease_disable = 1') vim.cmd('edit c.txt') vim.b.crease_disable = nil vim.cmd('edit')")
+  check("a window marked, from Vim script: no buffer shown in it is taken", child.lua(way), vims)
+  child.lua("vim.cmd('split b.txt')")
+  check("a window split from it is its own window, and is taken", child.lua(way), taken)
+  child.lua("vim.cmd('wincmd p') vim.cmd('let w:crease_disable = 0') vim.cmd('edit')")
+  check("a mark of 0 is no mark", child.lua(way), taken)
+  child.stop()
 end)

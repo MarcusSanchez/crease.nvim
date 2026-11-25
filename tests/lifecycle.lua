@@ -602,6 +602,37 @@ lib.run(function(t)
   }, { "1..3 5..9", "" })
   stop(restarted)
 
+  -- a file shown in a floating window only, as a picker previews one: it
+  -- folds the plugin's way, and nothing is closed in it by itself
+  vim.cmd("silent! only")
+  vim.fn.writefile(text, dir .. "/preview.txt")
+  local previewed = vim.fn.bufadd(dir .. "/preview.txt")
+  vim.fn.bufload(previewed)
+  local float =
+    vim.api.nvim_open_win(previewed, false, { relative = "editor", row = 1, col = 1, width = 40, height = 8 })
+  local previewing = standin.new()
+  previewing.ranges = standin.ranges({ { 0, 1, "imports" }, { 4, 7 } })
+  previewing.attach(previewed)
+  vim.wait(2000, function()
+    return known(previewed) ~= "none"
+  end, 5)
+  settle()
+  local function closed_of(win)
+    return vim.api.nvim_win_call(win, function()
+      return spans(folds.closed(0))
+    end)
+  end
+  check("a file in a floating window alone folds the plugin's way, and its imports are left open there", {
+    vim.wo[float].foldexpr == require("crease.options").foldexpr,
+    known(previewed),
+    closed_of(float),
+  }, { true, "1..3 5..9", "" })
+  vim.api.nvim_win_close(float, true)
+  vim.cmd("buffer " .. previewed)
+  settle()
+  check("shown in a window of the user's after that, it is a file opened: they are closed", closed_of(0), "1..3")
+  stop(previewing)
+
   -- a first answer for a buffer that is shown nowhere
   buf = open("hidden.txt")
   local late_answer = standin.new()
@@ -756,6 +787,61 @@ lib.run(function(t)
   check("a late setup() asks the servers that are already there", child.lua(held), makes("abi"))
   check("and Vim holds their folds", child.lua("return { vim.fn.foldlevel(1), vim.fn.foldlevel(7) }"), { 1, 2 })
   child.stop()
+
+  -- windows that fold the buffer by another expression ------------------------------------------
+
+  local shared = open("others.txt")
+  local theirs = standin.new()
+  theirs.ranges = sends("ab")
+  theirs.attach(shared)
+  vim.wait(2000, function()
+    return known(shared) == makes("ab")
+  end, 5)
+  local function closed_in(win)
+    return vim.api.nvim_win_call(win, function()
+      local out, line = {}, 1
+      while line <= vim.fn.line("$") do
+        local s = vim.fn.foldclosed(line)
+        if s == -1 then
+          line = line + 1
+        else
+          out[#out + 1] = s .. ".." .. vim.fn.foldclosedend(line)
+          line = vim.fn.foldclosedend(line) + 1
+        end
+      end
+      return table.concat(out, " ")
+    end)
+  end
+  vim.cmd("split")
+  local users = vim.api.nvim_get_current_win()
+  vim.cmd("setlocal foldmethod=expr foldexpr=v:lnum>=5&&v:lnum<=9?1:0 foldlevel=0")
+  vim.cmd("normal! zx")
+  vim.cmd("split")
+  local asking = vim.api.nvim_get_current_win()
+  function _G.AsksThePlugins()
+    return require("crease").foldexpr()
+  end
+  vim.cmd("setlocal foldmethod=expr foldexpr=v:lua.AsksThePlugins() foldlevel=99")
+  vim.cmd("normal! zx")
+  local function folded(win)
+    return vim.api.nvim_win_call(win, function()
+      return { vim.fn.foldlevel(2), vim.fn.foldlevel(3), vim.fn.foldlevel(7) }
+    end)
+  end
+  check("two more windows on a file: one folds by its user's expression, one by an expression that asks the plugin's", {
+    closed_in(users),
+    folded(asking),
+  }, { "5..9", { 1, 1, 1 } })
+  -- (another answer than the folds moved with the text)
+  theirs.ranges = sends("a", 1)
+  edit(theirs, shared)
+  -- (its closed fold has moved down with its lines, as Vim moves a fold
+  -- when a line is added above it)
+  check("a server's new answer leaves the first to itself: its fold is closed still", closed_in(users), "6..10")
+  check("and has the second worked out again", { known(shared), folded(asking) }, { makes("a", 1), { 1, 1, 0 } })
+  vim.cmd("silent! only")
+  stop(theirs)
+  _G.AsksThePlugins = nil
 
   -- a buffer with no name ----------------------------------------------------------------
 

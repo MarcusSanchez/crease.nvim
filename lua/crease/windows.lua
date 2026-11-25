@@ -5,6 +5,7 @@
 local M = {}
 
 local api = vim.api
+local expr = require("crease.expr")
 local folds = require("crease.folds")
 local normalise = require("crease.normalise")
 local state = require("crease.state")
@@ -101,7 +102,9 @@ end
 local function foldupdate(buf)
   local fresh = fresh_folds(states[buf])
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-    if vim.wo[win].foldmethod == "expr" then
+    -- (a window that folds by an expression of its user's own is no
+    -- business of this: its folds are not made of the buffer's levels)
+    if expr.folds(win) then
       local before = folds.closed_set(win)
       reevaluate(win, buf)
       api.nvim_win_call(win, function()

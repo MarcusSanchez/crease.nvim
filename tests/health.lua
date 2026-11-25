@@ -350,8 +350,14 @@ lib.run(function(t)
   crease.setup({ options = false })
   file("i.txt")
   check(
-    "with the switch off, a window taken before is the plugin's still, and it says so",
-    says(report(), "It folds the plugin's way: taken before `options.foldexpr` was switched off"),
+    "with the switch off, a window taken before is given back: how it folds, and the switch",
+    says(report(), "It folds by `manual`: `options.foldexpr` is off"),
+    "said"
+  )
+  vim.cmd("setlocal foldmethod=expr foldexpr=" .. require("crease.options").foldexpr)
+  check(
+    "one set to the plugin's expression by hand is the plugin's way, and it says whose doing",
+    says(report(), "It folds the plugin's way: set so by hand, `options.foldexpr` being off"),
     "ok"
   )
   vim.cmd("setlocal foldmethod=manual foldexpr=0")
@@ -359,6 +365,16 @@ lib.run(function(t)
     "and one that is not: how it folds, and the switch",
     says(report(), "It folds by `manual`: `options.foldexpr` is off"),
     "said"
+  )
+
+  crease.setup()
+  file("k.txt")
+  vim.b.crease_disable = true
+  vim.cmd("edit")
+  check(
+    "a buffer marked to be kept out: said, with how it folds",
+    all(report(), { "It is kept out by its mark", "It folds the plugin's way" }),
+    { "said", "not said" }
   )
 
   -- a fold line of the window's own

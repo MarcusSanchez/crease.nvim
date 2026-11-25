@@ -265,6 +265,21 @@ function M.setup()
       treesitter[ev.buf] = nil
     end,
   })
+  -- a window told to fold another way asks the expression no more, until
+  -- it does
+  api.nvim_create_autocmd("OptionSet", {
+    group = expression,
+    pattern = { "foldmethod", "foldexpr" },
+    callback = function()
+      expr.asked[api.nvim_get_current_win()] = nil
+    end,
+  })
+  api.nvim_create_autocmd("WinClosed", {
+    group = expression,
+    callback = function(ev)
+      expr.asked[tonumber(ev.match)] = nil
+    end,
+  })
   -- a buffer loaded again is a file opened again
   api.nvim_create_autocmd({ "BufUnload", "BufWipeout" }, {
     group = expression,

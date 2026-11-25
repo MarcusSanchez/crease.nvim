@@ -221,7 +221,11 @@ local function window(config)
   if standing == "ours" then
     vim.health.ok(
       "It folds the plugin's way"
-        .. (config.options.options.foldexpr and "" or ": taken before `options.foldexpr` was switched off")
+        .. (config.options.options.foldexpr and "" or ": set so by hand, `options.foldexpr` being off")
+    )
+  elseif standing == "kept out" then
+    vim.health.info(
+      ("It is kept out by its mark (`w:crease_disable` or `b:crease_disable`), and folds by %s"):format(way)
     )
   elseif standing == "off" then
     vim.health.info(("It folds by %s: `options.foldexpr` is off"):format(way))
