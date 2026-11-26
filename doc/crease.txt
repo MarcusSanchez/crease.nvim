@@ -1,5 +1,6 @@
 *crease.txt*	Folds that read like the code they hide
 
+                                                                      *crease*
 A closed fold is drawn as the code it hides would read on one line, in the
 colours it has when open: `func main() { ... }`. The folds are the language
 server's, each closed with the line that ends it. A cursor of the plugin's,
@@ -8,7 +9,7 @@ opens a fold only while the cursor is in it. What is closed in a file is
 closed again the next time the file is opened.
 
 ==============================================================================
-CONTENTS                                                              *crease*
+CONTENTS                                                     *crease-contents*
 
     Requirements ........................ |crease-requirements|
     Setup ............................... |crease-setup|
@@ -821,6 +822,9 @@ Folds ~
   closed is open until the server has answered (|crease-fold|).
 - Where treesitter builds a file's folds anew more than two seconds after
   the folds kept were closed, they are not closed again.
+- The plugin has Vim work a window's folds out again through a function of
+  Neovim's that is not public (`vim._foldupdate`). On a Neovim that has
+  none it sets the fold method again, which does the same work.
 - On Neovim 0.11, of two buffers with no name that have changed equally
   often, a change to one has both asked about: the other shows the first
   one's folds until it changes itself.

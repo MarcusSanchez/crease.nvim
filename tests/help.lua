@@ -23,6 +23,18 @@ lib.run(function(t)
   end
   check("no line is wider than 78 columns, and none holds what a keyboard does not type", { wide, beyond }, { {}, {} })
   check("it ends in its modeline", lines[#lines], " vim:tw=78:ts=8:noet:ft=help:norl:")
+  -- (`:help crease` shows what stands under its tag: what the plugin is,
+  -- and not a list of sections with that scrolled out of sight above it)
+  local opens, contents
+  for number, line in ipairs(lines) do
+    opens = opens or (line:find("*crease*", 1, true) and number)
+    contents = contents or (line:find("^CONTENTS") and number)
+  end
+  check("its own name leads to its opening words, above the list of sections", {
+    opens ~= nil and opens < 5,
+    opens ~= nil and contents ~= nil and opens < contents,
+    lines[(opens or 0) + 1] ~= nil and lines[(opens or 0) + 1]:find("^%u") ~= nil,
+  }, { true, true, true })
 
   -- its examples ----------------------------------------------------------------------------
 
