@@ -100,6 +100,8 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
       visible = visible + (piece[1]:match("^%s*$") and 0 or 1)
       local coloured = false
       for _, group in ipairs(type(piece[2]) == "table" and piece[2] or { piece[2] }) do
+        -- (the caret's cell is drawn as the caret, over whatever colour)
+        coloured = coloured or group == "CreaseCaret"
         if group ~= "CreaseText" and group ~= "Folded" then
           local hl = vim.api.nvim_get_hl(0, { name = group, link = false })
           coloured = coloured or hl.fg ~= nil

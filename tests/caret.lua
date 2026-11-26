@@ -447,6 +447,20 @@ lib.run(function(t)
   settled()
   check("v on a caret, then Select mode, then Esc: the fold is closed again", span(), "2..3")
   indent_fold(2)
+  press("vj<Esc>")
+  settled()
+  -- (the selection ended on the fold's second line, which the fold hides
+  -- once it is closed again: the cursor has no character on the fold line)
+  check(
+    "v on a caret, down a line, Esc: closed again around a cursor on a line it hides, the caret is on the first that is no blank",
+    {
+      span(),
+      cursor(),
+      (caret.cell_at(vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf(), 2)),
+    },
+    { "2..3", "2:1", 9 }
+  )
+  indent_fold(2)
   press("i<Tab><Esc>")
   settled()
   check("a tab inserted at the caret: the caret on the tab's last cell, as Vim's cursor is", {

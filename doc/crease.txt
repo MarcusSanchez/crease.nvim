@@ -252,7 +252,8 @@ Mapped by hand, each does all its key does: the count is its argument
 looked after by the function itself.
 
 A fold closed around the cursor has the caret (|crease-caret|): on the
-cursor's character where the fold line shows it, else on the line's first.
+cursor's character where the fold line shows it, else on the line's first
+character that is no blank, where `_` would put it.
 The place the cursor had is kept, as Vim keeps it. A fold command typed
 while the caret has not been moved acts from that place: `zo` after `zc`
 comes back to it, and `2zo` after `zC` opens the two levels around it. Once

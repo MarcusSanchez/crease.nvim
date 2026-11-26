@@ -148,20 +148,22 @@ end
 
 --- The caret's cell: the one it was left on, else the cell standing for
 --- the real cursor's position (or the last one before it on that line),
---- else the first.
+--- else the first. And whether it is one of the first two: a cursor on a
+--- line the fold hides has no cell standing for it.
+---@return integer cell, boolean stands
 local function current_cell(win, buf, start, cells)
   local known = M.cell_at(win, buf, start)
   if known then
-    return known
+    return known, true
   end
   local cur = api.nvim_win_get_cursor(win)
-  local best = 1
+  local best
   for i, c in ipairs(cells) do
     if c.lnum == cur[1] and c.col <= cur[2] then
       best = i
     end
   end
-  return best
+  return best or 1, best ~= nil
 end
 
 local function visible(c)
@@ -222,6 +224,16 @@ local function nearest(cells, i, dir)
     i = i + dir
   end
   return cells[i] and i or nil
+end
+
+--- The first drawn cell of a fold line that is no blank: where `^` and
+--- `_` go, and a caret with no character of its own to stand on.
+local function first_text(cells)
+  local i = 1
+  while cells[i] and cells[i].ch:match("^%s$") do
+    i = i + 1
+  end
+  return nearest(cells, i, 1)
 end
 
 -- the drawn line and what it hides ---------------------------------------------------
@@ -367,6 +379,9 @@ local function open_segment(win, buf, start, stop, cells, target, dir)
   if not mine then
     return
   end
+  -- (a step into the dots moves the caret: the place a fold key kept is
+  -- no more, and the fold is opened where the caret is)
+  homes[win] = nil
   api.nvim_win_call(win, function()
     vim.cmd("normal! zo")
     -- the fold hiding this run, if still closed inside (not deeper ones)
@@ -399,11 +414,7 @@ local function open_segment(win, buf, start, stop, cells, target, dir)
       local inner = cells_of(buf, fs, fe)
       local target
       if dir > 0 then
-        target = 1
-        while inner[target] and inner[target].ch:match("^%s$") do
-          target = target + 1
-        end
-        target = nearest(inner, target, 1)
+        target = first_text(inner)
       else
         target = nearest(inner, #inner, -1)
       end
@@ -832,11 +843,7 @@ function M.motion(key, run, cross)
     end
     target = #cells
   elseif name == "^" or name == "_" then
-    target = 1
-    while cells[target] and cells[target].ch:match("^%s$") do
-      target = target + 1
-    end
-    target = nearest(cells, target, 1)
+    target = first_text(cells)
   elseif name == "0" or name == "<Home>" then
     target = nearest(cells, 1, 1)
   elseif name == "|" then
@@ -938,7 +945,10 @@ local function arrive()
 end
 
 --- The caret onto the cell standing for the real cursor's position (or
---- the last one before it on that line) in the closed fold there.
+--- the last one before it on that line) in the closed fold there. With
+--- no cell standing for it (the fold hides the cursor's line), onto the
+--- fold line's first character that is no blank, as `_` would put it:
+--- not into the indentation.
 local function caret_at_cursor(win, buf)
   local lnum = api.nvim_win_get_cursor(win)[1]
   local start = vim.fn.foldclosed(lnum)
@@ -948,7 +958,8 @@ local function caret_at_cursor(win, buf)
   local stop = vim.fn.foldclosedend(lnum)
   local cells = cells_of(buf, start, stop)
   if #cells > 0 then
-    place(win, buf, start, stop, cells, current_cell(win, buf, start, cells))
+    local at, stands = current_cell(win, buf, start, cells)
+    place(win, buf, start, stop, cells, stands and at or first_text(cells) or at)
   end
 end
 
