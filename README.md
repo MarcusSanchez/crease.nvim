@@ -1,51 +1,215 @@
 # crease.nvim
 
-Folds for Neovim that read like the code they hide.
+Folds that read like the code they hide.
 
-**Status: early.** `setup()` gives a file folds from its language server
-(with the closing bracket inside the fold), from treesitter, or from its
-indentation, draws a closed fold as a line of code
-(`func main() { ... }`), and closes again what was closed when a file is
-next opened. A caret on the fold line shows where the cursor is on a
-closed fold; nothing is mapped yet, so no key moves it, and folds are opened
-and closed with Vim's own keys.
+A closed fold is drawn as the line of code it would be, in the colours it
+has when open, with what closes it inside the fold:
 
-## What it will do
+```
+func check(c Config) error { ... }
+if err != nil { return err }
+if a then ... elseif b then ... else ... end
+import ...
+```
 
-- Take folds from the language server, and hide the closing bracket with
-  the fold: `func main() { ... }`, not a dangling `}` on the next line.
-- Let `} else {` belong to whichever branch you fold, so folding the else
-  leaves the if alone.
-- Remember closed folds across sessions by the text they hide, not by line
-  number.
-- Draw the fold line with the code's own highlighting, and put a caret on
-  it that the usual motions move.
+## Features
+
+- **Folds from the language server**, with treesitter and indentation behind
+  it. Each fold takes the line that closes it, so no bracket is left
+  dangling under a closed fold.
+- **A fold line that reads as code**: the first line in its own
+  highlighting, three dots for what is hidden, and what closes it.
+- **`} else {` goes with the branch you fold.** `zc` on an else closes the
+  else and leaves the if alone.
+- **A cursor on the fold line.** `h`, `l`, `w`, `b`, `$` and the rest walk a
+  closed fold as it is drawn, `x` and `r` edit on it, and stepping into the
+  dots opens the fold.
+- **Searches visit.** `n` opens the fold its match is in, and the fold
+  closes again when the cursor leaves it.
+- **Closed folds are remembered** from one session to the next, by the text
+  they hide and not by line number.
+- **Import blocks close** when a file opens.
+- **[flash.nvim](https://github.com/folke/flash.nvim)** labels what a closed
+  fold shows, and jumps to it with the fold closed.
+
+The keys are Vim's own: `za`, `zc`, `zA`, `zC`, and the motions you already
+use. Off a closed fold each of them is the key itself.
 
 ## Requirements
 
-Neovim 0.11 or newer.
+- Neovim 0.11 or newer
+- A language server that gives folding ranges, for the files it is to fold
+  (gopls, rust-analyzer, lua_ls, clangd and most others do). A file without
+  one is folded by its treesitter parser, or by its indentation.
+- Optional: [flash.nvim](https://github.com/folke/flash.nvim)
 
-## Setup
+## Installation
+
+With [lazy.nvim](https://github.com/folke/lazy.nvim):
 
 ```lua
+{
+  "MarcusSanchez/crease.nvim",
+  opts = {},
+}
+```
+
+With Neovim's own `vim.pack` (0.12 or newer):
+
+```lua
+vim.pack.add({ "https://github.com/MarcusSanchez/crease.nvim" })
 require("crease").setup()
 ```
 
-See `:help crease` for the options.
+With any other plugin manager: install it, and call
+`require("crease").setup()`. It can be called at any time: files that are
+open are taken up as they are.
 
-When something is not as expected, run `:checkhealth crease` from the window
-in question: it says how that window folds, and why.
+## Configuration
 
-## Tests
+Every option is optional. The defaults:
 
+```lua
+require("crease").setup({
+  -- where folds come from, in order of preference
+  sources = { lsp = true, treesitter = true, indent = true },
+  -- the Vim options set in the windows it takes over, or false for none
+  options = { foldexpr = true, foldlevel = true, foldtext = true },
+  -- close import blocks when a file opens
+  close_imports = true,
+  -- draw a closed fold as a line of code; in Go, a folded error check as
+  -- the one line it is
+  line = { enabled = true, go_error_check = true },
+  -- languages beside those built in, by filetype
+  languages = {},
+  -- remember what is closed in a file for the next time it is opened
+  persist = {
+    enabled = true,
+    dir = vim.fn.stdpath("state") .. "/crease",
+    -- which windows are not your view of a file
+    skip_window = function(win)
+      return vim.api.nvim_win_get_config(win).relative ~= ""
+    end,
+  },
+  -- the cursor on a fold line; Vim's own hidden while it shows; whether a
+  -- word motion crosses over a fold's dots where it would open the fold
+  caret = { enabled = true, hide_cursor = true, cross = false },
+  -- a search opens the fold its match is in only while the cursor is in it
+  search = { visit = true },
+  -- the keys mapped, in Normal mode; false for none, or for any one
+  keys = {
+    toggle = "za",
+    close = "zc",
+    toggle_all = "zA",
+    close_all = "zC",
+    caret = {
+      h = true, l = true, ["<Left>"] = true, ["<Right>"] = true,
+      ["<BS>"] = true, ["<Space>"] = true, ["0"] = true, ["^"] = true,
+      _ = true, ["<Bar>"] = true, ["$"] = true, ["<Home>"] = true,
+      ["<End>"] = true, w = true, b = true, e = true, ge = true,
+      W = true, B = true, E = true, gE = true, x = true, X = true,
+      r = true, v = true,
+    },
+  },
+  -- flash.nvim: "auto" (once it is loaded), true (load it) or false
+  integrations = { flash = "auto" },
+})
 ```
-make test          # needs nothing but Neovim
-make test-bench    # needs language servers and treesitter parsers
+
+`:help crease` says what each one does.
+
+## Usage
+
+Nothing new to learn. After `setup()`:
+
+- `za` `zc` `zA` `zC` close and open by region, each with its count. Where
+  two regions share a line (`} else {`), the line goes with the one you
+  close.
+- `h` `l` `<Left>` `<Right>` `<BS>` `<Space>` `0` `^` `_` `<Bar>` `$`
+  `<Home>` `<End>` `w` `b` `e` `ge` `W` `B` `E` `gE` walk a closed fold as
+  it is drawn. Stepping onto the dots opens the fold.
+- `x` `X` `r` change the character the cursor shows on, with the fold
+  closed. `.` repeats.
+- `v` opens the fold to select, and closes it again afterwards. So does
+  Insert mode.
+- `n` `N` `*` `#` `/` `?` are not mapped, and are followed: a search opens
+  the fold it lands in for as long as the cursor stays there.
+
+A default key that is mapped already when `setup()` runs is left to what
+holds it.
+
+## Recipes
+
+### Your own keys
+
+Each key can be given another, several, or none:
+
+```lua
+require("crease").setup({
+  keys = {
+    toggle = ",d",
+    caret = {
+      w = false,            -- not mapped
+      ["<S-h>"] = "_",      -- a key that stands for another
+      e = { cross = true }, -- a word motion that crosses over folds
+    },
+  },
+})
 ```
 
-`tests/bench.lua` says which servers (gopls, rust-analyzer, vtsls, zls,
-clangd and ten more) and where the second kind looks for them. A suite
-whose server or parser is missing is skipped.
+### LazyVim
+
+LazyVim sets a fold expression of its own for files that have a treesitter
+parser or a language server. Switch both off, and folding is the plugin's:
+
+```lua
+{ "nvim-treesitter/nvim-treesitter", opts = { folds = { enable = false } } },
+{ "neovim/nvim-lspconfig", opts = { folds = { enabled = false } } },
+```
+
+LazyVim maps `n` and `N` itself. Nothing is to be done about that: a search
+is followed whoever mapped its key.
+
+### Keeping a window or a buffer out
+
+```lua
+vim.b.crease_disable = true -- this buffer, in any window
+vim.w.crease_disable = true -- this window, whatever it shows
+```
+
+A window that folds a way chosen for it (diff mode, a modeline, a
+`:setlocal`) is left alone without being told.
+
+### Sessions
+
+A session saved with `folds` in 'sessionoptions' (Neovim's default) records
+closed folds by line number. The plugin puts its own back after one is
+loaded; this spares the detour:
+
+```vim
+set sessionoptions-=folds
+```
+
+### The hidden cursor
+
+While the cursor shows on a fold line, Vim's own is hidden by colouring it
+like the line it stands on. Most terminals can do that; Terminal.app cannot,
+nor tmux unless it is told to pass cursor colours through. There a thin bar
+shows at the start of the fold line. `caret = { hide_cursor = false }` shows
+both cursors everywhere.
+
+## When something is not as expected
+
+Run `:checkhealth crease` from the window in question. It says how that
+window folds and why, where its folds come from, which keys were left to
+what held them, and whether flash is hooked into.
+
+`:help crease-limits` lists what the plugin does not do.
+
+## Contributing
+
+Bug reports and questions are welcome as issues. Pull requests are not
+being taken yet.
 
 ## License
 
