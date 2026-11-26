@@ -1,5 +1,12 @@
 *crease.txt*	Folds that read like the code they hide
 
+A closed fold is drawn as the code it hides would read on one line, in the
+colours it has when open: `func main() { ... }`. The folds are the language
+server's, each closed with the line that ends it. A cursor of the plugin's,
+the caret, walks the fold line as it is drawn and edits on it. A search
+opens a fold only while the cursor is in it. What is closed in a file is
+closed again the next time the file is opened.
+
 ==============================================================================
 CONTENTS                                                              *crease*
 
@@ -91,27 +98,38 @@ Every option is optional. The defaults: >lua
       search = { visit = true },
       -- the keys mapped, in Normal mode: Vim's fold keys to the commands
       -- that choose a region, and the caret's keys on a fold line; false
-      -- for none (|crease-keys| has the caret's list)
+      -- for none, or for any one of them (|crease-keys|)
       keys = {
         toggle = "za",
         close = "zc",
         toggle_all = "zA",
         close_all = "zC",
-        -- each of the caret's keys is true: h l <Left> <Right> <BS>
-        -- <Space> 0 ^ _ <Bar> $ <Home> <End> w b e ge W B E gE x X r v
-        caret = { h = true, l = true },
+        caret = {
+          h = true, l = true, ["<Left>"] = true, ["<Right>"] = true,
+          ["<BS>"] = true, ["<Space>"] = true, ["0"] = true, ["^"] = true,
+          _ = true, ["<Bar>"] = true, ["$"] = true, ["<Home>"] = true,
+          ["<End>"] = true, w = true, b = true, e = true, ge = true,
+          W = true, B = true, E = true, gE = true, x = true, X = true,
+          r = true, v = true,
+        },
       },
+      -- flash.nvim made to see a closed fold as it is drawn: once flash
+      -- is loaded ("auto"), with flash loaded for it (true), or not at
+      -- all (false) (|crease-flash|)
+      integrations = { flash = "auto" },
     })
 <
 A name that is no option, or a value of the wrong kind, is an error, and
 setup() then changes nothing. `options` also takes true or false, for all
 of its switches at once.
 
-This belongs to a part of the plugin that is not written yet. It is
-accepted and does nothing: >lua
+`sources` says where a file's folds may come from. A file has the folds of
+its language server, where one that gives folding ranges is attached; else
+treesitter's, where the file has a parser with fold queries; else those of
+its indentation. With `sources.lsp` off no server is asked, with
+`sources.treesitter` off a parser's folds are passed over, and with
+`sources.indent` off a file that has neither has no folds.
 
-      integrations = { flash = "auto" }, -- "auto" | true | false
-<
 ==============================================================================
 VIM OPTIONS                                               *crease-vim-options*
 
@@ -318,9 +336,9 @@ Highlight groups ~
                                                 *hl-CreaseEllipsis*
 CreaseEllipsis  What is drawn and does not stand there in the buffer: the
                 dots, the closer after them, the bracket the fold hides
-                behind. Linked to |hl-Comment|.
+                behind. Linked to `Comment` (|group-name|).
                                                 *hl-CreaseCaret*
-CreaseCaret     The caret on a fold line (not here yet). Reversed.
+CreaseCaret     The caret on a fold line (|crease-caret|). Reversed.
                                                 *hl-CreaseText*
 CreaseText      Text that nothing colours, and text in a group that sets
                 no colour for text (bold alone, say). It has the colour of
@@ -335,6 +353,13 @@ whole line is on the background of |hl-Folded|. To have uncoloured text in
 that group's colour as well: >vim
     highlight link CreaseText Folded
 <
+                                                *hl-CreaseHiddenCursor*
+CreaseHiddenCursor
+                Vim's own cursor while the caret shows, with
+                `caret.hide_cursor` on: the colour of the fold line it
+                stands on, so that it is not seen. The plugin sets it
+                whenever the caret shows; a definition of your own does
+                not stand.
 
 If the fold line fails, the fold is drawn as Vim draws it, and the error
 is kept for |:checkhealth|.
@@ -848,10 +873,13 @@ Flash ~
 ==============================================================================
 FUNCTIONS                                                   *crease-functions*
 
+What setup() maps is made of these, and each can be mapped by hand. Every
+other function of the plugin's modules is its own, and may change.
+
 require("crease").setup({opts})                               *crease.setup()*
-    Configure the plugin and switch it on. Calling it again replaces the
-    configuration: the windows and keys an earlier call took are given
-    back where the switch for them is off by now.
+    Configure the plugin and switch it on (|crease-options|). Calling it
+    again replaces the configuration: the windows and keys an earlier call
+    took are given back where the switch for them is off by now.
 
 require("crease").foldexpr({lnum})                         *crease.foldexpr()*
     The fold level of line {lnum} of the current buffer (|v:lnum| if not
@@ -861,5 +889,58 @@ require("crease").foldtext()                               *crease.foldtext()*
     The fold line of the closed fold Vim is drawing (|v:foldstart| to
     |v:foldend|), for 'foldtext': a list of pieces of text, each with its
     highlight group.
+
+                                                     *crease.ranges.toggle()*
+require("crease.ranges").toggle({count})
+    On a closed fold, open it: {count} levels, one if none is given. Else
+    close the region the cursor's line belongs to (|crease-fold|).
+
+                                                      *crease.ranges.close()*
+require("crease.ranges").close({count})
+    Close the region the cursor's line belongs to; on a closed fold, the
+    region around it.
+
+                                                 *crease.ranges.toggle_all()*
+require("crease.ranges").toggle_all()
+    On a closed fold, open every level of it. Else close every region
+    around the cursor's line.
+
+                                                  *crease.ranges.close_all()*
+require("crease.ranges").close_all()
+    Close every region around the cursor's line.
+
+                                                      *crease.caret.motion()*
+require("crease.caret").motion({key}, {run}, {cross})
+    Carry out the motion {key} with the count typed: along the fold line
+    where the cursor is on a closed fold, and as Vim's own key anywhere
+    else (|crease-caret|). {key} is as it is typed, or its name
+    (`"<Left>"`). {run}, a function, carries out a word motion of your own
+    in place of Vim's key. {cross}, true or false, says for this call what
+    `caret.cross` says for all. >lua
+        vim.keymap.set("n", "w", function()
+          require("crease.caret").motion("w")
+        end)
+<
+                                                        *crease.caret.edit()*
+require("crease.caret").edit({key})
+    `x`, `X` or `r` on the character the caret is on, with the count and
+    the register typed; off a closed fold, Vim's own key.
+
+                                                      *crease.caret.visual()*
+require("crease.caret").visual()
+    Start Visual mode. On a closed fold that has the caret the fold is
+    opened first, the selection starts on the caret's character, and the
+    fold is closed again when Visual mode ends.
+
+                                                     *crease.search.motion()*
+require("crease.search").motion({key})
+    Run the search key {key} (`n`, `N`, `*`, `#`) with the count typed, and
+    open the closed fold it lands in for the visit (|crease-search|).
+
+                                          *crease.integrations.flash.setup()*
+require("crease.integrations.flash").setup()
+    Hook into flash.nvim as `integrations.flash` says (|crease-flash|).
+    setup() calls it; call it again where flash was loaded late in a way
+    nothing tells of.
 
  vim:tw=78:ts=8:noet:ft=help:norl:
