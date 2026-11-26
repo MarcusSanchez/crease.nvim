@@ -8,6 +8,7 @@ local M = {}
 ---@field hl string highlight group
 ---@field lnum integer? buffer line, nil for drawn text
 ---@field col integer? 0-based byte column
+---@field closes true? it is part of what closes the fold
 
 --- The text as Vim's characters, if it is not one to a byte: a letter
 --- with the accents joined to it is one, and so is a flag of two code
@@ -36,7 +37,8 @@ function M.cells(chunks)
       local ch = parts and parts[n] or raw:sub(n, n)
       local tab = lnum and ch == "\t"
       for _ = 1, tab and width or 1 do
-        cells[#cells + 1] = { ch = tab and " " or ch, hl = c[2], lnum = lnum, col = lnum and c[4] + byte }
+        cells[#cells + 1] =
+          { ch = tab and " " or ch, hl = c[2], lnum = lnum, col = lnum and c[4] + byte, closes = c[7] }
       end
       byte = byte + #ch
     end

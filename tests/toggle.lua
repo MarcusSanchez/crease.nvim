@@ -654,6 +654,29 @@ lib.run(function(t)
     },
     { "4:6 [4..5]", "11:4 [11..12]", "2:2 [2..7]", "4:6 [4..5]", "2:1 [2..4]", "1:0 [1..3]" }
   )
+  -- (what closes a fold is the end of what it hides, in whatever colour
+  -- it is drawn: `$` and End on a line that ends in it open the fold, on
+  -- a word that closes as on a bracket)
+  local function ends(filetype, lines, key)
+    session.typed("<Esc>")
+    session.lua("Served(...)", lines, { { 0, 2 } })
+    session.lua("vim.bo.filetype = ...", filetype)
+    session.lua("vim.api.nvim_win_set_cursor(0, { 1, 0 })")
+    session.typed("zc")
+    local closed = session.lua("return Closed() .. ' ' .. vim.trim(vim.fn.foldtextresult(1))")
+    session.typed(key)
+    local c = session.lua("return vim.api.nvim_win_get_cursor(0)")
+    return ("%s, then %d:%d [%s]"):format(closed, c[1], c[2], session.lua("return Closed()"))
+  end
+  check("typed: $ and End on a fold line that ends in a word that closes open the fold, as on a bracket", {
+    ends("lua", { "function f()", "  x()", "end", "y()" }, "$"),
+    ends("lua", { "function f()", "  x()", "end", "y()" }, "<End>"),
+    ends("c", { "void f() {", "  x();", "}", "y();" }, "$"),
+  }, {
+    "1..3 function f() ... end, then 2:2 []",
+    "1..3 function f() ... end, then 2:2 []",
+    "1..3 void f() { ... }, then 2:2 []",
+  })
   check("typed: on the fold's first line the caret stays on the cursor's character, in the indentation too", {
     from(two, all, 4, 2, "zc"),
     from(two, all, 4, 0, "zc"),

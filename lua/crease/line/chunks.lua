@@ -9,6 +9,7 @@ local M = {}
 ---@field [4] integer? 0-based byte column it starts at there
 ---@field [5] string? the raw text there (tabs unexpanded)
 ---@field [6] string? every group that colours it, lowest first, where [2] is not the only one
+---@field [7] true? it closes the fold: the end of what the fold hides, though drawn in a colour of its own
 
 --- A chunk's text from expanded byte i to j (to its end without j), with
 --- its origin moved along: the raw text and its 0-based column, through

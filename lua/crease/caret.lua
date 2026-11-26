@@ -171,9 +171,10 @@ local function visible(c)
 end
 
 --- A cell drawn as part of the hidden text: the ` ... ` itself, or the
---- closer drawn dim behind it (the `}` of `func main() { ... }`).
+--- closer behind it: one drawn dim (the `}` of `func main() { ... }`),
+--- or one in a colour of its own (the `end` of `function f() ... end`).
 local function dim(c)
-  return not visible(c) or c.hl == "CreaseEllipsis"
+  return not visible(c) or c.hl == "CreaseEllipsis" or c.closes == true
 end
 
 --- Whether the drawn cell at index i hides nothing: it is in a run of

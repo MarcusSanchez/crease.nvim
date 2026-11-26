@@ -319,6 +319,10 @@ open, the fence that ends a fenced block (of backticks or of tildes), or
 the directive that ends a conditional of the preprocessor's or one of its
 branches (`#endif`, `#else`, `#elif`).
 What follows it on that line is shown with it: `</div>;`.
+A bracket that closes is drawn dim, as is the bracket it pairs with where
+the fold hides behind that one: `{ ... }`. Whatever else closes (a word, a
+string's quotes, a tag, a fence, a directive) is in the colours it has on
+its own line, and so are the quotes that open a string.
 
 Dots stand for lines that are hidden. Where the line a fold line goes on
 with is the very next one, nothing is hidden between the two and it
@@ -337,8 +341,9 @@ fills the row with blanks. If you have chosen a fill, yours is drawn: >vim
 Highlight groups ~
                                                 *hl-CreaseEllipsis*
 CreaseEllipsis  What is drawn and does not stand there in the buffer: the
-                dots, the closer after them, the bracket the fold hides
-                behind. Linked to `Comment` (|group-name|).
+                dots, the bracket the fold hides behind and the bracket
+                that closes it after them. Linked to `Comment`
+                (|group-name|).
                                                 *hl-CreaseCaret*
 CreaseCaret     The caret on a fold line (|crease-caret|). Reversed.
                                                 *hl-CreaseText*

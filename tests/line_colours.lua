@@ -72,11 +72,17 @@ lib.run(function(t)
     piece(built, "function"),
     piece(built, "f"),
   }, { { "@keyword.lua", 1, 0 }, { "@keyword.function.lua", 1, 6 }, { "@function.lua", 1, 15 } })
-  check("lua: the `end` is drawn dim, letter by letter, each standing where it is", {
-    piece(built, "e"),
-    piece(built, "n"),
-    piece(built, "d"),
-  }, { { "CreaseEllipsis", 3, 0 }, { "CreaseEllipsis", 3, 1 }, { "CreaseEllipsis", 3, 2 } })
+  -- (a word that closes is no bracket: it is not drawn dim behind the
+  -- dots, as the bracket a fold hides behind is with its closer)
+  check(
+    "lua: the `end` is in the colour it has when the fold is open, standing where it is",
+    piece(built, "end"),
+    { "@keyword.function.lua", 3, 0 }
+  )
+  check("lua: a branch that ends where the next begins: its `else` is in its own colour too", {
+    reads(4, 8),
+    piece(chunks(4, 8), "else"),
+  }, { "if a then ... elseif b then ... else", { "@keyword.conditional.lua", 8, 0 } })
   check("lua: an if reads through every branch", reads(4, 10), "if a then ... elseif b then ... else ... end")
   check("lua: one branch alone", reads(6, 7), "elseif b then ...")
   check("lua: a table", reads(11, 13), "local t = { ... }")
@@ -200,6 +206,98 @@ lib.run(function(t)
     "@punctuation.bracket.lua CreaseTestColour",
   })
   vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+  -- What opens and what closes a fold, of whatever is no bracket: a
+  -- string's quotes, a word, a directive, a fence. Each reads as it does
+  -- on its own line when the fold is open. (Vim's own syntax colours
+  -- most of these files; the groups are asked of the open line, whatever
+  -- a syntax file calls them.)
+  local colours = require("crease.line.colours")
+  --- The pieces of a fold line that come from the buffer line `lnum` and
+  --- are not in the groups that line has there when open.
+  local function not_as_open(built, lnum)
+    local open = {} -- 0-based column -> groups
+    for _, c in ipairs((colours.highlighted(vim.api.nvim_get_current_buf(), lnum, vim.fn.getline(lnum)))) do
+      for col = c[4], c[4] + #c[5] - 1 do
+        open[col] = c[6] or c[2]
+      end
+    end
+    local out = {}
+    for _, c in ipairs(built) do
+      if c[3] == lnum and (c[6] or c[2]) ~= open[c[4]] then
+        out[#out + 1] = c[1] .. "=" .. (c[6] or c[2])
+      end
+    end
+    return out
+  end
+  file("py", {
+    "class Tree:", --                1
+    '    """Doc string', --          2
+    "    spanning lines.", --        3
+    '    """', --                    4
+    'usage = """', --                5
+    "text", --                       6
+    '"""', --                        7
+    "call(a, '''", --                8
+    "text", --                       9
+    "''', 2)", --                   10
+    "t = {", --                     11
+    "    1,", --                    12
+    "}", --                         13
+    "f(a, '''", --                   14
+    "text", --                      15
+    "''')", --                       16
+  })
+  check("python: a folded docstring reads through its closing quotes, which are the string's: none dim", {
+    reads(2, 4),
+    not_as_open(chunks(2, 4), 4),
+    piece(chunks(2, 4), '"""') ~= nil and piece(chunks(2, 4), '"""')[1] ~= "CreaseEllipsis",
+  }, { '    """Doc string ... """', {}, true })
+  check("python: quotes that open a string at a line's end are the string's, and so are the ones that close it", {
+    reads(5, 7),
+    not_as_open(chunks(5, 7), 5),
+    not_as_open(chunks(5, 7), 7),
+  }, { 'usage = """ ... """', {}, {} })
+  check("python: the same inside a call, and what follows the closing quotes as it is", {
+    reads(8, 10),
+    not_as_open(chunks(8, 10), 8),
+    not_as_open(chunks(8, 10), 10),
+  }, { "call(a, ''' ... ''', 2)", {}, {} })
+  check("python: a bracket the fold hides behind is dim still, with its closer", {
+    not_as_open(chunks(11, 13), 11),
+    not_as_open(chunks(11, 13), 13),
+  }, { { "{=CreaseEllipsis" }, { "}=CreaseEllipsis" } })
+  -- (a quote closes the string that is open and no bracket: the `)` after
+  -- the quotes pairs with the `(` in mid-line, which is not hidden)
+  check("python: a bracket after a string's closing quotes pairs with its own opener, and is not dim", {
+    reads(14, 16),
+    piece(chunks(14, 16), ")"),
+  }, { "f(a, ''' ... ''')", { "CreaseText", 16, 3 } })
+  file("go", { "var usage = `", "text", "`", "var t = []int{", "\t1,", "}" })
+  check("go: a raw string's two quotes are the string's, a brace's two dim", {
+    reads(1, 3),
+    not_as_open(chunks(1, 3), 1),
+    not_as_open(chunks(1, 3), 3),
+    not_as_open(chunks(4, 6), 6),
+  }, { "var usage = ` ... `", {}, {}, { "}=CreaseEllipsis" } })
+  file("sh", { "if a; then", "  x", "fi", "for i in 1 2; do", "  x", "done" })
+  check("sh: `fi` and `done` are in their own colours", {
+    { reads(1, 3), reads(4, 6) },
+    not_as_open(chunks(1, 3), 3),
+    not_as_open(chunks(4, 6), 6),
+  }, { { "if a; then ... fi", "for i in 1 2; do ... done" }, {}, {} })
+  file("c", { "#ifdef A", "int x;", "#endif", "#if B", "int y;", "#else", "int z;", "#endif" }, true)
+  check("c: the directive that ends a conditional is in its own colour", {
+    { reads(1, 3), reads(4, 8) },
+    not_as_open(chunks(1, 3), 3),
+    not_as_open(chunks(4, 8), 8),
+  }, { { "#ifdef A ... #endif", "#if B ... #endif" }, {}, {} })
+  file("md", { "```lua", "x = 1", "```", "~~~", "y", "~~~" })
+  check("markdown: the fence that closes a block of code reads as the one that opens it", {
+    { reads(1, 3), reads(4, 6) },
+    not_as_open(chunks(1, 3), 3),
+    not_as_open(chunks(4, 6), 4),
+    not_as_open(chunks(4, 6), 6),
+  }, { { "```lua ... ```", "~~~ ... ~~~" }, {}, {}, {} })
   -- a piece cut from a chunk keeps all of the chunk's groups
   local cut = file("lua", { "-- one   ", "-- two" })
   vim.api.nvim_buf_set_extmark(cut, ns, 0, 0, { end_col = 9, hl_group = "CreaseTestColour", priority = 200 })

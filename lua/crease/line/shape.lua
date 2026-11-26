@@ -94,14 +94,19 @@ local function trailing_openers(line, filetype)
   return cols, from
 end
 
---- Columns of a continuation line drawn dim: its trailing openers (the
---- bracket the fold hides behind) and, when asked, its leading closers
---- (`) -> R {` after a hidden parameter list).
+--- Columns of a line drawn dim: the brackets among its trailing openers
+--- (the bracket the fold hides behind) and, when asked, among its leading
+--- closers (`) -> R {` after a hidden parameter list). Brackets only: a
+--- quote that opens or closes a string is part of the string, and reads
+--- as the string does.
 local function hidden_brackets(raw, with_leading, filetype)
-  local dim = trailing_openers(raw, filetype)
+  local dim = {}
+  for col in pairs((trailing_openers(raw, filetype))) do
+    dim[col] = raw:sub(col, col):match("[%({%[]") and true or nil
+  end
   if with_leading then
     local indent = #raw:match("^%s*")
-    local lead = #(raw:sub(indent + 1):match("^[%)%]}\"'`#]*") or "")
+    local lead = #(raw:sub(indent + 1):match("^[%)%]}]*") or "")
     for col = indent + 1, indent + lead do
       dim[col] = true
     end

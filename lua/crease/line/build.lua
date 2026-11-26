@@ -215,7 +215,7 @@ end
 ---@param f crease.line.Fold
 local function walk(f)
   local lnum, line = f.first, f.head
-  vim.list_extend(f.chunks, (highlighted(f.buf, lnum, line, (trailing_openers(line, f.filetype)))))
+  vim.list_extend(f.chunks, (highlighted(f.buf, lnum, line, hidden_brackets(line, false, f.filetype))))
   for _ = 1, 6 do
     local hides = select(2, trailing_openers(line, f.filetype)) ~= nil
     local goes_on, dim
@@ -332,9 +332,12 @@ local function closing(f, lnum, line)
   return closers, rest, lnum, line
 end
 
---- The closers, each where it stands on the last line and coloured like
---- the opener it pairs with on the line before the dots: dim when that
---- opener is one the fold hides behind.
+--- The closers, each where it stands on the last line. A bracket is
+--- coloured like the opener it pairs with on the line before the dots:
+--- dim when that opener is one the fold hides behind. What is no bracket
+--- (a word that closes a block, a string's quotes, a directive, a fence)
+--- reads as it does on its own line. Each is marked as the end of what
+--- the fold hides, whatever its colour.
 ---@param f crease.line.Fold
 ---@param lnum integer the line before the dots
 ---@param line string and its text
@@ -345,17 +348,44 @@ local function closers_in_colour(f, lnum, line, closers)
   local dim_from = select(2, trailing_openers(line, f.filetype))
   local openers = unmatched_openers(line, f.filetype)
   local indent = #f.foot:match("^%s*")
-  for i = 1, #closers do
+  --- Whether the closer at `k` is a bracket, or stands with one: a `>`,
+  --- and the `,` or `;` after a bracket.
+  local function bracket(k)
+    local ch = closers:sub(k, k)
+    return ch:match("[%)%]}>]") ~= nil or (ch:match("[,;]") ~= nil and k > 1 and bracket(k - 1))
+  end
+  local i = 1
+  while i <= #closers do
     local ch = closers:sub(i, i)
-    local groups = "CreaseEllipsis"
-    if pairs_of[ch] then
-      local col = table.remove(openers)
-      if col and not (dim_from and col >= dim_from) then
-        groups = hl[col] or "CreaseText"
+    if bracket(i) then
+      local groups = "CreaseEllipsis"
+      if pairs_of[ch] then
+        local col = table.remove(openers)
+        if col and not (dim_from and col >= dim_from) then
+          groups = hl[col] or "CreaseText"
+        end
       end
+      local group = groups:match("%S+$")
+      chunks[#chunks + 1] = { ch, group, f.last, indent + i - 1, ch, group ~= groups and groups or nil }
+      i = i + 1
+    else
+      local j = i
+      while j < #closers and not bracket(j + 1) do
+        j = j + 1
+      end
+      -- (a quote closes the string that is open, and no bracket)
+      for k = i, j do
+        local top = openers[#openers]
+        if top and line:sub(top, top) == pairs_of[closers:sub(k, k)] then
+          openers[#openers] = nil
+        end
+      end
+      for _, c in ipairs(between((highlighted(f.buf, f.last, f.foot)), indent + i, indent + j)) do
+        c[7] = true
+        chunks[#chunks + 1] = c
+      end
+      i = j + 1
     end
-    local group = groups:match("%S+$")
-    chunks[#chunks + 1] = { ch, group, f.last, indent + i - 1, ch, group ~= groups and groups or nil }
   end
 end
 

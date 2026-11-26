@@ -231,9 +231,9 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
     end
   end
   check(
-    "both quotes dim like the dots",
+    "both quotes are the string's, in its colour: not dim like the dots",
     pieces[#pieces][1] .. "=" .. pieces[#pieces][2] .. " " .. tostring(opening),
-    "`=CreaseEllipsis CreaseEllipsis"
+    "`=@string.go @string.go"
   )
   done(buf, "str.go")
 
