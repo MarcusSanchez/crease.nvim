@@ -119,10 +119,11 @@ local function comment_runs(buf, parser, lang)
   table.sort(found, function(a, b)
     return a.s < b.s or (a.s == b.s and a.scol < b.scol)
   end)
+  local lines = #found > 0 and api.nvim_buf_get_lines(buf, 0, -1, false) or {}
   local runs, run = {}, nil
   for _, c in ipairs(found) do
-    local first = api.nvim_buf_get_lines(buf, c.s, c.s + 1, false)[1] or ""
-    local last = c.ecol == 0 and "" or (api.nvim_buf_get_lines(buf, c.e, c.e + 1, false)[1] or ""):sub(c.ecol + 1)
+    local first = lines[c.s + 1] or ""
+    local last = c.ecol == 0 and "" or (lines[c.e + 1] or ""):sub(c.ecol + 1)
     local whole = first:sub(1, c.scol):match("^%s*$") and last:match("^%s*$")
     if whole and not (c.s == 0 and first:sub(1, 2) == "#!") then
       if run and c.s == run.e + 1 then
@@ -175,7 +176,9 @@ local function treesitter_ranges(buf, st)
   if had and had.tick == tick and had.lang == lang and had.spec == spec then
     return had.ranges
   end
-  parser:parse(true)
+  -- (the comments are the language's own tree's: where nothing else is
+  -- asked of it, the languages inside it are left unparsed)
+  parser:parse(spec ~= nil)
   local out = {}
   for _, r in ipairs(comment_runs(buf, parser, lang)) do
     out[#out + 1] = { startLine = r.s, endLine = r.e, kind = "comment", whole = true }
