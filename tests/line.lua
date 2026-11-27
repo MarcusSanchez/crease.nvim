@@ -255,6 +255,23 @@ lib.run(function(t)
     piece(chunks(1, 5), " int "),
   }, { { "CreaseEllipsis", 3, 0 }, { "CreaseEllipsis", 3, 6 }, { "CreaseText", 3, 1 } })
   over()
+  -- (among the closers a line gone on with begins with, the brackets are
+  -- dim and a string's quote is not: the quote that ends a template's
+  -- string, after the brace of its last placeholder)
+  known, over = served({ "foo(`${", "  x", "}`, function() {", "  y", "})" }, { { 0, 1 }, { 2, 3 } })
+  check("no parser: a line gone on with begins with a brace and then a quote: the brace is dim, the quote is not", {
+    known,
+    reads(1, 5),
+    piece(chunks(1, 5), "}"),
+  }, { "1..5 1..3 3..5", "foo(`${ ... }`, function() { ... })", { "CreaseEllipsis", 3, 0 } })
+  over()
+  -- (and the comma or semicolon after a bracket that closes is dim with it)
+  file("txt", { "t = {", "  {", "    1,", "  },", "}" })
+  check("a comma after the bracket that closes a fold is dim, as the bracket is", {
+    reads(2, 4),
+    piece(chunks(2, 4), "}"),
+    piece(chunks(2, 4), ","),
+  }, { "  { ... },", { "CreaseEllipsis", 4, 2 }, { "CreaseEllipsis", 4, 3 } })
   known, over = served(
     { "if a {", "  x", "} else if b {", "  y", "} else {", "  z", "}" },
     { { 0, 1 }, { 2, 3 }, { 4, 5 } }
