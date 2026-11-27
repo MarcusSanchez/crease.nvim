@@ -551,6 +551,20 @@ lib.run(function(t)
         vim.cmd("setlocal foldenable | normal! zR")
         vim.cmd("messages clear")
       end
+      -- Change the text and wait until the server has been asked about
+      -- it and its answer is in: `Came` counts the answers seen so.
+      Came = 0
+      function Answered(change)
+        local before = #Server.asked()
+        change()
+        local came = vim.wait(3000, function()
+          return #Server.asked() > before
+        end, 5)
+        vim.wait(120, function()
+          return false
+        end)
+        Came = Came + (came and 1 or 0)
+      end
       function Closed()
         local seen, out = {}, {}
         for l = 1, vim.fn.line("$") do
@@ -623,15 +637,18 @@ lib.run(function(t)
   -- made by indentation, with no plugin. Where the cursor is in a closed
   -- fold still, it is on the caret; Vim's is hidden at the place.
   local two = vim.list_extend(vim.deepcopy(nested), { "x", "  y", "    z", "    z2", "  y2", "x2" })
-  local function place(...)
+  local function placed(lnum, ...)
     session.typed("<Esc>")
     session.lua("Served(...)", two, { { 1, 6 }, { 2, 5 }, { 3, 4 }, { 9, 12 }, { 10, 11 } })
-    session.lua("vim.fn.winrestview({ lnum = 4, col = 6, curswant = 9 })")
+    session.lua("vim.fn.winrestview({ lnum = ..., col = 6, curswant = 9 })", lnum)
     for _, keys in ipairs({ ... }) do
       session.typed(keys)
     end
     local c = session.lua("return vim.fn.getcurpos()")
     return ("%d:%d heading %d [%s]"):format(c[2], c[3] - 1, c[5], session.lua("return Closed()"))
+  end
+  local function place(...)
+    return placed(4, ...)
   end
   check(
     "typed: a fold closed around the cursor has the caret: on the cursor's character, or the fold line's first that is no blank",
@@ -642,6 +659,14 @@ lib.run(function(t)
     },
     { "4:6 heading 10 [4..5]", "3:4 heading 10 [3..6]", "3:4 heading 10 [3..6]" }
   )
+  -- (from a line the fold hides, where the caret and the kept place are
+  -- two places: a z command that opens nothing does not go back to the
+  -- place)
+  check("typed: closed from a hidden line, then a z command that opens nothing: the caret stays where it is", {
+    placed(5, "zc"),
+    placed(5, "zc", "zz"),
+    placed(5, "zc", "zt"),
+  }, { "4:6 heading 10 [4..5]", "4:6 heading 10 [4..5]", "4:6 heading 10 [4..5]" })
   -- (a cursor on a line the fold hides has no character on the fold line:
   -- the caret is where `_` would put it, and not in the indentation. On
   -- the fold's first line it stays on its character, a blank too.)
@@ -738,6 +763,25 @@ lib.run(function(t)
     "2:0 3..5 } else if b { ... } else {",
     "4:0 1..3 if a { ... } else if b {",
   })
+  -- (the fold of two is gone once Vim is idle, and the range it stood in
+  -- the way of, the second branch with the third, is a fold again: the
+  -- third branch's lines lie one level deeper for it. While it is held
+  -- closed it is no region of the server's, for whoever asks for those.)
+  local function made(...)
+    chain(three, ...)
+    return session.lua([[
+      local mine = false
+      for _, r in ipairs(require("crease.ranges").ranges(0)) do
+        mine = mine or (r[1] == 1 and r[2] == 5)
+      end
+      return { vim.fn.foldlevel(6), mine }
+    ]])
+  end
+  check("typed: the fold of two branches, held closed and opened again: its level gone, and never a region", {
+    made(2, "zc", 4, "zc"),
+    made(2, "zc", 4, "zc", "zo"),
+    made(),
+  }, { { 2, false }, { 3, false }, { 3, false } })
   check("typed: and with it open, the third branch folds by itself", {
     chain(three, 2, "zc", 4, "zc", "zo", 6, "zc"),
   }, { "5:0 1..3 if a { ... } else if b { | 5..7 } else { ... }" })
@@ -759,9 +803,8 @@ lib.run(function(t)
     chain(three, 2, "zc", 4, "zc", {
       [[
         Server.ranges = dofile(Here .. "/server.lua").ranges({ { 1, 2 }, { 3, 4 }, { 5, 6 } })
-        vim.api.nvim_buf_set_lines(0, 0, 0, false, { "top" })
-        vim.wait(600, function()
-          return false
+        Answered(function()
+          vim.api.nvim_buf_set_lines(0, 0, 0, false, { "top" })
         end)
       ]],
     }),
@@ -771,25 +814,25 @@ lib.run(function(t)
     chain(beside, 9, "zc", 2, "zc", 4, "zc", {
       [[
         Server.ranges = dofile(Here .. "/server.lua").ranges({ { 1, 2 }, { 3, 4 }, { 5, 6 }, { 8, 9 } })
-        vim.api.nvim_buf_set_lines(0, 0, 0, false, { "top" })
-        vim.wait(600, function()
-          return false
+        Answered(function()
+          vim.api.nvim_buf_set_lines(0, 0, 0, false, { "top" })
         end)
       ]],
     }),
     chain(three, 2, "zc", 4, "zc", {
       [[
         Server.ranges = dofile(Here .. "/server.lua").ranges({ { 0, 1 }, { 4, 5 } })
-        vim.api.nvim_buf_set_lines(0, 3, 4, false, { "  y2" })
-        vim.wait(600, function()
-          return false
+        Answered(function()
+          vim.api.nvim_buf_set_lines(0, 3, 4, false, { "  y2" })
         end)
       ]],
     }),
+    session.lua("return Came"),
   }, {
     "2:0 2..6 if a { ... } else if b { ... } else {",
     "2:0 2..6 if a { ... } else if b { ... } else { | 9..11 fn g() { ... }",
     "1:0 ",
+    3, -- (each of the three had its answer: none is the edit's shift alone)
   })
   -- (the fold of two branches is one for as long as a window holds it
   -- closed. Opened, it is gone once Vim is idle; inside a closed fold it
@@ -805,8 +848,11 @@ lib.run(function(t)
   }, { "4:2 1..3 if a { ... } else if b {", "8:2 1..5 if a { ... } else if b { ... } else {" })
   -- A command of Vim's own closes by line or by level and asks no
   -- region: in a branch that is not the first it closes what is left of
-  -- the branch, its first line being its neighbour's. As that is drawn
-  -- the branch takes its first line, and reads as by the plugin's key.
+  -- the branch, its first line being its neighbour's. The branch then
+  -- takes its first line, and reads as by the plugin's key. (These say
+  -- that it does, by whichever of the two ways comes first here: when
+  -- Vim is idle after the keys, or as the fold line is drawn. Each way
+  -- by itself is held further down, by `idle` and by `ex`.)
   local pair = { "if a {", "  x", "} else {", "  y", "}", "after" }
   local function own(command)
     return { ("vim.cmd('normal! %s') vim.cmd('redraw') vim.wait(60, function() return false end)"):format(command) }
@@ -865,6 +911,75 @@ lib.run(function(t)
     "6:0 5..7 } else { ... }",
     "1:0 1..2 if a { ... | 3..7 } else if b { ... } else { ... }",
   })
+  -- (several at once, as a command that closes by level leaves them: every
+  -- one is put right, by either way)
+  local twice = { "if a {", "  x", "} else {", "  y", "}", "if b {", "  z", "} else {", "  w", "}", "after" }
+  twice.served = { { 0, 1 }, { 2, 3 }, { 5, 6 }, { 7, 8 } }
+  check("two branches left by one command: both are put right, when Vim is idle and as they are drawn", {
+    chain(twice, idle("zM"), idle("zr")),
+    chain(twice, ex("setlocal foldlevel=1")),
+  }, {
+    "1:0 1..2 if a { ... | 3..5 } else { ... } | 6..7 if b { ... | 8..10 } else { ... }",
+    "1:0 1..2 if a { ... | 3..5 } else { ... } | 6..7 if b { ... | 8..10 } else { ... }",
+  })
+  -- (chains that stand one right under the other, more of them than the
+  -- window shows: putting the shown ones right leaves the next one as it
+  -- was, closed. The last line of a chain ends it for Vim by a mark, and
+  -- closing what has no line of its own must not take that mark away:
+  -- Vim would make one fold of the chain and the one under it.)
+  local stacked = {}
+  stacked.served = {}
+  for k = 0, 9 do
+    local b = #stacked
+    vim.list_extend(stacked, { "if a {", "  x", "} else if b {", "  y", "} else {", "  z", "}" })
+    vim.list_extend(stacked.served, { { b, b + 1 }, { b + 2, b + 3 }, { b + 4, b + 5 } })
+  end
+  local function shut(...)
+    local closed = chain(stacked, { "vim.api.nvim_win_set_height(0, 8)" }, ...)
+    return { select(2, closed:gsub(" | ", "")) + 1, closed:match("| (29%.%.%d+) ") or closed:match("| (30%.%.%d+) ") }
+  end
+  check(
+    "ten chains one under the other, closed by level: the shown ones put right, and the one after them closed still",
+    {
+      shut(ex("setlocal foldlevel=1")),
+      shut(idle("zM"), idle("zr")),
+    },
+    { { 20, "29..31" }, { 20, "29..31" } }
+  )
+  -- (not while text is being typed: neither at the idle moment, which
+  -- comes in Insert mode too, nor for a fold line drawn then. Once the
+  -- typing has ended, as it is next drawn.)
+  chain(three, {
+    [[
+      vim.api.nvim_win_set_cursor(0, { 6, 0 })
+      vim.cmd("normal! zc")
+      vim.api.nvim_win_set_cursor(0, { 1, 0 })
+      vim.cmd("startinsert")
+    ]],
+  }, {
+    [[
+      vim.api.nvim_exec_autocmds("SafeState", {})
+      Typing = { vim.api.nvim_get_mode().mode, Closed() }
+      vim.cmd("redraw")
+      vim.wait(60, function()
+        return false
+      end)
+      Typing[3] = Closed()
+    ]],
+  })
+  check("what is left of a branch, closed and then drawn while text is typed: left as it is until the typing ends", {
+    session.lua("return Typing"),
+    (function()
+      session.typed("<Esc>")
+      return session.lua([[
+        vim.cmd("redraw")
+        vim.wait(60, function()
+          return false
+        end)
+        return Closed()
+      ]])
+    end)(),
+  }, { { "i", "6..7", "6..7" }, "5..7" })
   check("beside two branches the plugin's key made one fold of, Vim's own zc in the third: one fold of the chain", {
     chain(three, 2, "zc", 4, "zc", 6, own("zc")),
     chain(three, 2, "zc", 4, "zc", 6, idle("zc")),
@@ -1039,7 +1154,15 @@ lib.run(function(t)
     place("zC", "l", "zo"),
     place("zC", "_", "l", "zo"),
     place("zC", "x", "zo"),
-  }, { "2:1 heading 2 [3..6]", "3:4 heading 5 [4..5]", "3:4 heading 5 [4..5]", "2:1 heading 2 [3..6]" })
+    -- (an edit that leaves the caret on its cell: a character replaced)
+    place("zC", "rQ", "zo"),
+  }, {
+    "2:1 heading 2 [3..6]",
+    "3:4 heading 5 [4..5]",
+    "3:4 heading 5 [4..5]",
+    "2:1 heading 2 [3..6]",
+    "2:2 heading 3 [3..6]",
+  })
   -- (a tab is as many cells as it is wide, all standing for the one
   -- character: the caret moved along it has moved, though the cursor has
   -- not. The cursor on the tab of the fold's own first line keeps the

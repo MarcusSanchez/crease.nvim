@@ -152,8 +152,9 @@ end
 --- chain of an if and its else, every line of which lies in a branch.
 --- `foldclose` closes the innermost open fold at a line, so no line gets to
 --- the chain. For a moment the chain is given its last line: Vim is told
---- that line lies one fold less deep, the chain is closed by it, and the
---- line goes back to the branch it belongs to. What is open or closed
+--- that line lies one fold less deep (or, where the line is marked as an
+--- end, that the deeper folds end a line higher), the chain is closed by
+--- it, and the line goes back to the branch it belongs to. What is open or closed
 --- inside the chain stays as it was. (Closing a branch first and then its
 --- parent would do too, and leave that branch closed inside.)
 ---@param start integer 1-based
@@ -180,11 +181,20 @@ local function reach(start, stop)
     return false
   end
   local was, was_end = vim.fn.foldclosed(stop), vim.fn.foldclosedend(stop)
-  local real = st.levels[stop - 1]
-  st.levels[stop - 1] = { depth }
+  local real, above = st.levels[stop - 1], st.levels[stop - 2]
+  if real[2] == "<" and above then
+    -- (the last line is marked as the end of folds that the line after
+    -- it would else go on with: the mark stays, or Vim makes one fold of
+    -- this one's parent and the fold under it, and what is closed there
+    -- comes back open. The folds deeper than this one are ended a line
+    -- higher instead.)
+    st.levels[stop - 2] = { depth + 1, "<" }
+  else
+    st.levels[stop - 1] = { depth }
+  end
   reevaluate(win, buf, start - 1, stop)
   vim.cmd(("silent! %dfoldclose"):format(stop))
-  st.levels[stop - 1] = real
+  st.levels[stop - 1], st.levels[stop - 2] = real, above
   reevaluate(win, buf, start - 1, stop)
   local s, e = vim.fn.foldclosed(start), vim.fn.foldclosedend(start)
   if s == start and e == stop then

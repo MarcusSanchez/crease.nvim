@@ -152,11 +152,14 @@ end
 --- before it is drawn (see M.leftover).
 function M.settle()
   local buf, win = api.nvim_get_current_buf(), api.nvim_get_current_win()
-  local st, was = states[buf], stirred
-  stirred = nil
+  local st = states[buf]
+  -- (the idle moment comes while text is typed too: nothing is done then,
+  -- and what was read waits for the one after the typing)
   if not (st and st.levels and api.nvim_get_mode().mode == "n") then
     return
   end
+  local was = stirred
+  stirred = nil
   if st.joins then
     prune(buf, st)
   end
@@ -193,11 +196,16 @@ local leftovers = {} ---@type table<integer, { buf: integer, [integer]: crease.R
 --- And all that were noted in one pass.)
 function M.leftover(win, buf, first, last)
   local st = states[buf]
-  if not (st and st.levels) or state.typing() or not expr.folds(win) then
+  if not (st and st.levels and expr.folds(win)) then
     return
   end
   local of = left_of(st, first, last)
   if not of then
+    return
+  elseif state.typing() then
+    -- (no fold is changed while text is typed, and this line may not be
+    -- drawn again when the typing ends: looked at when Vim is next idle)
+    stirred = win
     return
   end
   local noted = leftovers[win]

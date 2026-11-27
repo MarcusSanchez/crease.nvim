@@ -264,7 +264,8 @@ looked after by the function itself.
 
 A fold closed around the cursor has the caret (|crease-caret|): on the
 cursor's character where the fold line shows it, else on the line's first
-character that is no blank, where `_` would put it.
+character that is no blank, where `_` would put it. (A cursor in a comment
+that the fold line leaves out is on the last character shown before it.)
 The place the cursor had is kept, as Vim keeps it. A fold command typed
 while the caret has not been moved acts from that place: `zo` after `zc`
 comes back to it, and `2zo` after `zC` opens the two levels around it. Once
@@ -883,6 +884,18 @@ Folds ~
 - On Neovim 0.11, of two buffers with no name that have changed equally
   often, a change to one has both asked about: the other shows the first
   one's folds until it changes itself.
+- A file that no server folds has treesitter's own folds, and none of the
+  regions the plugin adds: no runs of comment lines there (but in Python,
+  which the plugin folds by its own regions).
+- A fold that an Ex command or an option closes (`:foldclose`,
+  'foldlevel' set by hand) and that is what is left of a branch is put
+  right after it is drawn, a moment later: one of Vim's fold keys, before.
+- A label the C++ syntax tree does not know for one (Qt's `signals:`) is
+  part of the section above it.
+- Where a language server folds a language the plugin folds by its own
+  regions (Python), a region the two see differently is two folds.
+- What treesitter adds follows a buffer's filetype at its server's next
+  answer: until then a filetype set by hand keeps the old one's.
 
 The fold line ~
 
@@ -892,6 +905,8 @@ The fold line ~
 - With 'list' on and no `tab:` in 'listchars' an open line shows `^I` where
   the fold line shows blanks.
 - Concealed text is drawn.
+- Lua's long brackets (`[[` and `]]`) are drawn as brackets are, dim,
+  where they hold a string.
 - A fold line is built once and kept until its text, its folds or its
   colours change. A change nothing tells of is seen only when the line is
   next built (the text changed, the file read again, a colourscheme set):
