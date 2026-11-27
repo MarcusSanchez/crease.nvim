@@ -188,22 +188,32 @@ lib.suite({}, function(t)
       ranges.kind(0, 2, 3),
     }, { "bash", "2..3 5..8 6..7", "comment" })
   end
-  -- (rust-analyzer, where the bench has it attached, folds the same runs)
+  -- (the bench's rust-analyzer is kept off this file: it folds comments
+  -- its own way, and the tree's runs are what is asked about here)
+  vim.lsp.enable("rust_analyzer", false)
   local crate = {
-    "//! About the crate", --        1  1..2
-    "//! in two lines", --           2
-    "", --                           3
-    "/// Doc one", --                4  4..5
-    "/// Doc two", --                5
-    "fn f() {", --                   6  the server's: 6..10
-    "    // plain one", --           7  7..8
-    "    // plain two", --           8
-    "    let a = 1; // after", --    9  a comment after code is no part of a run
-    "}", --                         10
+    "//! About the crate", --      1  1..2
+    "//! in two lines", --         2
+    "", --                         3
+    "/// Doc one", --              4  4..6: every kind of comment, one under the other
+    "/// Doc two", --              5
+    "// and a plain one", --       6
+    "fn f() {", --                 7  the server's: 7..11
+    "    let a = 1; // after", --  8  a comment after code is no part of a run
+    "    // plain one", --         9  9..10
+    "    // plain two", --        10
+    "}", --                       11
+    "", --                        12
+    "/// alone", --               13  one line is no run, though its node ends on the next
+    "const X: u8 = 1;", --        14
   }
-  if open("lib.rs", "rust", { { 5, 8 } }, crate) then
-    check("rust: runs of its line comments and of its doc comments", spans(ranges.ranges(0)), "1..2 4..5 6..10 7..8")
+  if open("lib.rs", "rust", { { 6, 9 } }, crate) then
+    check("rust: runs of its line comments and of its doc comments", {
+      #vim.lsp.get_clients({ bufnr = 0 }),
+      spans(ranges.ranges(0)),
+    }, { 1, "1..2 4..6 7..11 9..10" })
   end
+  vim.lsp.enable("rust_analyzer")
 
   -- C++: as C
   local cpp = {
