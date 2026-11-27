@@ -74,12 +74,16 @@ function M.alone(buf)
   if not config.options.sources.treesitter then
     return false
   end
-  local ok, parser = pcall(vim.treesitter.get_parser, buf, nil, { error = false })
-  if not ok or not parser then
+  -- (asked of the language by its name first: no parser is made for a
+  -- buffer only to learn that its language is none of these)
+  local filetype = vim.bo[buf].filetype
+  local lang = filetype ~= "" and vim.treesitter.language.get_lang(filetype) or nil
+  local spec = languages.supplement(lang, filetype)
+  if not (spec ~= nil and spec.alone == true) then
     return false
   end
-  local spec = languages.supplement(parser:lang(), vim.bo[buf].filetype)
-  return spec ~= nil and spec.alone == true
+  local ok, parser = pcall(vim.treesitter.get_parser, buf, nil, { error = false })
+  return ok and parser ~= nil
 end
 
 ---@param st crease.State the buffer's: what is read is kept on it

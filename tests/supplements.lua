@@ -328,6 +328,40 @@ lib.run(function(t)
     known(),
     closed(),
   }, { "1..2 3..5 7..14 8..10", "8..10" })
+  -- (several changes one after another: one wait at a time, not one for
+  -- each change, and the regions read once after the last)
+  local before_them = vim.api.nvim_buf_line_count(0)
+  local waits, defer = 0, vim.defer_fn
+  vim.defer_fn = function(fn, ms)
+    waits = waits + (ms == ranges.pause and 1 or 0)
+    return defer(fn, ms)
+  end
+  for n = 1, 5 do
+    vim.api.nvim_buf_set_lines(0, -1, -1, false, { "int h" .. n .. "(void) {", "  return 1;", "}" })
+  end
+  vim.wait(60, function()
+    return false
+  end)
+  local meanwhile = known()
+  vim.wait(ranges.pause + 300, function()
+    return false
+  end)
+  vim.defer_fn = defer
+  settle()
+  check("five changes in a row: a wait, and one more for what came during it; the regions read when they are over", {
+    waits,
+    meanwhile,
+    known(),
+  }, {
+    2,
+    "1..2 3..5 7..14 8..10",
+    "1..2 3..5 7..14 8..10 15..17 18..20 21..23 24..26 27..29",
+  })
+  vim.api.nvim_buf_set_lines(0, before_them, -1, false, {})
+  vim.wait(ranges.pause + 300, function()
+    return false
+  end)
+  settle()
   -- (a server that folds comes to the buffer and goes again: while it is
   -- there its regions are added to, and when it has gone the file is the
   -- syntax tree's to fold as before)
@@ -350,4 +384,21 @@ lib.run(function(t)
   settle()
   check("told no longer to fold a file by themselves, the regions are none: Neovim's own folds", ranges.has(0), false)
   crease.setup()
+  -- (a language is asked by its name whether its regions fold a file: no
+  -- parser is made for a buffer only to learn that they do not)
+  local made, parser_of = 0, vim.treesitter.get_parser
+  vim.treesitter.get_parser = function(...)
+    -- (Neovim's own fold expression asks for one, where it folds a file)
+    made = made + (debug.traceback():find("crease/server.lua", 1, true) and 1 or 0)
+    return parser_of(...)
+  end
+  vim.fn.writefile({ "function! F()", "  return 1", "endfunction" }, dir .. "/plain.vim")
+  vim.cmd.edit(vim.fn.fnameescape(dir .. "/plain.vim"))
+  settle()
+  vim.treesitter.get_parser = parser_of
+  check("a file in a language with no such regions: read and shown with no parser made for it by the plugin", {
+    vim.bo.filetype,
+    made,
+    ranges.has(0),
+  }, { "vim", 0, false })
 end)

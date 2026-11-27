@@ -133,12 +133,24 @@ end
 --- regions are read again a moment after the last one, as an answer
 --- would come.
 local function again(buf, st)
-  local edits = st.edits
-  vim.defer_fn(function()
-    if states[buf] == st and st.edits == edits and api.nvim_buf_is_loaded(buf) then
-      apply(buf, st)
-    end
-  end, M.pause)
+  if st.waiting then
+    return -- (one wait at a time, however many changes come during it)
+  end
+  st.waiting = true
+  local function wait(edits)
+    vim.defer_fn(function()
+      if states[buf] ~= st then
+        return
+      elseif st.edits ~= edits then
+        return wait(st.edits) -- changed again meanwhile: a moment after that change, then
+      end
+      st.waiting = nil
+      if api.nvim_buf_is_loaded(buf) then
+        apply(buf, st)
+      end
+    end, M.pause)
+  end
+  wait(st.edits)
 end
 
 --- A buffer's folds are kept from here on: its state, made once, which
