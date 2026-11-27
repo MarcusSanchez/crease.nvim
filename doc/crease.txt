@@ -401,8 +401,10 @@ knows them for a few:
   and the plugin puts the closer inside the fold: for that it has to know
   a closing word when it meets one.
 - The regions treesitter is to add where a server names too few: JSX
-  elements (the parsers `tsx` and `javascript`), the preprocessor's
-  conditionals and runs of `#include` (`c` and `cpp`), and the bracketed
+  elements (the parsers `tsx` and `javascript`); the preprocessor's
+  conditionals, runs of `#include` and each case of a `switch` (`c` and
+  `cpp`: `case 0: ...`); the sections of a class, `public:` and its like
+  with the members under each (`cpp`: `private: ...`); and the bracketed
   regions of Gleam.
 - Runs of comment lines, in every language with a parser: two lines or
   more that are comments whole, one under the other, are a fold wherever
@@ -447,7 +449,7 @@ filetype: >lua
         -- C, as it is built in
         c = {
           treesitter = {
-            nodes = "[(preproc_ifdef) (preproc_if)] @e",
+            nodes = "[(preproc_ifdef) (preproc_if) (case_statement)] @e",
             runs = { query = "(preproc_include) @e", kind = "imports" },
           },
         },
@@ -486,6 +488,11 @@ folds, and these are not asked, unless `alone` says they are.
                 the other. For what is no node of its own: the first
                 branch of an `if`, from the statement's first line to the
                 end of its first block.
+`sections`      A query: every node it captures heads a fold that runs
+                through what follows it beside it in the tree, as far as
+                the next node captured or the end of what holds them.
+                For a label of one line whose lines stand after it and
+                not inside it: C++'s `public:`.
 `alone`         True: where no server folds a file, these folds are the
                 file's, and it is folded by region. They are read again a
                 moment after each change.

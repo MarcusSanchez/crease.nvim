@@ -22,7 +22,9 @@ lib.suite({ server = "clangd", dir = "cpp", file = "main.cpp", timeout = 90000 }
   check("include run fold line", s.text(1), "#include ...")
   s.shape("a namespace, with the comment after its brace", 6, "5..43", "namespace tree { ... }  // namespace tree")
   s.shape("a run of doc comments", 7, "7..8", "/// Doc comment one ...")
-  s.shape("a class", 11, "10..36", "class Tree { ... };")
+  s.shape("a section of a class, from its label", 11, "11..31", "public: ...")
+  s.shape("and the next, from a member of it", 34, "33..35", "private: ...")
+  s.shape("a class, from its own line", 10, "10..36", "class Tree { ... };")
   -- a wrapped method signature: parameters and body fold apart
   vim.cmd("normal! zR")
   s.fold(15)
@@ -61,7 +63,11 @@ lib.suite({ server = "clangd", dir = "cpp", file = "main.cpp", timeout = 90000 }
   vim.cmd("normal! zR")
 
   -- what treesitter adds to the server's own folds: the run of includes
-  check("of the fixture's folds, this is treesitter's and not the server's", select(2, s.added()), { "1..3" })
+  check(
+    "of the fixture's folds, these are treesitter's and not the server's",
+    select(2, s.added()),
+    { "1..3", "11..31", "33..35" }
+  )
 
   --- A C++ file of the lines beside the fixture, shown, its folds from clangd.
   local function file(name, lines)
@@ -154,12 +160,8 @@ lib.suite({ server = "clangd", dir = "cpp", file = "main.cpp", timeout = 90000 }
     "namespace outer::inner { ... }  // namespace outer::inner"
   )
   s.shape("an enum class", 11, "10..13", "enum class Mode { ... };")
-  s.shape(
-    "a class with a base, from a line of it that is in nothing smaller",
-    20,
-    "19..45",
-    "class Cache : public Base<K> { ... };"
-  )
+  s.shape("a section of it, from its label", 20, "20..39", "public: ...")
+  s.shape("a class with a base, from its own line", 19, "19..45", "class Cache : public Base<K> { ... };")
   s.shape("a constructor's body after an initialiser list that wraps", 24, "23..25", "          ttl_(ttl) { ... }")
   s.shape("an operator", 28, "27..29", "    V &operator[](const K &key) { ... }")
   s.shape(

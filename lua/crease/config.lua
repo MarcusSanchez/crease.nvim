@@ -199,8 +199,8 @@ local function validate_languages(languages)
       if type(treesitter) ~= "table" then
         wrong(at, "a table or false", treesitter)
       end
-      parts(treesitter, at, { "nodes", "runs", "spans", "alone" })
-      for _, name in ipairs({ "nodes", "spans" }) do
+      parts(treesitter, at, { "nodes", "runs", "spans", "sections", "alone" })
+      for _, name in ipairs({ "nodes", "spans", "sections" }) do
         if treesitter[name] ~= nil and type(treesitter[name]) ~= "string" then
           wrong(("%s.%s"):format(at, name), "a string", treesitter[name])
         end

@@ -68,6 +68,36 @@ local function spanned_rows(buf, parser, lang, query_text)
   return out
 end
 
+--- The rows of each section the query's captures head: from a capture's
+--- first row through the last row of what follows it beside it in the
+--- tree, as far as the next capture.
+local function section_rows(buf, parser, lang, query_text)
+  local ok, query = pcall(vim.treesitter.query.parse, lang, query_text)
+  if not ok then
+    return {}
+  end
+  local heads, order = {}, {} ---@type table<string, true>, TSNode[]
+  for _, tree in ipairs(parser:trees()) do
+    for _, node in query:iter_captures(tree:root(), buf) do
+      heads[node:id()], order[#order + 1] = true, node
+    end
+  end
+  local out = {}
+  for _, head in ipairs(order) do
+    local s, last = head:range(), nil
+    local after = head:next_named_sibling()
+    while after and not heads[after:id()] do
+      last = after
+      after = after:next_named_sibling()
+    end
+    if last then
+      local _, _, e, ecol = last:range()
+      out[#out + 1] = { s = s, e = ecol == 0 and e - 1 or e }
+    end
+  end
+  return out
+end
+
 --- What a comment is called in a syntax tree: each language has some of
 --- these and not the others.
 local comments = {
@@ -193,6 +223,13 @@ local function treesitter_ranges(buf, st)
   end
   if own.spans then
     for _, r in ipairs(spanned_rows(buf, parser, lang, own.spans)) do
+      if r.e > r.s then
+        out[#out + 1] = { startLine = r.s, endLine = r.e, whole = true }
+      end
+    end
+  end
+  if own.sections then
+    for _, r in ipairs(section_rows(buf, parser, lang, own.sections)) do
       if r.e > r.s then
         out[#out + 1] = { startLine = r.s, endLine = r.e, whole = true }
       end

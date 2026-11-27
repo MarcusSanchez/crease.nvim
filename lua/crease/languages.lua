@@ -135,6 +135,10 @@ languages.go = {
 --- the first line of the one to the last line of the other, for what is
 --- no node of its own (the first branch of an `if`: from the statement's
 --- first line to the end of its first block).
+--- `sections`: each capture heads a region that runs through what follows
+--- it beside it in the tree, as far as the next capture or the end of
+--- what holds them: for a label that is one line and has what stands
+--- under it for neighbours, not for children (C++'s `public:`).
 --- `alone`: where no server folds a file, these regions fold it by
 --- themselves, and everything that goes by region goes by them. (Without
 --- it they are only added to what a server gives.)
@@ -142,6 +146,7 @@ languages.go = {
 ---@field nodes? string
 ---@field runs? { query: string, kind: string }
 ---@field spans? string
+---@field sections? string
 ---@field alone? boolean
 
 -- By parser, not filetype: one parser serves several filetypes
@@ -164,12 +169,18 @@ supplements.gleam = {
     .. " (list) (tuple) (bit_array) (unqualified_imports)] @e",
 }
 -- clangd has nothing for preprocessor conditionals (here through their
--- `#endif`) and `#include` runs.
-local preproc = {
-  nodes = "[(preproc_ifdef) (preproc_if)] @e",
+-- `#endif`) and `#include` runs, and folds a case of a switch only where
+-- it has braces of its own. In C++ it has nothing for a section of a
+-- class either: `public:` and the members under it.
+supplements.c = {
+  nodes = "[(preproc_ifdef) (preproc_if) (case_statement)] @e",
   runs = { query = "(preproc_include) @e", kind = "imports" },
 }
-supplements.c, supplements.cpp = preproc, preproc
+supplements.cpp = {
+  nodes = supplements.c.nodes,
+  runs = supplements.c.runs,
+  sections = "(access_specifier) @e",
+}
 -- No server folds Python (pyright and ruff give no folding ranges). Its
 -- blocks have no line that closes them, so no two branches share a line,
 -- and each is a region by itself: the first branch of an `if`, each

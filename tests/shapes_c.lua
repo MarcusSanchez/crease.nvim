@@ -58,7 +58,8 @@ lib.suite({ server = "clangd", dir = "c", file = "main.c", timeout = 90000 }, fu
     s.text(34),
     "    if (*head == NULL) { ... } else if (value < (*head)->value) { ... } else { ... }"
   )
-  s.shape("a switch", 44, "43..51", "    switch (value) { ... }")
+  s.shape("a case with no braces, from a line under its label", 45, "44..46", "    case 0: ...")
+  s.shape("a switch, from its own line", 43, "43..51", "    switch (value) { ... }")
   s.shape("a clause that is a block", 48, "47..50", "    default: { ... }")
   s.shape("a for loop", 53, "52..54", "    for (int i = 0; i < value; i++) { ... }")
   s.shape("a while loop", 56, "55..57", "    while (value > 0) { ... }")
@@ -80,7 +81,7 @@ lib.suite({ server = "clangd", dir = "c", file = "main.c", timeout = 90000 }, fu
   check(
     "of the fixture's folds, these are treesitter's and not the server's",
     select(2, s.added()),
-    conditionals and { "1..3" } or { "1..3", "66..68" }
+    conditionals and { "1..3", "44..46" } or { "1..3", "44..46", "66..68" }
   )
 
   --- A C file of the lines beside the fixture, shown, its folds from clangd.
@@ -210,7 +211,8 @@ lib.suite({ server = "clangd", dir = "c", file = "main.c", timeout = 90000 }, fu
   else
     s.shape("a conditional with #elif and #else", 44, "43..49", "#if defined(A) ... #endif")
   end
-  s.shape("a switch", 53, "52..61", "    switch (n) { ... }")
+  s.shape("a case with no braces, from its label", 53, "53..54", "    case 0: ...")
+  s.shape("a switch, from its own line", 52, "52..61", "    switch (n) { ... }")
   s.shape("a clause that is a block", 56, "55..58", "    case 1: { ... }")
   s.shape("a loop with no condition", 63, "62..65", "    for (;;) { ... }")
   s.shape("a function", 66, "51..67", "int pick(int n) { ... }")

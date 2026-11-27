@@ -215,6 +215,51 @@ lib.suite({}, function(t)
   end
   vim.lsp.enable("rust_analyzer")
 
+  -- C++'s sections: `public:` and its like, with the members under it
+  local class = {
+    "class T {", --        1  the server's: 1..13
+    "  int before;", --    2  what stands before the first is in no section
+    "public:", --          3  3..7: through the last member before the next
+    "  T();", --           4
+    "  int f() {", --      5  the server's: 5..7
+    "    return 1;", --    6
+    "  }", --              7
+    "", --                 8
+    "protected:", --       9  nothing under it: no region
+    "private:", --        10  10..12
+    "  int a;", --        11
+    "  int b;", --        12
+    "};", --              13
+    "struct S {", --      14  the server's: 14..18
+    "  int x;", --        15
+    "private:", --        16  16..17
+    "  int y;", --        17
+    "};", --              18
+  }
+  if open("tree.cpp", "cpp", { { 0, 11 }, { 4, 5 }, { 13, 16 } }, class) then
+    check(
+      "c++: each section of a class or a struct is a region",
+      spans(ranges.ranges(0)),
+      "1..13 3..7 5..7 10..12 14..18 16..17"
+    )
+    local function reads(lnum)
+      return (vim.fn.foldtextresult(lnum):gsub("%s+$", ""))
+    end
+    check("c++: Vim holds each as a fold, and it reads from its label", {
+      folds.close_exact(3, 7),
+      folds.close_exact(10, 12),
+      folds.close_exact(16, 17),
+      reads(3),
+      reads(10),
+      reads(16),
+    }, { true, true, true, "public: ...", "private: ...", "private: ..." })
+    vim.cmd("normal! zR")
+    vim.api.nvim_win_set_cursor(0, { 11, 0 })
+    ranges.toggle()
+    check("c++: the fold key on a member closes its section, not the class", spans(folds.closed(0)), "10..12")
+    vim.cmd("normal! zR")
+  end
+
   -- C++: as C
   local cpp = {
     "#include <vector>", --     1  1..2, imports

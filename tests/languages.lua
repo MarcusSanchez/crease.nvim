@@ -53,12 +53,19 @@ lib.run(function(t)
   t.check("c: preprocessor conditionals as regions, #include runs as imports", {
     c.nodes,
     c.runs,
-  }, { "[(preproc_ifdef) (preproc_if)] @e", { query = "(preproc_include) @e", kind = "imports" } })
+  }, { "[(preproc_ifdef) (preproc_if) (case_statement)] @e", { query = "(preproc_include) @e", kind = "imports" } })
   t.check("c: its parser, which comes with Neovim, knows both queries", {
     (pcall(vim.treesitter.query.parse, "c", c.nodes)),
     (pcall(vim.treesitter.query.parse, "c", c.runs.query)),
   }, { true, true })
-  t.check("cpp is c", supplement("cpp") == c, true)
+  local cpp = supplement("cpp")
+  t.check("cpp is c, with the sections of a class", {
+    cpp.nodes == c.nodes,
+    cpp.runs == c.runs,
+    cpp.sections,
+    c.sections,
+    (pcall(vim.treesitter.query.parse, "c", c.nodes)),
+  }, { true, true, "(access_specifier) @e", nil, true })
   local tsx = supplement("tsx")
   t.check("tsx: JSX elements, and no runs", { tsx.nodes:find("jsx_element", 1, true) ~= nil, tsx.runs }, { true })
   t.check("javascript is tsx", supplement("javascript") == tsx, true)
@@ -140,7 +147,7 @@ lib.run(function(t)
       },
       c = {
         treesitter = {
-          nodes = "[(preproc_ifdef) (preproc_if)] @e",
+          nodes = "[(preproc_ifdef) (preproc_if) (case_statement)] @e",
           runs = { query = "(preproc_include) @e", kind = "imports" },
         },
       },

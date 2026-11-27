@@ -290,6 +290,52 @@ lib.run(function(t)
   check("the additions switched off for C: no run, the server's region alone", known(), "5..18")
   crease.setup()
 
+  -- a case of a switch ---------------------------------------------------------------------------
+
+  -- (clangd folds a case only where it has braces of its own)
+  local switched = {
+    "int f(int v) {", --         1  the server's: 1..19
+    "  switch (v) {", --         2  and 2..17
+    "  case 0:", --              3  3..5: a case with no braces
+    '    puts("zero");', --      4
+    "    break;", --             5
+    "  case 1:", --              6  one line: no region
+    "  case 2: {", --            7  7..10: the server's braces and the tree's case are one fold
+    '    puts("two");', --       8
+    "    break;", --             9
+    "  }", --                   10
+    "  case 3:", --             11  11..14: it ends on a brace of what is inside it
+    "    if (v) {", --          12  the server's: 12..14
+    '      puts("three");', --  13
+    "    }", --                 14
+    "  default:", --            15  15..16
+    "    return 1;", --         16
+    "  }", --                   17
+    "  return 0;", --           18
+    "}", --                     19
+  }
+  buf = open("c", { { 0, 17 }, { 1, 15 }, { 6, 8 }, { 11, 12 } }, switched)
+  check(
+    "each case of a switch is a region, with braces of its own or without",
+    known(),
+    "1..19 2..17 3..5 7..10 11..14 12..14 15..16"
+  )
+  check("Vim holds each as a fold, and it reads from its label", {
+    folds.close_exact(3, 5),
+    folds.close_exact(7, 10),
+    folds.close_exact(11, 14),
+    folds.close_exact(15, 16),
+    reads(3),
+    reads(7),
+    reads(11),
+    reads(15),
+  }, { true, true, true, true, "  case 0: ...", "  case 2: { ... }", "  case 3: ...", "  default: ..." })
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  ranges.toggle()
+  check("the fold key inside a case closes the case, not the switch", closed(), "3..5")
+  vim.cmd("normal! zR")
+
   -- the imports closing ----------------------------------------------------------------------------
 
   crease.setup({ close_imports = false })
