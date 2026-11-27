@@ -75,11 +75,18 @@ end
 
 --- A line without the comment it ends in: its code, where it has some
 --- before the comment. (A line that is a comment whole is left as it is,
---- and so is one that ends in no comment. What a comment is, is the
---- language's: one that runs to its line's end.)
+--- and so is one that ends in no comment, or inside a string. What a
+--- comment is, is the language's: one that runs to its line's end.)
 local function before_comment(line, filetype)
   local kept = #normalise.code(line, filetype):gsub("%s+$", "")
   if kept == 0 or kept >= #line:gsub("%s+$", "") then
+    return line
+  end
+  -- (a string still open where the code ends goes on past the line: what
+  -- looked like a comment after it is the string's own text)
+  local open = unmatched_openers(line, filetype)
+  local innermost = open[#open] and line:sub(open[#open], open[#open])
+  if innermost == '"' or innermost == "'" or innermost == "`" then
     return line
   end
   return line:sub(1, kept)

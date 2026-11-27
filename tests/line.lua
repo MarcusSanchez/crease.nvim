@@ -734,6 +734,32 @@ lib.run(function(t)
     reads(1, 5),
     "if a then ... else ... end"
   )
+  -- (what looks like a comment inside a string that goes on past its
+  -- line's end is the string's: the line is shown whole)
+  file("py", { "def count(items):", '    """Return how many #items there are,', "    and nothing else.", '    """' })
+  check("python: a `#` in a doc string of several lines is no comment: its first line is whole", {
+    vim.bo.filetype,
+    reads(2, 4),
+  }, { "python", '    """Return how many #items there are, ... """' })
+  file("js", { "const s = `one // not a comment", "two`;", "f(s);" })
+  check(
+    "javascript: nor are the slashes in a string between backticks that goes on",
+    reads(1, 2),
+    "const s = `one // not a comment ..."
+  )
+  -- (what a quote mark is, is the language's: an apostrophe in a name of
+  -- Nix opens no string, and the bracket after it is one)
+  file("nix", { "x' = f (", "  1", ");" })
+  check(
+    "nix: an apostrophe in a name is no quote: the bracket after it is hidden and closed",
+    reads(1, 3),
+    "x' = f ( ... );"
+  )
+  -- (a bracket inside a string that ends its line opens nothing)
+  file("lua", { 'local s = "("', "x()", "y()" })
+  check("lua: a line that ends in a string holding a bracket hides nothing", reads(1, 3), 'local s = "(" ...')
+  file("py", { 'x = f("a")  # why', "  + 1", "y = 2" })
+  check("python: after a string that ends on its line, a comment is one still", reads(1, 2), 'x = f("a") ...')
   -- (with a server's folds and no tree: a statement inside a fold that
   -- nothing closes is no part of the first line, whatever that line's
   -- comment holds)
