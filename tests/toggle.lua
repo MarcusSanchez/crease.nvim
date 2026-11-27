@@ -830,6 +830,13 @@ lib.run(function(t)
   check("every fold closed by zM, then the chain opened by zo: its branches closed, none reading from a statement", {
     chain(three, own("zM"), 1, own("zo")),
   }, { "1:0 1..2 if a { ... | 3..7 } else if b { ... } else { ... }" })
+  -- (a region that begins one line under the region around it and ends
+  -- with it is no leftover of that one: its lines are its own)
+  local calls = { "foo(", "  bar(", "    x", "  ))", "after" }
+  calls.served = { { 0, 2 }, { 1, 2 } }
+  check("Vim's own zc in a region that ends where the region around it ends: that region, and no more", {
+    chain(calls, 3, own("zc")),
+  }, { "3:0 2..4 bar( ... ))" })
   check("typed: the two middle branches of four: one fold of the two, the first and the last open", {
     chain(four, 4, "zc", 6, "zc"),
     chain(four, 6, "zc", 4, "zc"),
