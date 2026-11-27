@@ -73,6 +73,18 @@ local function closer(last, filetype)
   return closers, rest
 end
 
+--- A line without the comment it ends in: its code, where it has some
+--- before the comment. (A line that is a comment whole is left as it is,
+--- and so is one that ends in no comment. What a comment is, is the
+--- language's: one that runs to its line's end.)
+local function before_comment(line, filetype)
+  local kept = #normalise.code(line, filetype):gsub("%s+$", "")
+  if kept == 0 or kept >= #line:gsub("%s+$", "") then
+    return line
+  end
+  return line:sub(1, kept)
+end
+
 --- Columns of the trailing opening brackets on a line (`func h(`, `x := {`).
 local function trailing_openers(line, filetype)
   local cols, from = {}, line:find(OPENERS .. "+%s*$")
@@ -166,6 +178,6 @@ end
 
 M.pairs_of, M.unmatched_openers, M.closer = pairs_of, unmatched_openers, closer
 M.trailing_openers, M.hidden_brackets = trailing_openers, hidden_brackets
-M.continues, M.closes = continues, closes
+M.continues, M.closes, M.before_comment = continues, closes, before_comment
 
 return M

@@ -330,6 +330,12 @@ the fold hides behind that one: `{ ... }`. Whatever else closes (a word, a
 string's quotes, a tag, a fence, a directive) is in the colours it has on
 its own line, and so are the quotes that open a string.
 
+A comment that ends a line the fold line shows is left out where
+something follows it there, the dots or the line it goes on with: after it
+they would read as part of the comment. `for x in y do -- why` reads
+`for x in y do ... end`. A comment after what closes the fold is at the fold
+line's end, and stays.
+
 Dots stand for lines that are hidden. Where the line a fold line goes on
 with is the very next one, nothing is hidden between the two and it
 follows with no dots: a brace on the line after its signature reads

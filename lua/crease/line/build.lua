@@ -474,8 +474,15 @@ end
 --- everything else is the walk through the fold's segments and the tail.
 ---@return crease.line.Chunk[]
 local function construct(buf, first_lnum, last_lnum)
+  local filetype = vim.bo[buf].filetype
+  --- A line of the fold as the fold line shows it. Every line but the
+  --- last has something after it there, the dots or the line gone on
+  --- with: a comment it ends in is hidden with what the fold hides, or
+  --- what follows would read as part of the comment. The line then is
+  --- its code, for the brackets it leaves open as well.
   local function line_at(lnum)
-    return vim.api.nvim_buf_get_lines(buf, lnum - 1, lnum, false)[1] or ""
+    local text = vim.api.nvim_buf_get_lines(buf, lnum - 1, lnum, false)[1] or ""
+    return lnum < last_lnum and shape.before_comment(text, filetype) or text
   end
   local f = {
     buf = buf,
@@ -483,7 +490,7 @@ local function construct(buf, first_lnum, last_lnum)
     last = last_lnum,
     head = line_at(first_lnum),
     foot = line_at(last_lnum),
-    filetype = vim.bo[buf].filetype,
+    filetype = filetype,
     line = line_at,
     chunks = {},
   }

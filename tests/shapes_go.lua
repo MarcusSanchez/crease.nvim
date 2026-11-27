@@ -281,7 +281,12 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   s.shape("the switch, from its own line", 13, "13..20", "    switch n { ... }")
   s.shape("a function literal that is called", 22, "21..23", "    defer func() { ... }()")
   s.shape("a block comment inside a function, indented with tabs", 25, "24..26", "    /* ... */")
-  s.shape("a block with a comment after its brace", 28, "27..29", "    if a > b { // why ... }")
+  s.shape(
+    "a block with a comment after its brace: the comment is hidden with the block",
+    28,
+    "27..29",
+    "    if a > b { ... }"
+  )
   s.shape("the function, from a line that is in nothing smaller", 30, "5..31", "func f(n int) int { ... }")
   done(buf, "more.go")
 

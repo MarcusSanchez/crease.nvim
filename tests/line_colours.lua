@@ -353,7 +353,9 @@ lib.run(function(t)
     reads(5, 9),
   }, { "int none() { ... }", "int one( ... ) { ... }" })
   -- a closer has the colour of the bracket it closes, whatever a comment
-  -- or a string on that line holds: an apostrophe, a bracket
+  -- or a string on that line holds: an apostrophe, a bracket. (A brace
+  -- before a comment at its line's end is the one the fold hides behind,
+  -- the comment being no part of the fold line: dim, with its closer.)
   file("c", {
     "if (x) { // don't", --           1
     "    y();", --                    2
@@ -371,7 +373,7 @@ lib.run(function(t)
   check("c: a closer after a comment with an apostrophe in it is coloured as after one with none", {
     piece(chunks(1, 3), "}")[1],
     piece(chunks(1, 3), "}")[1] == piece(chunks(4, 6), "}")[1],
-  }, { "@punctuation.bracket.c", true })
+  }, { "CreaseEllipsis", true })
   check("c: a closer after a string with a bracket in it is coloured as after one with none", {
     piece(chunks(7, 9), ")", 2)[1],
     piece(chunks(7, 9), ")", 2)[1] == piece(chunks(10, 12), ")", 2)[1],
