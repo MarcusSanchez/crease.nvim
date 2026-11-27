@@ -70,7 +70,7 @@ end
 
 --- The rows of each section the query's captures head: from a capture's
 --- first row through the last row of what follows it beside it in the
---- tree, as far as the next capture.
+--- tree, as far as the next capture (and not the comments over that one).
 local function section_rows(buf, parser, lang, query_text)
   local ok, query = pcall(vim.treesitter.query.parse, lang, query_text)
   if not ok then
@@ -84,12 +84,16 @@ local function section_rows(buf, parser, lang, query_text)
   end
   local out = {}
   for _, head in ipairs(order) do
-    local s, last = head:range(), nil
+    local s, last, code = head:range(), nil, nil
     local after = head:next_named_sibling()
     while after and not heads[after:id()] do
       last = after
+      code = after:type():find("comment") and code or after
       after = after:next_named_sibling()
     end
+    -- (comments right over the next head are that head's: the section
+    -- ends on what stands before them)
+    last = after and code or last
     if last then
       local _, _, e, ecol = last:range()
       out[#out + 1] = { s = s, e = ecol == 0 and e - 1 or e }
@@ -127,8 +131,9 @@ local function comment_query(lang)
 end
 
 --- The runs of lines that are comments whole, two lines or more, one
---- under the other with no line between: a comment of several lines, or
---- several of one line each (`//`, `--`, `#`). A comment after code on
+--- under the other with no line between and beginning in one column: a
+--- comment of several lines, or several of one line each (`//`, `--`,
+--- `#`). A comment after code on
 --- its line is no part of a run, nor is a first line that says what runs
 --- the file (`#!`).
 local function comment_runs(buf, parser, lang)
@@ -156,10 +161,12 @@ local function comment_runs(buf, parser, lang)
     local last = c.ecol == 0 and "" or (lines[c.e + 1] or ""):sub(c.ecol + 1)
     local whole = first:sub(1, c.scol):match("^%s*$") and last:match("^%s*$")
     if whole and not (c.s == 0 and first:sub(1, 2) == "#!") then
-      if run and c.s == run.e + 1 then
+      -- (one under the other: beginning in the same column. A deeper
+      -- comment may end a block that the one under it stands outside.)
+      if run and c.s == run.e + 1 and c.scol == run.scol then
         run.e = c.e
       elseif not (run and c.s <= run.e) then -- (not a comment inside the one before)
-        run = { s = c.s, e = c.e }
+        run = { s = c.s, e = c.e, scol = c.scol }
         runs[#runs + 1] = run
       end
     end

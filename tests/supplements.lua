@@ -250,6 +250,12 @@ lib.run(function(t)
   buf = open("c", { F, { 0, 1, "comment" }, { 15, 16, "comment" } }, commented)
   check("a run the server folds otherwise is left as the server has it", known(), "1..2 5..18 7..8 10..12 16..17")
 
+  -- (one under the other: comment lines that begin in different columns
+  -- are no run. In a language of indentation the deeper one ends a block
+  -- and the other stands outside it.)
+  buf = open("c", { { 0, 3 } }, { "int g(void) {", "    // deep", "  // and less deep", "  return 0;", "}" })
+  check("comment lines that begin in different columns are no run", known(), "1..5")
+
   -- (only a run: a region of another kind that holds a comment of the
   -- server's is added as ever)
   buf = open("c", { { 1, 2, "comment" } }, { "#ifdef A", "// one", "// two", "#endif", "int x;" })
@@ -279,7 +285,7 @@ lib.run(function(t)
   local as_lua = known()
   vim.cmd("noautocmd setlocal filetype=vim")
   require("crease.server").apply(buf, require("crease.state").states[buf])
-  check("a text read as Lua, then told to be Vim script: its comments are read anew, and there are none", {
+  check("a text read as Lua, then told to be Vim script: at its next answer the comments are read anew, and are none", {
     as_lua,
     known(),
   }, { "1..2 4..6", "4..6" })
@@ -541,8 +547,10 @@ lib.run(function(t)
   -- (a server that folds comes to the buffer and goes again: while it is
   -- there its regions are added to, and when it has gone the file is the
   -- syntax tree's to fold as before)
+  -- (it names the else, which the tree's own queries here do not: the
+  -- else is a region then, and the if with it a chain)
   local comer = standin.new()
-  comer.ranges = standin.ranges({ { 7, 8 } })
+  comer.ranges = standin.ranges({ { 9, 10 } })
   comer.attach(vim.api.nvim_get_current_buf())
   settle()
   local with_it = known()
@@ -555,7 +563,24 @@ lib.run(function(t)
     with_it,
     known(),
     ranges.has(0),
-  }, { "1..2 3..5 7..14 8..10", "1..2 3..5 7..14 8..10", true })
+  }, { "1..2 3..5 7..14 8..12 8..10 10..12", "1..2 3..5 7..14 8..10", true })
+  -- (a fold closed in such a file is kept with the file, and closed again
+  -- when the file is next read: at its first rebuild, which waits for a
+  -- window to show it, with the imports)
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 9, 0 })
+  ranges.toggle()
+  local left_closed = closed()
+  vim.cmd("silent write | bwipeout")
+  vim.cmd.edit(vim.fn.fnameescape(own))
+  vim.wait(3000, function()
+    return closed() == "1..2 8..10"
+  end, 20)
+  check("a fold closed in a file its tree folds, the file read again: closed again, beside the imports", {
+    left_closed,
+    closed(),
+  }, { "8..10", "1..2 8..10" })
+  vim.cmd("normal! zR")
   crease.setup({ languages = { c = { treesitter = { nodes = "(function_definition) @e" } } } })
   settle()
   check("told no longer to fold a file by themselves, the regions are none: Neovim's own folds", ranges.has(0), false)

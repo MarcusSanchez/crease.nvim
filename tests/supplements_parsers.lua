@@ -224,7 +224,7 @@ lib.suite({}, function(t)
     "  int f() {", --      5  the server's: 5..7
     "    return 1;", --    6
     "  }", --              7
-    "", --                 8
+    "  // of the family", -- 8  a comment over the next label is that label's, not this section's
     "protected:", --       9  nothing under it: no region
     "private:", --        10  10..12
     "  int a;", --        11

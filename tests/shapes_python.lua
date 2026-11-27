@@ -86,6 +86,15 @@ lib.suite({ server = "ruff", dir = "python", file = "main.py", timeout = 90000 }
 
   -- A change: the regions are read again a moment after it, with no
   -- server to say so, and what was closed is closed still.
+  local function every()
+    local out = {}
+    for _, r in ipairs(ranges.ranges(0)) do
+      out[#out + 1] = r[1] .. ".." .. r[2]
+    end
+    table.sort(out)
+    return table.concat(out, " ")
+  end
+  local as_read = every()
   s.fold(42)
   vim.api.nvim_buf_set_lines(
     0,
@@ -106,7 +115,7 @@ lib.suite({ server = "ruff", dir = "python", file = "main.py", timeout = 90000 }
   vim.cmd("silent undo")
   t.wait(ranges.pause + 400)
   vim.cmd("normal! zR")
-  check("and undone: the regions as they were", ranges.ranges(0)[1], { 1, 6 })
+  check("and undone: every region as it was", { every() == as_read, #as_read > 100 }, { true, true })
 
   -- Switched off, the file is Neovim's own to fold by its fold query (the
   -- whole if is one fold there); switched on again, the regions are back.
@@ -186,6 +195,16 @@ lib.suite({ server = "ruff", dir = "python", file = "main.py", timeout = 90000 }
     "", --                                                47
     'if __name__ == "__main__":', --                      48
     "    wrapped_call()", --                              49
+    "", --                                                50
+    "", --                                                51
+    "def noted(a):", --                                   52
+    "    if a:", --                                       53
+    "        x = 1", --                                   54
+    "        # a note that ends the branch", --           55
+    "    # and one over the elif, less deep", --          56
+    "    elif a is None:", --                             57
+    "        pass", --                                    58
+    "    return 1", --                                    59
   })
   check("the file is folded by its regions, with no ranges from a server", {
     ranges.has(buf),
@@ -205,7 +224,20 @@ lib.suite({ server = "ruff", dir = "python", file = "main.py", timeout = 90000 }
   s.shape("a while with an else: its body", 43, "42..43", "        while True: ...")
   s.shape("and its else, by itself", 45, "44..45", "        else: ...")
   s.shape("a main guard", 49, "48..49", 'if __name__ == "__main__": ...')
-  local _, unsound, count = s.sweep()
-  check("every fold line of the file reads as what is in the buffer", { count > 8, unsound }, { true, {} })
+  -- (two comment lines of different depths, the first a branch's last
+  -- line: no run of the two, which would be a second branch to the if)
+  s.shape("a branch whose last line is a comment, a less deep comment under it", 54, "53..55", "    if a: ...")
+  s.shape("its elif", 58, "57..58", "    elif a is None: ...")
+  s.fold(54)
+  vim.api.nvim_win_set_cursor(0, { 54, 0 })
+  ranges.close()
+  check("closed once more from the closed branch: the function, and no fold of the two comments", s.span(52), "52..59")
+  vim.cmd("normal! zR")
+  local unclosed, unsound, count = s.sweep()
+  check("every region of the file closes on its own lines, and its fold line reads as what is in the buffer", {
+    count > 8,
+    unclosed,
+    unsound,
+  }, { true, {}, {} })
   done(buf, "more.py")
 end)
