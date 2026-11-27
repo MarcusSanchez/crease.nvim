@@ -65,7 +65,7 @@ lib.run(function(t)
     cpp.sections,
     c.sections,
     (pcall(vim.treesitter.query.parse, "c", c.nodes)),
-  }, { true, true, "(access_specifier) @e", nil, true })
+  }, { true, true, "(field_declaration_list (access_specifier) @e)", nil, true })
   local tsx = supplement("tsx")
   t.check("tsx: JSX elements, and no runs", { tsx.nodes:find("jsx_element", 1, true) ~= nil, tsx.runs }, { true })
   t.check("javascript is tsx", supplement("javascript") == tsx, true)

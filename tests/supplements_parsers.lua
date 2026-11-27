@@ -235,12 +235,18 @@ lib.suite({}, function(t)
     "private:", --        16  16..17
     "  int y;", --        17
     "};", --              18
+    "class D", --         19
+    "    : public B<", -- 20  the same word in a list of bases heads no section
+    "          int,", --  21
+    "          int> {", -- 22  the server's: 22..24
+    "  int v;", --        23
+    "};", --              24
   }
-  if open("tree.cpp", "cpp", { { 0, 11 }, { 4, 5 }, { 13, 16 } }, class) then
+  if open("tree.cpp", "cpp", { { 0, 11 }, { 4, 5 }, { 13, 16 }, { 21, 22 } }, class) then
     check(
-      "c++: each section of a class or a struct is a region",
+      "c++: each section of a class or a struct is a region, and a base's `public` heads none",
       spans(ranges.ranges(0)),
-      "1..13 3..7 5..7 10..12 14..18 16..17"
+      "1..13 3..7 5..7 10..12 14..18 16..17 22..24"
     )
     local function reads(lnum)
       return (vim.fn.foldtextresult(lnum):gsub("%s+$", ""))

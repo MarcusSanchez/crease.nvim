@@ -291,13 +291,20 @@ local function apply(buf, st)
   if #ranges > 0 or M.alone(buf) then
     -- (a run of comment lines is the server's where the server folds any
     -- of its lines as a comment: its way, and no second fold beside it)
-    local theirs = vim.tbl_filter(function(r)
-      return r.kind == "comment"
-    end, ranges)
+    local theirs = {} ---@type table<integer, true> the rows the server folds as comments
+    for _, r in ipairs(ranges) do
+      if r.kind == "comment" then
+        for row = r.startLine, r.endLine do
+          theirs[row] = true
+        end
+      end
+    end
     for _, r in ipairs(treesitter_ranges(buf, st)) do
       local folded = false
-      for _, c in ipairs(r.kind == "comment" and theirs or {}) do
-        folded = folded or (c.startLine <= r.endLine and c.endLine >= r.startLine)
+      if r.kind == "comment" then
+        for row = r.startLine, r.endLine do
+          folded = folded or theirs[row] == true
+        end
       end
       if not folded then
         ranges[#ranges + 1] = r

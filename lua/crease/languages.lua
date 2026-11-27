@@ -179,7 +179,8 @@ supplements.c = {
 supplements.cpp = {
   nodes = supplements.c.nodes,
   runs = supplements.c.runs,
-  sections = "(access_specifier) @e",
+  -- (in the body of a class: the same word stands in a list of bases)
+  sections = "(field_declaration_list (access_specifier) @e)",
 }
 -- No server folds Python (pyright and ruff give no folding ranges). Its
 -- blocks have no line that closes them, so no two branches share a line,
