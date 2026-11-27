@@ -803,6 +803,33 @@ lib.run(function(t)
     chain(three, 2, "zc", 4, "zc", "/y<CR>", idle),
     chain(three, 2, "zc", 4, "zc", "/y<CR>", idle, "8G", idle),
   }, { "4:2 1..3 if a { ... } else if b {", "8:2 1..5 if a { ... } else if b { ... } else {" })
+  -- A command of Vim's own closes by line or by level and asks no
+  -- region: in a branch that is not the first it closes what is left of
+  -- the branch, its first line being its neighbour's. As that is drawn
+  -- the branch takes its first line, and reads as by the plugin's key.
+  local pair = { "if a {", "  x", "} else {", "  y", "}", "after" }
+  local function own(command)
+    return { ("vim.cmd('normal! %s') vim.cmd('redraw') vim.wait(60, function() return false end)"):format(command) }
+  end
+  check("Vim's own zc in a branch that is not the first: the branch whole, from its own first line", {
+    chain(three, 6, own("zc")),
+    chain(three, 4, own("zc")),
+    chain(three, 2, own("zc")), -- (the first branch has its first line: as it was)
+  }, {
+    "6:0 5..7 } else { ... }",
+    "4:0 3..5 } else if b { ... } else {",
+    "2:0 1..3 if a { ... } else if b {",
+  })
+  check("Vim's own za beside a branch the plugin's key closed: both closed, each from its own first line", {
+    chain(pair, 2, "zc", 4, own("za")),
+    chain(three, 2, "zc", 6, own("za")),
+  }, {
+    "4:0 1..2 if a { ... | 3..5 } else { ... }",
+    "6:0 1..3 if a { ... } else if b { | 5..7 } else { ... }",
+  })
+  check("every fold closed by zM, then the chain opened by zo: its branches closed, none reading from a statement", {
+    chain(three, own("zM"), 1, own("zo")),
+  }, { "1:0 1..2 if a { ... | 3..7 } else if b { ... } else { ... }" })
   check("typed: the two middle branches of four: one fold of the two, the first and the last open", {
     chain(four, 4, "zc", 6, "zc"),
     chain(four, 6, "zc", 4, "zc"),

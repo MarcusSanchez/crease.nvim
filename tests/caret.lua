@@ -785,7 +785,10 @@ lib.run(function(t)
   -- x with no caret is on the character the cursor's place stands for:
   -- the fold line's first, for a cursor on a hidden line
   vim.cmd("normal! zR")
-  assert(require("crease.folds").close_exact(1, 4), "no fold of the signature")
+  -- (asked for as the fold key asks: the body, closed by Vim's own zc
+  -- above, had taken the line it shares with the signature)
+  local first, last = require("crease.ranges").fold(0, vim.api.nvim_get_current_win(), 0, 3)
+  assert(first == 1 and last == 4 and require("crease.folds").close_exact(first, last), "no fold of the signature")
   vim.api.nvim_win_set_cursor(0, { 2, 3 })
   caret.cell_at(vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf(), 1)
   press("x")

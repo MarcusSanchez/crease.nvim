@@ -81,6 +81,72 @@ function M.settle()
   end
 end
 
+--- The folds that are what is left of a range, noted for a window as
+--- their fold lines were asked for: the ranges they are left of.
+local leftovers = {} ---@type table<integer, { buf: integer, [integer]: crease.Range }>
+
+--- A fold line is asked for, of the lines first..last (1-based). Where
+--- they are what is left of a range whose first line its neighbour holds
+--- (the body of an else and its brace, the `} else {` line being the
+--- if's), a command of Vim's own has closed them: by line, by level, in
+--- any way that asks no region. A moment later the range takes its first
+--- line, as it would have for the plugin's key, and reads `} else { ...
+--- }`; a neighbour that was closed stays closed, a line shorter. (A
+--- moment later: no fold may be changed while a fold line is asked for.
+--- And all that were noted in one pass.)
+function M.leftover(win, buf, first, last)
+  local st = states[buf]
+  if not (st and st.levels) or state.typing() then
+    return
+  end
+  local of
+  for _, r in ipairs(st.ranges) do
+    if r.e == last - 1 and r.s == first - 1 then
+      return -- a range's own lines
+    elseif r.e == last - 1 and r.s == first - 2 and not r.joined then
+      of = r
+    end
+  end
+  if not of then
+    return
+  end
+  local noted = leftovers[win]
+  if not noted then
+    noted = { buf = buf }
+    leftovers[win] = noted
+    vim.schedule(function()
+      leftovers[win] = nil
+      if not (api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == noted.buf and states[noted.buf] == st) then
+        return
+      end
+      api.nvim_win_call(win, function()
+        local again = {} ---@type integer[][] the folds to close once the levels are new
+        for _, r in ipairs(noted) do
+          local closed = vim.fn.foldclosed(r.s + 2) == r.s + 2 and vim.fn.foldclosedend(r.s + 2) == r.e + 1
+          if closed and st.owners[r.s] ~= "start" then
+            local held = vim.fn.foldclosed(r.s + 1)
+            if held ~= -1 and vim.fn.foldclosedend(r.s + 1) == r.s + 1 then
+              again[#again + 1] = { held, r.s }
+            end
+            st.owners[r.s] = "start"
+            again[#again + 1] = { r.s + 1, r.e + 1 }
+          end
+        end
+        if #again > 0 then
+          relevel(st)
+          foldupdate(noted.buf)
+          for _, fold in ipairs(again) do
+            if fold[2] > fold[1] then
+              folds.close_exact(fold[1], fold[2])
+            end
+          end
+        end
+      end)
+    end)
+  end
+  noted[#noted + 1] = of
+end
+
 --- Make the fold for the range at rows s..e in the window: claim its shared
 --- rows (so it reads `if x { ... } else {`, or `} else { ... }`), unless a
 --- neighbour holding one is already closed: then the two are one fold,

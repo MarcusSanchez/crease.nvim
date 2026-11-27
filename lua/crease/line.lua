@@ -24,6 +24,7 @@ M.caret = nil
 M.labels = nil
 
 local build = require("crease.line.build")
+local toggle = require("crease.toggle")
 local draw = require("crease.line.draw")
 local tree = require("crease.line.tree")
 local unparsed = tree.unparsed
@@ -99,6 +100,9 @@ end
 function M.text()
   local buf, win = vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_win()
   local chunks = M.build(buf, vim.v.foldstart, vim.v.foldend)
+  -- (lines that are what is left of a region, closed by a command of
+  -- Vim's own: put right by region, a moment later)
+  toggle.leftover(win, buf, vim.v.foldstart, vim.v.foldend)
   local cell, shift ---@type integer?, integer?
   if M.caret then
     cell, shift = M.caret(win, buf, vim.v.foldstart)
