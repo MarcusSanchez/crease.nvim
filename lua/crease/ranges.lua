@@ -52,9 +52,15 @@ function M.ranges(buf)
   if not (st and st.levels) then -- (ranges kept while someone types fold nothing yet)
     return nil
   end
-  return vim.tbl_map(function(r)
-    return { r.s + 1, r.e + 1 }
-  end, st.ranges)
+  -- (the server's: not the folds the toggle makes of a run of them)
+  return vim.tbl_map(
+    function(r)
+      return { r.s + 1, r.e + 1 }
+    end,
+    vim.tbl_filter(function(r)
+      return not r.joined
+    end, st.ranges)
+  )
 end
 
 --- The server's fold kind ("imports", "comment", "region") for the fold
@@ -289,6 +295,8 @@ function M.setup()
       treesitter[ev.buf] = nil
     end,
   })
+  -- (a fold the toggle made of a run of branches, opened since: gone)
+  api.nvim_create_autocmd("SafeState", { group = expression, callback = toggle.settle })
   -- Vim does not work an expression's folds out again when Insert mode is
   -- left, as it does those of its own indent method: a line typed in
   -- keeps the level it had while it was blank, or has none. Where the

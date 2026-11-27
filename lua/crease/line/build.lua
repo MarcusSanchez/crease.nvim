@@ -453,7 +453,10 @@ local function tail(f, lnum, line)
     -- (and what follows it on the line is shown as after a bracket:
     -- `</div>;`, `</>}`, `>text</a>`)
     local indent = #f.foot:match("^%s*")
-    vim.list_extend(chunks, between((highlighted(f.buf, f.last, f.foot)), indent + 1, indent + #closers))
+    for _, c in ipairs(between((highlighted(f.buf, f.last, f.foot)), indent + 1, indent + #closers)) do
+      c[7] = true -- (the end of what the fold hides, as any closer is)
+      chunks[#chunks + 1] = c
+    end
     after_closers(f, closers, rest)
     return chunks
   end

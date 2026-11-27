@@ -168,7 +168,13 @@ lib.suite({ server = "zls", dir = "zig", file = "src/main.zig", timeout = 90000 
   s.fold(25)
   s.fold(27)
   check(
-    "if, then else if: the whole chain",
+    "if, then else if: the two are one fold, and the else is left open",
+    s.span(25) .. " " .. s.text(24),
+    "24..28     if (n > 10) { ... } else if (n > 5) { ... } else {"
+  )
+  s.fold(29)
+  check(
+    "and the else after them: the whole chain",
     s.span(25) .. " " .. s.text(24),
     "24..30     if (n > 10) { ... } else if (n > 5) { ... } else { ... }"
   )

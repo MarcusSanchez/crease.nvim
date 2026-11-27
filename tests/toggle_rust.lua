@@ -78,8 +78,9 @@ lib.suite({ server = "rust_analyzer", dir = "rust", file = "src/lib.rs", timeout
   -- two of the three, in every order. rust-analyzer names the whole chain
   -- as well as its branches; the folds are the ones Go has all the same
   -- (tests/toggle_go.lua), and no two of them cross
-  check("if, else if: the whole chain", toggled(28, 30), "27..33")
-  check("else if, if: the whole chain", toggled(30, 28), "27..33")
+  check("if, else if: the two are one fold, and the else is left open", toggled(28, 30), "27..31")
+  check("else if, if: the same", toggled(30, 28), "27..31")
+  check("if, else if, else: the whole chain", toggled(28, 30, 32), "27..33")
   check("else if, else: the chain of the last two", toggled(30, 32), "29..33")
   check("else, else if: the chain of the last two", toggled(32, 30), "29..33")
 end)

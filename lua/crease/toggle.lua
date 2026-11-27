@@ -13,7 +13,7 @@ local foldupdate = windows.foldupdate
 local function range_at(st, row)
   local best
   for _, r in ipairs(st.ranges) do
-    if r.s <= row and row <= r.e then
+    if r.s <= row and row <= r.e and not r.joined then
       local starts = r.s == row
       if not best or (starts and best.s ~= row) or (starts == (best.s == row) and r.e - r.s < best.e - best.s) then
         best = r
@@ -27,18 +27,83 @@ end
 local function parent_of(st, r)
   local best
   for _, p in ipairs(st.ranges) do
-    if p.s <= r.s and r.e <= p.e and (p.s < r.s or p.e > r.e) and (not best or p.e - p.s < best.e - best.s) then
+    local around = p.s <= r.s and r.e <= p.e and (p.s < r.s or p.e > r.e) and not p.joined
+    if around and (not best or p.e - p.s < best.e - best.s) then
       best = p
     end
   end
   return best
 end
 
+--- Whether the rows s..e are a run of ranges each of which ends on the
+--- line the next begins on: some branches of a chain, one after another.
+local function run(st, s, e)
+  for _, x in ipairs(st.ranges) do
+    if x.s == s and not x.joined and x.e < e and x.e > x.s then
+      for _, y in ipairs(st.ranges) do
+        if y.s == x.e and not y.joined and y.e > y.s and (y.e == e or run(st, y.s, e)) then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
+--- Whether a fold made of a run of branches is of use still, in some
+--- window: closed, or inside a closed fold, or open for a visit only.
+local function held(buf, j)
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+    local used = api.nvim_win_call(win, function()
+      local first = vim.fn.foldclosed(j.s + 1)
+      return first ~= -1 and first <= j.s + 1 and vim.fn.foldclosedend(j.s + 1) >= j.e + 1
+    end)
+    for _, v in ipairs(not used and folds.visiting and folds.visiting(win) or {}) do
+      used = used or (v.start <= j.s + 1 and v.stop >= j.e + 1)
+    end
+    if used then
+      return true
+    end
+  end
+  return false
+end
+
+--- Drop the folds made of a run of branches that no window holds closed
+--- any more: the range each stood in the way of is a fold again.
+local function prune(buf, st)
+  local kept = vim.tbl_filter(function(r)
+    return not r.joined or held(buf, r)
+  end, st.ranges)
+  st.joins = false
+  for _, r in ipairs(kept) do
+    st.joins = st.joins or r.joined == true
+  end
+  if #kept < #st.ranges then
+    st.ranges = kept
+    relevel(st)
+    foldupdate(buf)
+  end
+end
+
+--- When Vim is idle: a fold made of a run of branches that has been
+--- opened is gone, as soon as it is (the toggle would drop it at its next
+--- call; until then the commands that close by level would count it).
+function M.settle()
+  local buf = api.nvim_get_current_buf()
+  local st = states[buf]
+  if st and st.joins and st.levels and api.nvim_get_mode().mode == "n" then
+    prune(buf, st)
+  end
+end
+
 --- Make the fold for the range at rows s..e in the window: claim its shared
 --- rows (so it reads `if x { ... } else {`, or `} else { ... }`), unless a
---- neighbour holding one is already closed: then the chain they both
---- belong to is the fold. Returns the 1-based lines of the fold to close,
---- or nil when the buffer has no server folds or no such range.
+--- neighbour holding one is already closed: then the two are one fold,
+--- the branch and its closed neighbour and no more of their chain (`if a
+--- { ... } else if b { ... } else {`, the else open). Rows that are no
+--- range but a run of a chain's branches are made a fold of. Returns the
+--- 1-based lines of the fold to close, or nil when the buffer has no
+--- server folds or no such range.
 ---@return integer? start, integer? stop
 function M.fold(buf, win, s, e)
   if buf == 0 then
@@ -48,12 +113,19 @@ function M.fold(buf, win, s, e)
   if not (st and st.levels) then
     return
   end
+  prune(buf, st)
   local r
   for _, x in ipairs(st.ranges) do
     if x.s == s and x.e == e then
       r = x
       break
     end
+  end
+  if not r and run(st, s, e) then
+    r = { s = s, e = e, joined = true }
+    st.ranges[#st.ranges + 1], st.joins = r, true
+    relevel(st)
+    foldupdate(buf)
   end
   if not r then
     return
@@ -67,7 +139,7 @@ function M.fold(buf, win, s, e)
       shared[r.e] = "end"
     end
   end
-  local blocked = false
+  local blocked, first, last = false, r.s, r.e
   api.nvim_win_call(win, function()
     for row in pairs(shared) do
       local closed = vim.fn.foldclosed(row + 1)
@@ -77,11 +149,19 @@ function M.fold(buf, win, s, e)
         -- that row
         local cs, ce = closed - 1, vim.fn.foldclosedend(row + 1) - 1
         local contains, inside = cs <= r.s and ce >= r.e, cs >= r.s and ce <= r.e
-        blocked = blocked or not (contains or inside)
+        if not (contains or inside) then
+          blocked, first, last = true, math.min(first, cs), math.max(last, ce)
+        end
       end
     end
   end)
   if blocked then
+    -- the fold of the two: a range where there is one (the chain whole,
+    -- a branch with those after it), else one made of the run of them
+    local start, stop = M.fold(buf, win, first, last)
+    if start then
+      return start, stop
+    end
     local p = parent_of(st, r)
     if not p then
       return

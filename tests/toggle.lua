@@ -92,6 +92,20 @@ lib.run(function(t)
   for _, r in ipairs(ranges.ranges(0)) do
     is_range[r[1] .. ".." .. r[2]] = true
   end
+  -- and every run of regions each of which ends on the line the next
+  -- begins on: some branches of a chain, closed as one fold
+  local is_run = {}
+  local function runs(first, ended)
+    for _, r in ipairs(ranges.ranges(0)) do
+      if r[1] == ended and not is_run[first .. ".." .. r[2]] then
+        is_run[first .. ".." .. r[2]] = true
+        runs(first, r[2])
+      end
+    end
+  end
+  for _, r in ipairs(ranges.ranges(0)) do
+    runs(r[1], r[2])
+  end
   --- Toggle with the cursor on each of the lines in turn, from everything
   --- open; what is closed after the last.
   local function toggled(...)
@@ -152,8 +166,9 @@ lib.run(function(t)
   check("nor one around it", toggled(15, 15, 13), "12..14")
 
   -- three branches, in every order
-  check("if, else if: the whole chain", toggled(6, 8), "5..11")
-  check("else if, if: the whole chain", toggled(8, 6), "5..11")
+  check("if, else if: the two are one fold, and the else is left open", toggled(6, 8), "5..9")
+  check("else if, if: the same", toggled(8, 6), "5..9")
+  check("if, else if, else: the whole chain", toggled(6, 8, 10), "5..11")
   check("if, else: they share no line, and fold side by side", toggled(6, 10), "5..7 9..11")
   check("else, if: side by side", toggled(10, 6), "5..7 9..11")
   check("else if, else: the chain of the last two, the if left open", toggled(8, 10), "7..11")
@@ -371,8 +386,8 @@ lib.run(function(t)
       end
       return "nothing closed around the cursor"
     end
-    if not is_range[spans({ new })] then
-      return "what closed is no region, shared lines and all: " .. spans({ new })
+    if not (is_range[spans({ new })] or is_run[spans({ new })]) then
+      return "what closed is no region, shared lines and all, and no run of a chain's branches: " .. spans({ new })
     end
     for _, f in ipairs(before) do
       if not holds(after, f) and not inside(f, new) then
@@ -654,6 +669,122 @@ lib.run(function(t)
     },
     { "4:6 [4..5]", "11:4 [11..12]", "2:2 [2..7]", "4:6 [4..5]", "2:1 [2..4]", "1:0 [1..3]" }
   )
+  -- A chain of more than two branches: a branch folded beside a closed
+  -- neighbour makes one fold of the two, and takes no third along. (The
+  -- steps: a number puts the cursor on that line, a string is typed.)
+  local three = { "if a {", "  x", "} else if b {", "  y", "} else {", "  z", "}", "after" }
+  local four = { "if a {", "  x", "} else if b {", "  y", "} else if c {", "  z", "} else {", "  w", "}", "after" }
+  local function chain(lines, ...)
+    session.typed("<Esc>")
+    local served = lines.served or {}
+    for row = 0, lines.served and -1 or #lines - 3, 2 do
+      served[#served + 1] = { row, row + 1 }
+    end
+    session.lua("Served(...)", vim.list_slice(lines), served)
+    for _, step in ipairs({ ... }) do
+      if type(step) == "number" then
+        session.lua("vim.api.nvim_win_set_cursor(0, { ..., 0 })", step)
+      elseif type(step) == "table" then
+        session.lua(step[1])
+      else
+        session.typed(step)
+      end
+    end
+    return session.lua([[
+      local out, l = {}, 1
+      while l <= vim.fn.line("$") do
+        local s = vim.fn.foldclosed(l)
+        if s ~= -1 then
+          out[#out + 1] = s .. ".." .. vim.fn.foldclosedend(l) .. " " .. vim.trim(vim.fn.foldtextresult(s))
+          l = vim.fn.foldclosedend(l) + 1
+        else
+          l = l + 1
+        end
+      end
+      local c = vim.api.nvim_win_get_cursor(0)
+      return c[1] .. ":" .. c[2] .. " " .. table.concat(out, " | ")
+    ]])
+  end
+  check("typed: the first branch closed, then the second: the two are one fold, and the third is left open", {
+    chain(three, 2, "zc", 4, "zc"),
+    chain(three, 4, "zc", 2, "zc"),
+    chain(three, 2, "za", 4, "za"),
+  }, {
+    "1:0 1..5 if a { ... } else if b { ... } else {",
+    "1:0 1..5 if a { ... } else if b { ... } else {",
+    "1:0 1..5 if a { ... } else if b { ... } else {",
+  })
+  check("typed: the third folded after them, the chain is closed whole; and the last two by themselves", {
+    chain(three, 2, "zc", 4, "zc", 6, "zc"),
+    chain(three, 6, "zc", 4, "zc"),
+    chain(three, 6, "zc", 4, "zc", 2, "zc"),
+  }, {
+    "1:0 1..7 if a { ... } else if b { ... } else { ... }",
+    "3:0 3..7 } else if b { ... } else { ... }",
+    "1:0 1..7 if a { ... } else if b { ... } else { ... }",
+  })
+  check("typed: the fold of two branches opened again: the one closed first is closed still", {
+    chain(three, 2, "zc", 4, "zc", "zo"),
+    chain(three, 4, "zc", 2, "zc", "zo"),
+  }, { "4:0 1..3 if a { ... } else if b {", "2:0 3..5 } else if b { ... } else {" })
+  check("typed: and with it open, the third branch folds by itself", {
+    chain(three, 2, "zc", 4, "zc", "zo", 6, "zc"),
+  }, { "5:0 1..3 if a { ... } else if b { | 5..7 } else { ... }" })
+  -- (whoever closes a fold by its lines asks for it first: what puts
+  -- back the folds kept from the last session, a snapshot's restore, the
+  -- caret after an insert. The lines of two branches are made a fold of.)
+  check("the fold of two branches is made for whoever asks for its lines, with everything open", {
+    chain(three, {
+      [[
+        local s, e = require("crease.ranges").fold(0, vim.api.nvim_get_current_win(), 0, 4)
+        require("crease.folds").close_exact(s, e)
+      ]],
+    }),
+    chain(three, { [[return require("crease.ranges").fold(0, vim.api.nvim_get_current_win(), 0, 3)]] }), -- (no run of branches)
+  }, { "1:0 1..5 if a { ... } else if b { ... } else {", "1:0 " })
+  -- (a new answer from the server: the folds are worked out again, and the
+  -- fold of two branches is among them still, a line further down)
+  check("typed: the server answers again for a text a line longer: the fold of two branches is closed still", {
+    chain(three, 2, "zc", 4, "zc", {
+      [[
+        Server.ranges = dofile(Here .. "/server.lua").ranges({ { 1, 2 }, { 3, 4 }, { 5, 6 } })
+        vim.api.nvim_buf_set_lines(0, 0, 0, false, { "top" })
+        vim.wait(600, function()
+          return false
+        end)
+      ]],
+    }),
+  }, { "2:0 2..6 if a { ... } else if b { ... } else {" })
+  -- (the fold of two branches is one for as long as a window holds it
+  -- closed. Opened, it is gone once Vim is idle; inside a closed fold it
+  -- is kept, and so it is while a search has it open for a visit.)
+  local inside = { "fn f() {", "if a {", "  x", "} else if b {", "  y", "} else {", "  z", "}", "}", "after" }
+  inside.served = { { 0, 7 }, { 1, 2 }, { 3, 4 }, { 5, 6 } }
+  local idle = { [[vim.api.nvim_exec_autocmds("SafeState", {})]] }
+  check("typed: closed inside the function closed around it, the fold of two branches is there when that is opened", {
+    chain(inside, 3, "zc", 5, "zc", 1, "zc", idle),
+    chain(inside, 3, "zc", 5, "zc", 1, "zc", idle, "zo", idle),
+  }, { "1:0 1..9 fn f() { ... }", "1:0 2..6 if a { ... } else if b { ... } else {" })
+  check("typed: a search that visits a match inside it leaves it one fold: closed again when the cursor goes", {
+    chain(three, 2, "zc", 4, "zc", "/y<CR>", idle),
+    chain(three, 2, "zc", 4, "zc", "/y<CR>", idle, "8G", idle),
+  }, { "4:2 1..3 if a { ... } else if b {", "8:2 1..5 if a { ... } else if b { ... } else {" })
+  check("typed: the two middle branches of four: one fold of the two, the first and the last open", {
+    chain(four, 4, "zc", 6, "zc"),
+    chain(four, 6, "zc", 4, "zc"),
+    chain(four, 2, "zc", 4, "zc", 6, "zc"),
+  }, {
+    "3:0 3..7 } else if b { ... } else if c { ... } else {",
+    "3:0 3..7 } else if b { ... } else if c { ... } else {",
+    "1:0 1..7 if a { ... } else if b { ... } else if c { ... } else {",
+  })
+  check("typed: $ and End on a chain of three closed branches open the last, and leave the first two one fold", {
+    chain(three, 2, "zc", 4, "zc", 6, "zc", "$"),
+    chain(three, 2, "zc", 4, "zc", 6, "zc", "<End>"),
+  }, {
+    "6:2 1..5 if a { ... } else if b { ... } else {",
+    "6:2 1..5 if a { ... } else if b { ... } else {",
+  })
   -- (what closes a fold is the end of what it hides, in whatever colour
   -- it is drawn: `$` and End on a line that ends in it open the fold, on
   -- a word that closes as on a bracket)
@@ -668,14 +799,18 @@ lib.run(function(t)
     local c = session.lua("return vim.api.nvim_win_get_cursor(0)")
     return ("%s, then %d:%d [%s]"):format(closed, c[1], c[2], session.lua("return Closed()"))
   end
-  check("typed: $ and End on a fold line that ends in a word that closes open the fold, as on a bracket", {
+  check("typed: $ and End on a fold line that ends in a word or a tag that closes open the fold, as on a bracket", {
     ends("lua", { "function f()", "  x()", "end", "y()" }, "$"),
     ends("lua", { "function f()", "  x()", "end", "y()" }, "<End>"),
     ends("c", { "void f() {", "  x();", "}", "y();" }, "$"),
+    ends("html", { "<a>", "  x", "</a>", "y" }, "$"), -- (and on a closing tag)
+    ends("html", { "<a>", "  x", "</a>", "y" }, "<End>"),
   }, {
     "1..3 function f() ... end, then 2:2 []",
     "1..3 function f() ... end, then 2:2 []",
     "1..3 void f() { ... }, then 2:2 []",
+    "1..3 <a> ... </a>, then 2:2 []",
+    "1..3 <a> ... </a>, then 2:2 []",
   })
   check("typed: on the fold's first line the caret stays on the cursor's character, in the indentation too", {
     from(two, all, 4, 2, "zc"),

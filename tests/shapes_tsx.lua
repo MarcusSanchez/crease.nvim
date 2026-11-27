@@ -277,7 +277,13 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
   s.fold(38)
   s.fold(41)
   check(
-    "try, then catch: the whole of try, catch and finally",
+    "try, then catch: the two are one fold, and finally is left open",
+    s.span(38) .. " " .. s.text(37),
+    "37..43   try { ... } catch (e) { ... } finally {"
+  )
+  s.fold(44)
+  check(
+    "and finally after them: the whole of try, catch and finally",
     s.span(38) .. " " .. s.text(37),
     "37..45   try { ... } catch (e) { ... } finally { ... }"
   )
@@ -294,7 +300,13 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
   s.fold(50)
   s.fold(52)
   check(
-    "if, then else if: the whole chain",
+    "if, then else if: the two are one fold, and the else is left open",
+    s.span(50) .. " " .. s.text(49),
+    "49..53   if (n > 10) { ... } else if (n > 5) { ... } else {"
+  )
+  s.fold(54)
+  check(
+    "and the else after them: the whole chain",
     s.span(50) .. " " .. s.text(49),
     "49..55   if (n > 10) { ... } else if (n > 5) { ... } else { ... }"
   )

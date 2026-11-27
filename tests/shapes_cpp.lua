@@ -179,7 +179,13 @@ lib.suite({ server = "clangd", dir = "cpp", file = "main.cpp", timeout = 90000 }
   s.fold(51)
   s.fold(53)
   check(
-    "try, then a catch: the whole of try and both catches",
+    "try, then a catch: the two are one fold, and the last catch is left open",
+    s.span(51) .. " " .. s.text(50),
+    "50..54     try { ... } catch (const std::runtime_error &e) { ... } catch (...) {"
+  )
+  s.fold(55)
+  check(
+    "and the last catch after them: the whole of try and both catches",
     s.span(51) .. " " .. s.text(50),
     "50..56     try { ... } catch (const std::runtime_error &e) { ... } catch (...) { ... }"
   )

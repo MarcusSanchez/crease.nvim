@@ -86,16 +86,27 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   check("Vim holds exactly the folds the ranges describe", wrong, {})
 
   -- The chains are folds too: a toggle on a branch beside a closed one
-  -- closes the chain they belong to.
+  -- makes one fold of the two, and on the last branch after them closes
+  -- the chain they belong to.
   vim.cmd("normal! zR")
   vim.api.nvim_win_set_cursor(0, { 16, 0 })
   ranges.toggle()
   check("a toggle on the if folds its branch, through `} else if`", closed(), "16..18")
   vim.api.nvim_win_set_cursor(0, { 19, 0 })
   ranges.toggle()
-  check("a toggle on the branch beside it folds the whole chain", closed(), "16..22")
+  check("a toggle on the branch beside it folds the two as one, the else left open", closed(), "16..20")
+  local two = folds.snapshot(buf)
+  vim.cmd("normal! zR")
+  folds.restore(buf, two)
+  check("and that fold comes back from a snapshot", closed(), "16..20")
+  vim.api.nvim_win_set_cursor(0, { 21, 0 })
+  ranges.toggle()
+  check("a toggle on the last branch after them folds the whole chain", closed(), "16..22")
   local chain = folds.snapshot(buf)
   vim.cmd("normal! zR")
+  -- (opened, the fold of two is a fold no more once Vim is idle: the
+  -- chain of the last two branches, which it stood in the way of, is)
+  vim.api.nvim_exec_autocmds("SafeState", {})
   -- `foldclose` closes the innermost open fold at a line, and a chain has
   -- no line of its own: it is reached another way (tests/chains.lua)
   check("a chain closes with its links open", { folds.close_exact(16, 22), closed() }, { true, "16..22" })

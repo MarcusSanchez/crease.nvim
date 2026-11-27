@@ -233,7 +233,9 @@ a line (`} else {` ends the if and starts the else), that is one of the two
 by Vim's count of levels, and not always the one meant. Four functions do
 what `za`, `zc`, `zA` and `zC` do, by region: the shared line goes to the
 region that is closed, so an else closes without its if; and where the
-neighbour that holds the line is closed already, the two close as one.
+neighbour that holds the line is closed already, the two close as one
+fold, and no more of their chain with them: an if closed and then its else
+if read `if a { ... } else if b { ... } else {`, the else open.
 setup() maps them to those four keys (|crease-keys|). For a mapping of your
 own they are on `require("crease.ranges")`:
 

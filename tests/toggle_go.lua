@@ -32,6 +32,21 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   for span in normalised:gmatch("%S+") do
     is_range[span] = true
   end
+  -- (and a run of regions each ending on the line the next begins on:
+  -- some branches of a chain, which close as one fold)
+  local function runs(first, ended)
+    for span in normalised:gmatch("%S+") do
+      local s, e = span:match("^(%d+)%.%.(%d+)$")
+      if tonumber(s) == ended and not is_range[first .. ".." .. e] then
+        is_range[first .. ".." .. e] = true
+        runs(first, tonumber(e))
+      end
+    end
+  end
+  for span in normalised:gmatch("%S+") do
+    local s, e = span:match("^(%d+)%.%.(%d+)$")
+    runs(tonumber(s), tonumber(e))
+  end
   --- The lines where Vim's fold level is not the fold expression's (lines
   --- marked as a fold's end apart: the mark names the shallowest fold
   --- ending there, Vim counts the deepest).
@@ -73,8 +88,9 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   check("Vim's folds agree with the fold expression", out_of_step(), {})
 
   -- two and three, in every order
-  check("if, else if: the whole chain", toggled(17, 19), "16..22")
-  check("else if, if: the whole chain", toggled(19, 17), "16..22")
+  check("if, else if: the two are one fold, and the else is left open", toggled(17, 19), "16..20")
+  check("else if, if: the same", toggled(19, 17), "16..20")
+  check("if, else if, else: the whole chain", toggled(17, 19, 21), "16..22")
   check("if, else: side by side", toggled(17, 21), "16..18 20..22")
   check("else, if: side by side", toggled(21, 17), "16..18 20..22")
   check("else if, else: the chain of the last two", toggled(19, 21), "18..22")

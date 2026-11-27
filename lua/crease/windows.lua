@@ -7,7 +7,6 @@ local M = {}
 local api = vim.api
 local expr = require("crease.expr")
 local folds = require("crease.folds")
-local normalise = require("crease.normalise")
 local state = require("crease.state")
 local states, relevel, typing = state.states, state.relevel, state.typing
 
@@ -171,7 +170,7 @@ local function reach(start, stop)
   end
   -- is it a fold at all, and how deep
   local depth, found = 0, false
-  for _, r in ipairs(normalise.resolve(st.ranges, st.owners)) do
+  for _, r in ipairs(state.resolved(st)) do
     if r.s <= start - 1 and r.e >= stop - 1 then
       depth = depth + 1
       found = found or (r.s == start - 1 and r.e == stop - 1)
