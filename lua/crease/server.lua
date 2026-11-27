@@ -141,18 +141,13 @@ local function apply(buf, st)
   end, st.ranges or {})
   st.ranges = normalise.shallow(normalise.normalize(ranges, lines, vim.bo[buf].filetype))
   -- (a fold made of a run of a chain's branches is kept while the answer
-  -- still has its first and its last: the toggle drops one no window
-  -- holds closed)
+  -- still has that run: the toggle drops one no window holds closed)
+  st.joins = false
   for _, j in ipairs(joined) do
-    local begins, ends = false, false
-    for _, r in ipairs(st.ranges) do
-      begins, ends = begins or r.s == j.s, ends or r.e == j.e
-    end
-    if begins and ends then
-      st.ranges[#st.ranges + 1] = j
+    if state.run(st.ranges, j.s, j.e) then
+      st.ranges[#st.ranges + 1], st.joins = j, true
     end
   end
-  st.joins = #joined > 0
   for _, r in ipairs(st.ranges) do
     local was = shown[r.s .. ":" .. r.e]
     r.fresh = (was == nil or was.fresh) and true or nil -- not there before, or not shown to Vim yet

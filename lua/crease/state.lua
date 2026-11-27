@@ -43,6 +43,23 @@ local function live(st)
   end, st.ranges)
 end
 
+--- Whether the rows s..e are a run of ranges each of which ends on the
+--- line the next begins on: some branches of a chain, one after another.
+--- A fold may be made of such a run (the toggle makes it).
+---@param ranges crease.Range[]
+local function run(ranges, s, e)
+  for _, x in ipairs(ranges) do
+    if x.s == s and not x.joined and x.e < e and x.e > x.s then
+      for _, y in ipairs(ranges) do
+        if y.s == x.e and not y.joined and y.e > y.s and (y.e == e or run(ranges, y.s, e)) then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
 --- The folds Vim is to hold: every shared row dealt to one of the two
 --- ranges that have it.
 ---@return crease.Range[]
@@ -68,6 +85,6 @@ local function typing()
 end
 
 M.states, M.of, M.relevel, M.typing = states, state_of, relevel, typing
-M.resolved = resolved
+M.resolved, M.run = resolved, run
 
 return M

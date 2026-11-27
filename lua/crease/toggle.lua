@@ -6,7 +6,7 @@ local api = vim.api
 local folds = require("crease.folds")
 local state = require("crease.state")
 local windows = require("crease.windows")
-local states, state_of, relevel = state.states, state.of, state.relevel
+local states, state_of, relevel, run = state.states, state.of, state.relevel, state.run
 local foldupdate = windows.foldupdate
 
 --- The smallest range holding the row, preferring one that starts on it.
@@ -33,21 +33,6 @@ local function parent_of(st, r)
     end
   end
   return best
-end
-
---- Whether the rows s..e are a run of ranges each of which ends on the
---- line the next begins on: some branches of a chain, one after another.
-local function run(st, s, e)
-  for _, x in ipairs(st.ranges) do
-    if x.s == s and not x.joined and x.e < e and x.e > x.s then
-      for _, y in ipairs(st.ranges) do
-        if y.s == x.e and not y.joined and y.e > y.s and (y.e == e or run(st, y.s, e)) then
-          return true
-        end
-      end
-    end
-  end
-  return false
 end
 
 --- Whether a fold made of a run of branches is of use still, in some
@@ -121,7 +106,7 @@ function M.fold(buf, win, s, e)
       break
     end
   end
-  if not r and run(st, s, e) then
+  if not r and run(st.ranges, s, e) then
     r = { s = s, e = e, joined = true }
     st.ranges[#st.ranges + 1], st.joins = r, true
     relevel(st)

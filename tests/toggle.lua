@@ -674,6 +674,12 @@ lib.run(function(t)
   -- steps: a number puts the cursor on that line, a string is typed.)
   local three = { "if a {", "  x", "} else if b {", "  y", "} else {", "  z", "}", "after" }
   local four = { "if a {", "  x", "} else if b {", "  y", "} else if c {", "  z", "} else {", "  w", "}", "after" }
+  -- (the three inside a function)
+  local within = { "fn f() {", "if a {", "  x", "} else if b {", "  y", "} else {", "  z", "}", "}", "after" }
+  within.served = { { 0, 7 }, { 1, 2 }, { 3, 4 }, { 5, 6 } }
+  -- (and the three with another block after them)
+  local beside = { "if a {", "  x", "} else if b {", "  y", "} else {", "  z", "}", "fn g() {", "  q", "}" }
+  beside.served = { { 0, 1 }, { 2, 3 }, { 4, 5 }, { 7, 8 } }
   local function chain(lines, ...)
     session.typed("<Esc>")
     local served = lines.served or {}
@@ -726,7 +732,12 @@ lib.run(function(t)
   check("typed: the fold of two branches opened again: the one closed first is closed still", {
     chain(three, 2, "zc", 4, "zc", "zo"),
     chain(three, 4, "zc", 2, "zc", "zo"),
-  }, { "4:0 1..3 if a { ... } else if b {", "2:0 3..5 } else if b { ... } else {" })
+    chain(three, 2, "zc", 4, "zc", "zo", { [[vim.api.nvim_exec_autocmds("SafeState", {})]] }), -- (and once Vim is idle)
+  }, {
+    "4:0 1..3 if a { ... } else if b {",
+    "2:0 3..5 } else if b { ... } else {",
+    "4:0 1..3 if a { ... } else if b {",
+  })
   check("typed: and with it open, the third branch folds by itself", {
     chain(three, 2, "zc", 4, "zc", "zo", 6, "zc"),
   }, { "5:0 1..3 if a { ... } else if b { | 5..7 } else { ... }" })
@@ -754,16 +765,39 @@ lib.run(function(t)
         end)
       ]],
     }),
-  }, { "2:0 2..6 if a { ... } else if b { ... } else {" })
+    -- (with another fold closed beside it: both are put back, and the
+    -- answer that no longer has the second branch takes the fold of two
+    -- with it)
+    chain(beside, 9, "zc", 2, "zc", 4, "zc", {
+      [[
+        Server.ranges = dofile(Here .. "/server.lua").ranges({ { 1, 2 }, { 3, 4 }, { 5, 6 }, { 8, 9 } })
+        vim.api.nvim_buf_set_lines(0, 0, 0, false, { "top" })
+        vim.wait(600, function()
+          return false
+        end)
+      ]],
+    }),
+    chain(three, 2, "zc", 4, "zc", {
+      [[
+        Server.ranges = dofile(Here .. "/server.lua").ranges({ { 0, 1 }, { 4, 5 } })
+        vim.api.nvim_buf_set_lines(0, 3, 4, false, { "  y2" })
+        vim.wait(600, function()
+          return false
+        end)
+      ]],
+    }),
+  }, {
+    "2:0 2..6 if a { ... } else if b { ... } else {",
+    "2:0 2..6 if a { ... } else if b { ... } else { | 9..11 fn g() { ... }",
+    "1:0 ",
+  })
   -- (the fold of two branches is one for as long as a window holds it
   -- closed. Opened, it is gone once Vim is idle; inside a closed fold it
   -- is kept, and so it is while a search has it open for a visit.)
-  local inside = { "fn f() {", "if a {", "  x", "} else if b {", "  y", "} else {", "  z", "}", "}", "after" }
-  inside.served = { { 0, 7 }, { 1, 2 }, { 3, 4 }, { 5, 6 } }
   local idle = { [[vim.api.nvim_exec_autocmds("SafeState", {})]] }
   check("typed: closed inside the function closed around it, the fold of two branches is there when that is opened", {
-    chain(inside, 3, "zc", 5, "zc", 1, "zc", idle),
-    chain(inside, 3, "zc", 5, "zc", 1, "zc", idle, "zo", idle),
+    chain(within, 3, "zc", 5, "zc", 1, "zc", idle),
+    chain(within, 3, "zc", 5, "zc", 1, "zc", idle, "zo", idle),
   }, { "1:0 1..9 fn f() { ... }", "1:0 2..6 if a { ... } else if b { ... } else {" })
   check("typed: a search that visits a match inside it leaves it one fold: closed again when the cursor goes", {
     chain(three, 2, "zc", 4, "zc", "/y<CR>", idle),
