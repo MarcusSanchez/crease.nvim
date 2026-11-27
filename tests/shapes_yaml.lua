@@ -12,6 +12,10 @@ lib.suite({ server = "yamlls", dir = "yaml", file = "config.yaml", timeout = 900
   check("folds come from yamlls", s.ranges(60000), true)
   check("the fold expression is the plugin's", vim.wo.foldexpr, "v:lua.require'crease'.foldexpr()")
 
+  -- (read from the syntax tree: where there is a parser for it)
+  if vim.treesitter.language.add("yaml") then
+    s.shape("a run of comment lines, which the server has no fold for", 2, "1..2", "# a comment ...")
+  end
   s.shape("a mapping", 5, "4..13", "server: ...")
   s.shape("a sequence under a key", 7, "6..8", "  ports: ...")
   s.shape("a mapping inside a mapping", 10, "9..13", "  tls: ...")

@@ -243,16 +243,18 @@ end
 
 --- What treesitter adds to a server's folds, if anything: what setup()
 --- was given for the buffer's filetype (false: nothing), or else what is
---- built in for the parser's language.
+--- built in for the parser's language. And whether it was switched off:
+--- then nothing is added at all, the comment runs that every language
+--- has added neither.
 ---@param parser? string the treesitter language, as `parser:lang()` names it
 ---@param filetype? string the buffer's
----@return crease.Supplement?
+---@return crease.Supplement?, boolean off
 function M.supplement(parser, filetype)
   local own = of(users(), filetype)
   if own and own.treesitter ~= nil then
-    return own.treesitter or nil
+    return own.treesitter or nil, own.treesitter == false
   end
-  return parser and supplements[parser] or nil
+  return parser and supplements[parser] or nil, false
 end
 
 --- The filetype's own way of drawing some folds, if it has one: a function

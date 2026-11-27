@@ -17,6 +17,9 @@ lib.suite({ server = "lua_ls", dir = "lua", file = "main.lua", timeout = 90000 }
   check("folds come from lua_ls", s.ranges(60000), true)
   check("the fold expression is the plugin's", vim.wo.foldexpr, "v:lua.require'crease'.foldexpr()")
 
+  -- (lua_ls folds a comment that documents a function or a class, and
+  -- no other: this run is the syntax tree's)
+  s.shape("a run of comment lines the server has no fold for", 5, "4..5", "--- Doc comment one ...")
   s.shape("a block comment", 9, "8..11", "--[[ ... ]]")
   s.shape("a table", 13, "12..18", "local config = { ... }")
   s.shape("a table inside it", 15, "14..17", "  items = { ... },")

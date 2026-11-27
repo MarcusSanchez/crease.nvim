@@ -42,7 +42,13 @@ lib.run(function(t)
   t.check("no filetype, no keywords", keywords(nil), nil)
 
   -- what treesitter adds to a server's folds, by parser
-  local supplement = require("crease.languages").supplement
+  -- (its first answer: the second says whether a filetype has them switched off)
+  local function supplement(parser, filetype)
+    return (require("crease.languages").supplement(parser, filetype))
+  end
+  local function off(parser, filetype)
+    return (select(2, require("crease.languages").supplement(parser, filetype)))
+  end
   local c = supplement("c")
   t.check("c: preprocessor conditionals as regions, #include runs as imports", {
     c.nodes,
@@ -185,6 +191,12 @@ lib.run(function(t)
     supplement("tsx", "typescriptreact") == tsx,
     supplement("c") == c,
   }, { "(compound_statement) @e", true, true, { query = "(comment) @e", kind = "comment" }, true, true })
+  t.check("switched off is told from none: for the comment runs every language has", {
+    off("cpp", "cpp"),
+    off("c", "c"),
+    off("go", "go"),
+    off("cpp"),
+  }, { true, false, false, false })
   crease.setup()
   t.check(
     "setup() again without them: what is built in",

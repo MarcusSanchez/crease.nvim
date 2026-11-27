@@ -404,6 +404,12 @@ knows them for a few:
   elements (the parsers `tsx` and `javascript`), the preprocessor's
   conditionals and runs of `#include` (`c` and `cpp`), and the bracketed
   regions of Gleam.
+- Runs of comment lines, in every language with a parser: two lines or
+  more that are comments whole, one under the other, are a fold wherever
+  a server's folds or the plugin's own regions fold the file. It reads as
+  its first line and dots, and is not closed by itself. A run the server
+  folds, all of it or a part, is the server's; a comment after code on
+  its line is no part of a run, nor is a first line `#!`.
 - The regions of a language that no server folds, read from its syntax
   tree: Python's (the parser `python`). A function, a class, a `with`, a
   `match` and each `case`; what brackets hold over several lines, a string
@@ -497,8 +503,8 @@ Each line is read by itself: a comment of several lines (`/*` to `*/`) and
 a string that goes on over lines are not known for what they are.
 
 `keywords` and `treesitter` may be false, for none: `languages = { c = {
-treesitter = false } }` leaves C to its server. A part that is not named
-stays as it is built in.
+treesitter = false } }` leaves C to its server, its runs of comment lines
+too. A part that is not named stays as it is built in.
 
 A language is named by the filetype of its files, as 'filetype' has it:
 `typescriptreact`, not `tsx`. Each filetype is said by itself: `bash` is

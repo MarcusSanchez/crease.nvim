@@ -30,6 +30,7 @@ lib.suite({ server = "ruff", dir = "python", file = "main.py", timeout = 90000 }
 
   s.shape("a run of imports", 2, "1..6", "import ...")
   s.shape("one import that wraps, inside the run", 4, "3..6", "from typing import ( ... )")
+  s.shape("a run of comment lines", 10, "9..10", "# a comment ...")
   s.shape("a class, from its own line", 11, "11..54", "class Tree: ...")
   s.shape("a doc string", 13, "12..14", '    """Doc string ... """')
   s.shape("a method", 17, "16..18", "    def __init__(self, value: int) -> None: ...")

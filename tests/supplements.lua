@@ -159,7 +159,7 @@ lib.run(function(t)
 
   -- a parser with nothing to add
   buf = open("lua", { { 0, 1 } }, { "local function f()", "  return 1", "end", "", "local t = {", "  1,", "}" })
-  check("a parser the plugin has no additions for: the server's regions alone", known(), "1..3")
+  check("a parser the plugin has no regions for, and a text with no comments: the server's alone", known(), "1..3")
 
   -- a query the installed parser does not know (a grammar older or newer
   -- than the one it was written for): nothing is added, and nothing breaks
@@ -171,6 +171,124 @@ lib.run(function(t)
   buf = open("c", { MAIN })
   languages.supplement = supplement
   check("a query its parser does not know adds nothing", known(), "13..18")
+
+  -- runs of comment lines --------------------------------------------------------------------------
+
+  -- (in any language with a parser: two lines or more that are comments
+  -- whole, one under the other, are a region, whether the server names
+  -- them or not)
+  local commented = {
+    "// one", --                     1  a run of three: 1..3
+    "// two", --                     2
+    "// three", --                   3
+    "", --                           4
+    "int f(void) {", --              5  the one region the server names: 5..18
+    "  int a = 1; // after code", -- 6  a comment after code is no part of a run
+    "  // inside one", --            7  a run of two: 7..8
+    "  // inside two", --            8
+    "  int b = 2;", --               9
+    "  /* a block", --              10  one comment of three lines: 10..12
+    "     of three", --             11
+    "   */", --                     12
+    "  int c = 3;", --              13
+    "  // alone", --                14  one line is no run
+    "  /* first */ int d = 4;", -- 15  nor is one before code
+    "  /* in a line */", --         16  a comment of one line and the next: 16..17
+    "  // and one under it", --     17
+    "}", --                         18
+    "// far", --                    19  a blank line between: no run
+    "", --                          20
+    "// apart", --                  21
+  }
+  local F = { 4, 16 }
+  local function reads(lnum)
+    return (vim.fn.foldtextresult(lnum):gsub("%s+$", ""))
+  end
+  buf = open("c", { F }, commented)
+  check(
+    "to the server's one region treesitter adds each run of lines that are comments whole",
+    known(),
+    "1..3 5..18 7..8 10..12 16..17"
+  )
+  check("a run is known as a comment, the function has no kind", {
+    ranges.kind(0, 1, 3),
+    ranges.kind(0, 7, 8),
+    ranges.kind(0, 10, 12),
+    ranges.kind(0, 16, 17),
+    ranges.kind(0, 5, 18),
+  }, { "comment", "comment", "comment", "comment" })
+  check("no run is closed as the file opens", closed(), "")
+  check("Vim holds each as a fold, and it reads as its first line with dots", {
+    folds.close_exact(1, 3),
+    folds.close_exact(7, 8),
+    folds.close_exact(10, 12),
+    folds.close_exact(16, 17),
+    closed(),
+    reads(1),
+    reads(7),
+    reads(10),
+    reads(16),
+  }, {
+    true,
+    true,
+    true,
+    true,
+    "1..3 7..8 10..12 16..17",
+    "// one ...",
+    "  // inside one ...",
+    "  /* a block ... */",
+    "  /* in a line */ ...",
+  })
+  vim.cmd("normal! zR")
+
+  -- a server that names them too (clangd stops a block comment a line
+  -- short of its end)
+  buf = open("c", { F, { 0, 2, "comment" }, { 6, 7, "comment" }, { 9, 10, "comment" } }, commented)
+  check("runs the server names too are there once", known(), "1..3 5..18 7..8 10..12 16..17")
+  -- (and one the server folds its own way is the server's: no second fold
+  -- around it or inside it)
+  buf = open("c", { F, { 0, 1, "comment" }, { 15, 16, "comment" } }, commented)
+  check("a run the server folds otherwise is left as the server has it", known(), "1..2 5..18 7..8 10..12 16..17")
+
+  -- (only a run: a region of another kind that holds a comment of the
+  -- server's is added as ever)
+  buf = open("c", { { 1, 2, "comment" } }, { "#ifdef A", "// one", "// two", "#endif", "int x;" })
+  check("a conditional around a comment the server folds is added all the same", known(), "1..4 2..3")
+
+  -- a language the plugin has no regions of its own for
+  buf = open("lua", { { 5, 7 } }, {
+    "-- one", --               1  a run: 1..2
+    "-- two", --               2
+    "", --                     3
+    "--- three", --            4  and another: 4..5
+    "--- four", --             5
+    "local function f()", --   6  the server's: 6..8
+    "  return 1 -- after", --  7
+    "end", --                  8
+  })
+  check(
+    "a parser the plugin has no regions for: its comment runs beside the server's regions",
+    known(),
+    "1..2 4..5 6..8"
+  )
+
+  -- a line added to a run
+  buf = open("c", { F }, commented)
+  vim.api.nvim_buf_set_lines(buf, 3, 3, false, { "// four" })
+  vim.wait(2000, function()
+    return known():find("1..4", 1, true) ~= nil
+  end, 5)
+  check(
+    "a comment line added under a run: the run is a line longer after the next answer",
+    known():match("^%S+"),
+    "1..4"
+  )
+
+  -- switched off with the language's other additions
+  crease.setup({ languages = { c = { treesitter = false } } })
+  buf = open("c", { F }, commented)
+  check("the additions switched off for C: no run, the server's region alone", known(), "5..18")
+  crease.setup()
 
   -- the imports closing ----------------------------------------------------------------------------
 

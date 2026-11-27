@@ -68,6 +68,76 @@ local function spanned_rows(buf, parser, lang, query_text)
   return out
 end
 
+--- What a comment is called in a syntax tree: each language has some of
+--- these and not the others.
+local comments = {
+  "comment",
+  "line_comment",
+  "block_comment",
+  "multiline_comment",
+  "doc_comment",
+  "documentation_comment",
+}
+
+--- A query for the language's comments, or false if it has none of the
+--- names above: kept for each language.
+local comment_queries = {} ---@type table<string, vim.treesitter.Query|false>
+local function comment_query(lang)
+  if comment_queries[lang] == nil then
+    local known = {}
+    for _, name in ipairs(comments) do
+      if pcall(vim.treesitter.query.parse, lang, ("(%s) @e"):format(name)) then
+        known[#known + 1] = ("(%s)"):format(name)
+      end
+    end
+    local ok, query = pcall(vim.treesitter.query.parse, lang, ("[%s] @e"):format(table.concat(known, " ")))
+    comment_queries[lang] = #known > 0 and ok and query or false
+  end
+  return comment_queries[lang]
+end
+
+--- The runs of lines that are comments whole, two lines or more, one
+--- under the other with no line between: a comment of several lines, or
+--- several of one line each (`//`, `--`, `#`). A comment after code on
+--- its line is no part of a run, nor is a first line that says what runs
+--- the file (`#!`).
+local function comment_runs(buf, parser, lang)
+  local query = comment_query(lang)
+  if not query then
+    return {}
+  end
+  local found = {}
+  for _, tree in ipairs(parser:trees()) do
+    for _, node in query:iter_captures(tree:root(), buf) do
+      local s, scol, e, ecol = node:range()
+      if ecol == 0 then
+        e = e - 1
+      end
+      found[#found + 1] = { s = s, e = e, scol = scol, ecol = ecol }
+    end
+  end
+  table.sort(found, function(a, b)
+    return a.s < b.s or (a.s == b.s and a.scol < b.scol)
+  end)
+  local runs, run = {}, nil
+  for _, c in ipairs(found) do
+    local first = api.nvim_buf_get_lines(buf, c.s, c.s + 1, false)[1] or ""
+    local last = c.ecol == 0 and "" or (api.nvim_buf_get_lines(buf, c.e, c.e + 1, false)[1] or ""):sub(c.ecol + 1)
+    local whole = first:sub(1, c.scol):match("^%s*$") and last:match("^%s*$")
+    if whole and not (c.s == 0 and first:sub(1, 2) == "#!") then
+      if run and c.s == run.e + 1 then
+        run.e = c.e
+      elseif not (run and c.s <= run.e) then -- (not a comment inside the one before)
+        run = { s = c.s, e = c.e }
+        runs[#runs + 1] = run
+      end
+    end
+  end
+  return vim.tbl_filter(function(r)
+    return r.e > r.s
+  end, runs)
+end
+
 --- Whether the buffer is in a language whose regions, read from its
 --- syntax tree, fold it where no server does.
 function M.alone(buf)
@@ -93,8 +163,8 @@ local function treesitter_ranges(buf, st)
     return {}
   end
   local lang = parser:lang()
-  local spec = languages.supplement(lang, vim.bo[buf].filetype)
-  if not spec then
+  local spec, off = languages.supplement(lang, vim.bo[buf].filetype)
+  if off then
     return {}
   end
   -- (what a tree adds follows from the text, the language whose tree it
@@ -107,23 +177,27 @@ local function treesitter_ranges(buf, st)
   end
   parser:parse(true)
   local out = {}
-  if spec.nodes then
-    for _, r in ipairs(captured_rows(buf, parser, lang, spec.nodes)) do
+  for _, r in ipairs(comment_runs(buf, parser, lang)) do
+    out[#out + 1] = { startLine = r.s, endLine = r.e, kind = "comment", whole = true }
+  end
+  local own = spec or {}
+  if own.nodes then
+    for _, r in ipairs(captured_rows(buf, parser, lang, own.nodes)) do
       if r.e > r.s then
         out[#out + 1] = { startLine = r.s, endLine = r.e, whole = true } -- (a node ends on its closer)
       end
     end
   end
-  if spec.spans then
-    for _, r in ipairs(spanned_rows(buf, parser, lang, spec.spans)) do
+  if own.spans then
+    for _, r in ipairs(spanned_rows(buf, parser, lang, own.spans)) do
       if r.e > r.s then
         out[#out + 1] = { startLine = r.s, endLine = r.e, whole = true }
       end
     end
   end
-  if spec.runs then
+  if own.runs then
     local runs, run = {}, nil
-    for _, r in ipairs(captured_rows(buf, parser, lang, spec.runs.query)) do
+    for _, r in ipairs(captured_rows(buf, parser, lang, own.runs.query)) do
       if run and r.s == run.e + 1 then
         run.e = r.e
       else
@@ -133,7 +207,7 @@ local function treesitter_ranges(buf, st)
     end
     for _, r in ipairs(runs) do
       if r.e > r.s then
-        out[#out + 1] = { startLine = r.s, endLine = r.e, kind = spec.runs.kind, whole = true }
+        out[#out + 1] = { startLine = r.s, endLine = r.e, kind = own.runs.kind, whole = true }
       end
     end
   end
@@ -175,7 +249,20 @@ local function apply(buf, st)
   -- (what treesitter adds, it adds to a server's folds; in a language
   -- whose regions fold a file by themselves, to none as well)
   if #ranges > 0 or M.alone(buf) then
-    vim.list_extend(ranges, treesitter_ranges(buf, st))
+    -- (a run of comment lines is the server's where the server folds any
+    -- of its lines as a comment: its way, and no second fold beside it)
+    local theirs = vim.tbl_filter(function(r)
+      return r.kind == "comment"
+    end, ranges)
+    for _, r in ipairs(treesitter_ranges(buf, st)) do
+      local folded = false
+      for _, c in ipairs(r.kind == "comment" and theirs or {}) do
+        folded = folded or (c.startLine <= r.endLine and c.endLine >= r.startLine)
+      end
+      if not folded then
+        ranges[#ranges + 1] = r
+      end
+    end
   end
   local first = st.levels == nil
   if #ranges == 0 then

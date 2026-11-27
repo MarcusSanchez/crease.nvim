@@ -169,6 +169,42 @@ lib.suite({}, function(t)
     check("gleam: Vim holds each as a fold", all_close(), {})
   end
 
+  -- Runs of comment lines: where a first line says what runs the file,
+  -- and where a comment has other names in the tree
+  local script = {
+    "#!/bin/sh", --  1  no part of the run under it
+    "# one", --      2  2..3
+    "# two", --      3
+    "", --           4
+    "f() {", --      5  the server's: 5..8
+    "  # in", --     6  6..7
+    "  # it", --     7
+    "}", --          8
+  }
+  if open("run.sh", "bash", { { 4, 6 } }, script) then
+    check("sh: the comment runs, and the line that says what runs the file is no part of one", {
+      vim.treesitter.get_parser(0):lang(),
+      spans(ranges.ranges(0)),
+      ranges.kind(0, 2, 3),
+    }, { "bash", "2..3 5..8 6..7", "comment" })
+  end
+  -- (rust-analyzer, where the bench has it attached, folds the same runs)
+  local crate = {
+    "//! About the crate", --        1  1..2
+    "//! in two lines", --           2
+    "", --                           3
+    "/// Doc one", --                4  4..5
+    "/// Doc two", --                5
+    "fn f() {", --                   6  the server's: 6..10
+    "    // plain one", --           7  7..8
+    "    // plain two", --           8
+    "    let a = 1; // after", --    9  a comment after code is no part of a run
+    "}", --                         10
+  }
+  if open("lib.rs", "rust", { { 5, 8 } }, crate) then
+    check("rust: runs of its line comments and of its doc comments", spans(ranges.ranges(0)), "1..2 4..5 6..10 7..8")
+  end
+
   -- C++: as C
   local cpp = {
     "#include <vector>", --     1  1..2, imports
