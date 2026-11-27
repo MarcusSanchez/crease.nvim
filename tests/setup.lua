@@ -143,12 +143,16 @@ lib.run(function(t)
     why({ c = { treesitter = { runs = "(x) @e" } } }),
     why({ c = { treesitter = { runs = { query = "(x) @e" } } } }),
     why({ c = { treesitter = { runs = { query = "(x) @e", kind = "imports", more = 1 } } } }),
+    why({ c = { treesitter = { spans = { "(x) @from" } } } }),
+    why({ c = { treesitter = { alone = "yes" } } }),
   }, {
     "crease: `languages.c.treesitter` is to be a table or false, not true",
     "crease: `languages.c.treesitter.nodes` is to be a string, not a number",
     'crease: `languages.c.treesitter.runs` is to be a table, not "(x) @e"',
     "crease: `languages.c.treesitter.runs.kind` is to be a string, not nothing",
     "crease: `languages.c.treesitter.runs.more` is not an option",
+    "crease: `languages.c.treesitter.spans` is to be a string, not a table",
+    'crease: `languages.c.treesitter.alone` is to be true or false, not "yes"',
   })
   t.check("comment leaders and quote marks that are none", {
     why({ fish = { comment = "#" } }),
@@ -169,7 +173,8 @@ lib.run(function(t)
     (pcall(require("crease").setup, { languages = { fish = { comment = { "#" }, strings = { '"', "'" } } } })),
     (pcall(require("crease").setup, { languages = { text = { comment = {}, strings = {} } } })),
   }, { true, true })
-  local whole = { nodes = "(x) @e", runs = { query = "(y) @e", kind = "imports" } }
+  local whole =
+    { nodes = "(x) @e", runs = { query = "(y) @e", kind = "imports" }, spans = "(z (w) @to) @from", alone = true }
   t.check("a language as setup() takes it, one with its parts switched off, one with every part", {
     (pcall(require("crease").setup, { languages = { fish = { keywords = { open = { "if" }, close = { "end" } } } } })),
     (pcall(require("crease").setup, { languages = { c = { treesitter = false }, lua = { keywords = false } } })),

@@ -271,4 +271,65 @@ lib.run(function(t)
   check("until its text changes and its server answers again", known(), "13..18")
   crease.setup()
   stop()
+
+  -- A language whose regions fold a file by themselves ----------------------------------------
+
+  -- (C once more, told so by its user: no server at all here. The regions
+  -- are read from the syntax tree as the file is read, and again a moment
+  -- after each change; a span runs from one capture's first line to
+  -- another's last.)
+  crease.setup({
+    languages = {
+      c = {
+        treesitter = {
+          alone = true,
+          nodes = "(function_definition) @e",
+          spans = "(if_statement consequence: (compound_statement) @to) @from",
+          runs = { query = "(preproc_include) @e", kind = "imports" },
+        },
+      },
+    },
+  })
+  vim.cmd("silent only")
+  local own = dir .. "/alone.c"
+  vim.fn.writefile({
+    "#include <a.h>", --   1  a run: 1..2
+    "#include <b.h>", --   2
+    "", --                 3
+    "int f(int a) {", --   4  the function: 4..11
+    "  if (a) {", --       5  the if's first branch, a span: 5..7
+    "    a = 1;", --       6
+    "  } else {", --       7
+    "    a = 2;", --       8
+    "  }", --              9
+    "  return a;", --     10
+    "}", --               11
+  }, own)
+  vim.cmd.edit(vim.fn.fnameescape(own))
+  settle()
+  check("a file no server has: its regions are the syntax tree's, the span among them, and its imports are closed", {
+    #vim.lsp.get_clients({ bufnr = 0 }),
+    known(),
+    closed(),
+  }, { 0, "1..2 4..11 5..7", "1..2" })
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 6, 0 })
+  ranges.toggle()
+  check("it is folded by region: the key inside the branch closes the branch", {
+    closed(),
+    vim.trim(vim.fn.foldtextresult(5)),
+  }, { "5..7", "if (a) { ... } else {" })
+  vim.api.nvim_buf_set_lines(0, 2, 2, false, { "int g(void) {", "  return 1;", "}" })
+  vim.wait(ranges.pause + 300, function()
+    return false
+  end)
+  settle()
+  check("lines put in above: the regions are read again by themselves, and what was closed is closed where it is now", {
+    known(),
+    closed(),
+  }, { "1..2 3..5 7..14 8..10", "8..10" })
+  crease.setup({ languages = { c = { treesitter = { nodes = "(function_definition) @e" } } } })
+  settle()
+  check("told no longer to fold a file by themselves, the regions are none: Neovim's own folds", ranges.has(0), false)
+  crease.setup()
 end)

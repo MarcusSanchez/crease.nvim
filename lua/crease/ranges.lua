@@ -23,6 +23,10 @@ local folds = require("crease.folds")
 
 local M = {}
 
+--- How long after the last change the regions of a syntax tree are read
+--- again, in milliseconds, where they fold a file with no server.
+M.pause = 120
+
 local api = vim.api
 
 local expr = require("crease.expr")
@@ -37,7 +41,7 @@ local treesitter, reach = expr.treesitter, windows.reach
 local gone, text_of, update, shift = rebuild.gone, rebuild.text_of, rebuild.update, rebuild.shift
 local reread = rebuild.reread
 local autofolded, autofold = rebuild.autofolded, rebuild.autofold
-local apply, ask, supports = server.apply, server.ask, server.supports
+local apply, ask, supports, alone = server.apply, server.ask, server.supports, server.alone
 
 -- What the other parts of this are known by from outside.
 M.closing_keyword, M.opens_block = normalise.closing_keyword, normalise.opens_block
@@ -124,12 +128,23 @@ local function stands(buf, st)
   return #st.ranges > 0
 end
 
---- A server that folds has the buffer: keep its ranges for it from here
---- on, and ask for them.
-local function attach(buf, client)
-  if not supports(client, buf) or vim.bo[buf].buftype ~= "" then
-    return
-  end
+--- Where no server folds a buffer and the regions of its syntax tree do
+--- (`st.tree`), there is no answer to wait for after a change: the
+--- regions are read again a moment after the last one, as an answer
+--- would come.
+local function again(buf, st)
+  local edits = st.edits
+  vim.defer_fn(function()
+    if states[buf] == st and st.edits == edits and api.nvim_buf_is_loaded(buf) then
+      apply(buf, st)
+    end
+  end, M.pause)
+end
+
+--- A buffer's folds are kept from here on: its state, made once, which
+--- moves with its lines.
+---@return crease.State
+local function kept(buf)
   if not states[buf] then
     local st = { owners = {}, answers = {}, edits = 0 }
     states[buf] = st
@@ -144,6 +159,9 @@ local function attach(buf, client)
         local stays = start_col > 0
           and api.nvim_buf_get_text(buf, start_row, 0, start_row, start_col, {})[1]:find("%S") ~= nil
         shift(st, start_row, stays, old_row, new_row)
+        if st.tree then
+          again(buf, st)
+        end
       end,
       on_reload = function() -- another text altogether
         if states[buf] == st and st.levels and stands(buf, st) then
@@ -178,6 +196,9 @@ local function attach(buf, client)
           st.ranges, st.levels, st.moved, st.owners, st.answers = nil, nil, nil, {}, {}
           st.edits = st.edits + 1
         end
+        if states[buf] == st and st.tree then
+          again(buf, st)
+        end
       end,
       on_detach = function()
         if states[buf] == st then
@@ -186,7 +207,47 @@ local function attach(buf, client)
       end,
     })
   end
+  return states[buf]
+end
+
+--- A server that folds has the buffer: keep its ranges for it from here
+--- on, and ask for them.
+local function attach(buf, client)
+  if not supports(client, buf) or vim.bo[buf].buftype ~= "" then
+    return
+  end
+  kept(buf)
   ask(buf, client)
+end
+
+--- The buffers that are being read and that no window has shown yet.
+local loading = {} ---@type table<integer, true?>
+
+--- A buffer in a language whose regions fold a file by themselves, read
+--- from its syntax tree: they fold it from here on, a server or none.
+--- And a buffer that is in such a language no more, with no server to
+--- fold it, has Neovim's own folds back.
+local function grown(buf)
+  if not api.nvim_buf_is_loaded(buf) or vim.bo[buf].buftype ~= "" then
+    return
+  end
+  local st = states[buf]
+  if alone(buf) then
+    st = kept(buf)
+    if not st.tree then
+      -- (a file's regions are read as its filetype is set, which is
+      -- before a window has shown it: what a first answer brings about,
+      -- kept folds closed again and imports closed, waits for that)
+      st.tree, st.unshown = true, loading[buf]
+      apply(buf, st)
+    end
+  elseif st and st.tree then
+    st.tree = nil
+    if next(st.answers) == nil then
+      states[buf] = nil
+      update(buf)
+    end
+  end
 end
 
 --- Set up late, with servers already there: no LspAttach is coming for
@@ -262,6 +323,15 @@ local function left(ev)
       return
     end
   end
+  if st.tree then
+    -- (its own regions fold it still: they alone, now)
+    vim.schedule(function()
+      if states[ev.buf] == st and api.nvim_buf_is_loaded(ev.buf) then
+        apply(ev.buf, st)
+      end
+    end)
+    return
+  end
   if api.nvim_buf_is_loaded(ev.buf) then
     gone[ev.buf] = { text = text_of(ev.buf), closed = folds.snapshot(ev.buf) }
   end
@@ -276,9 +346,19 @@ end
 --- A buffer whose first answer came while no window showed it is shown:
 --- its imports are closed now.
 local function shown(ev)
-  if states[ev.buf] and not autofolded[ev.buf] then
+  loading[ev.buf] = nil
+  local st = states[ev.buf]
+  if st and (st.unshown or not autofolded[ev.buf]) then
     vim.schedule(function()
-      if api.nvim_buf_is_valid(ev.buf) then
+      if not api.nvim_buf_is_valid(ev.buf) then
+        return
+      elseif states[ev.buf] == st and st.unshown then
+        -- (regions read from a syntax tree before any window showed the
+        -- buffer the plugin's way: this is their first rebuild, with
+        -- what goes with one: kept folds closed, imports closed)
+        st.unshown = nil
+        update(ev.buf, st)
+      else
         autofold(ev.buf)
       end
     end)
@@ -293,6 +373,9 @@ function M.setup()
     group = expression,
     callback = function(ev)
       treesitter[ev.buf] = nil
+      if ev.event == "FileType" then
+        grown(ev.buf)
+      end
     end,
   })
   -- (a fold the toggle made of a run of branches, opened since: gone)
@@ -337,7 +420,7 @@ function M.setup()
   api.nvim_create_autocmd({ "BufUnload", "BufWipeout" }, {
     group = expression,
     callback = function(ev)
-      autofolded[ev.buf], gone[ev.buf], reread[ev.buf] = nil, nil, nil
+      autofolded[ev.buf], gone[ev.buf], reread[ev.buf], loading[ev.buf] = nil, nil, nil, nil
     end,
   })
   folds.reach = reach
@@ -349,6 +432,20 @@ function M.setup()
       states[buf] = nil
       update(buf)
     end
+  end
+  api.nvim_create_autocmd("BufWinEnter", { group = group, callback = shown })
+  api.nvim_create_autocmd({ "BufReadPre", "BufNewFile" }, {
+    group = group,
+    callback = function(ev)
+      loading[ev.buf] = true
+    end,
+  })
+  -- the buffers there are, in a language whose own regions fold a file
+  -- (or in one no more: `sources.treesitter` switched off)
+  for _, buf in ipairs(api.nvim_list_bufs()) do
+    grown(buf)
+  end
+  if not config.options.sources.lsp then
     return
   end
   api.nvim_create_autocmd("LspAttach", {
@@ -363,7 +460,6 @@ function M.setup()
   attach_those_there()
   api.nvim_create_autocmd("LspNotify", { group = group, callback = told })
   api.nvim_create_autocmd("LspDetach", { group = group, callback = left })
-  api.nvim_create_autocmd("BufWinEnter", { group = group, callback = shown })
 end
 
 return M

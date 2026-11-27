@@ -40,7 +40,8 @@ use. Off a closed fold each of them is the key itself.
 - Neovim 0.11 or newer
 - A language server that gives folding ranges, for the files it is to fold
   (gopls, rust-analyzer, lua_ls, clangd and most others do). A file without
-  one is folded by its treesitter parser, or by its indentation.
+  one is folded by its treesitter parser, or by its indentation. Python,
+  which its servers do not fold, is folded by region from its parser.
 - Optional: [flash.nvim](https://github.com/folke/flash.nvim)
 
 ## Installation

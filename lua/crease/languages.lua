@@ -131,9 +131,18 @@ languages.go = {
 --- and one that crosses a range of the server's is dropped).
 --- `runs`: consecutive captures fold as one region of the given kind (a
 --- run of `#include`s, like Go's import block).
+--- `spans`: a query with two captures, `@from` and `@to`: a region from
+--- the first line of the one to the last line of the other, for what is
+--- no node of its own (the first branch of an `if`: from the statement's
+--- first line to the end of its first block).
+--- `alone`: where no server folds a file, these regions fold it by
+--- themselves, and everything that goes by region goes by them. (Without
+--- it they are only added to what a server gives.)
 ---@class crease.Supplement
 ---@field nodes? string
 ---@field runs? { query: string, kind: string }
+---@field spans? string
+---@field alone? boolean
 
 -- By parser, not filetype: one parser serves several filetypes
 -- (javascript and javascriptreact; typescriptreact is parsed as tsx).
@@ -161,6 +170,26 @@ local preproc = {
   runs = { query = "(preproc_include) @e", kind = "imports" },
 }
 supplements.c, supplements.cpp = preproc, preproc
+-- No server folds Python (pyright and ruff give no folding ranges). Its
+-- blocks have no line that closes them, so no two branches share a line,
+-- and each is a region by itself: the first branch of an `if`, each
+-- `elif` and `else`, the body of a `try` and each `except`, a loop apart
+-- from its `else`. There is no region for such a statement as a whole:
+-- closed, its branches read one under the other, and none hides that
+-- there are others.
+supplements.python = {
+  alone = true,
+  nodes = "[(function_definition) (class_definition) (with_statement) (match_statement) (case_clause)"
+    .. " (elif_clause) (else_clause) (except_clause) (finally_clause)"
+    .. " (parameters) (argument_list) (parenthesized_expression) (generator_expression)"
+    .. " (list_comprehension) (set_comprehension) (dictionary_comprehension)"
+    .. " (tuple) (list) (set) (dictionary) (string) (import_from_statement)] @e",
+  spans = "(if_statement consequence: (block) @to) @from"
+    .. " (try_statement body: (block) @to) @from"
+    .. " (for_statement body: (block) @to) @from"
+    .. " (while_statement body: (block) @to) @from",
+  runs = { query = "[(import_statement) (import_from_statement) (future_import_statement)] @e", kind = "imports" },
+}
 
 --- What setup() was given, by filetype, with each language's keywords as
 --- the sets the built-in ones are: made once for each setup(). The words

@@ -199,9 +199,14 @@ local function validate_languages(languages)
       if type(treesitter) ~= "table" then
         wrong(at, "a table or false", treesitter)
       end
-      parts(treesitter, at, { "nodes", "runs" })
-      if treesitter.nodes ~= nil and type(treesitter.nodes) ~= "string" then
-        wrong(at .. ".nodes", "a string", treesitter.nodes)
+      parts(treesitter, at, { "nodes", "runs", "spans", "alone" })
+      for _, name in ipairs({ "nodes", "spans" }) do
+        if treesitter[name] ~= nil and type(treesitter[name]) ~= "string" then
+          wrong(("%s.%s"):format(at, name), "a string", treesitter[name])
+        end
+      end
+      if treesitter.alone ~= nil and type(treesitter.alone) ~= "boolean" then
+        wrong(at .. ".alone", "true or false", treesitter.alone)
       end
       local runs = treesitter.runs
       if runs ~= nil then

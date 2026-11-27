@@ -92,7 +92,9 @@ end
 local function rebuild(buf, first)
   local closed, read
   -- (the server may have gone, or taken its answer back, while this waited)
-  if first and states[buf] == first and first.ranges then
+  -- (nor is it a first answer's rebuild while no window has shown the
+  -- buffer yet: that one comes when a window does)
+  if first and states[buf] == first and first.ranges and not first.unshown then
     -- (a word before what is closed is read, for whoever closes folds of
     -- its own accord and may have some to put back first)
     api.nvim_exec_autocmds("User", { pattern = "CreaseRebuilding", modeline = false, data = { buf = buf } })
@@ -248,11 +250,14 @@ function autofold(buf)
     return
   end
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-    if api.nvim_win_get_config(win).relative == "" then
+    -- (in a window that folds the plugin's way: another's folds are its
+    -- own, and one that does not fold that way YET is no first showing:
+    -- the regions of a syntax tree are there before the window is taken)
+    local ours = api.nvim_win_get_config(win).relative == "" and expr.folds(win)
+    if ours then
       autofolded[buf] = true -- (with the switch off too: switched on later, it is for files opened after)
     end
-    -- (in a window that folds the plugin's way: another's folds are its own)
-    if api.nvim_win_get_config(win).relative == "" and config.options.close_imports and expr.folds(win) then
+    if ours and config.options.close_imports then
       api.nvim_win_call(win, function()
         for _, r in ipairs(st.ranges) do
           if r.kind and autofold_kinds[r.kind] then

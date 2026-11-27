@@ -9,6 +9,7 @@ local M = {}
 M.again = { 250, 500, 1000, 2000, 4000, 8000 }
 
 local api = vim.api
+local config = require("crease.config")
 local languages = require("crease.languages")
 local normalise = require("crease.normalise")
 local rebuild = require("crease.rebuild")
@@ -39,6 +40,48 @@ local function captured_rows(buf, parser, lang, query_text)
   return out
 end
 
+--- The rows each match of the query spans, from the first row of what it
+--- captures as `@from` to the last of what it captures as `@to`.
+local function spanned_rows(buf, parser, lang, query_text)
+  local ok, query = pcall(vim.treesitter.query.parse, lang, query_text)
+  if not ok then
+    return {}
+  end
+  local out = {}
+  for _, tree in ipairs(parser:trees()) do
+    for _, match in query:iter_matches(tree:root(), buf, 0, -1, { all = true }) do
+      local from, to
+      for id, nodes in pairs(match) do
+        local node = type(nodes) == "table" and nodes[1] or nodes
+        if query.captures[id] == "from" then
+          from = node:range()
+        elseif query.captures[id] == "to" then
+          local _, _, e, ecol = node:range()
+          to = ecol == 0 and e - 1 or e
+        end
+      end
+      if from and to then
+        out[#out + 1] = { s = from, e = to }
+      end
+    end
+  end
+  return out
+end
+
+--- Whether the buffer is in a language whose regions, read from its
+--- syntax tree, fold it where no server does.
+function M.alone(buf)
+  if not config.options.sources.treesitter then
+    return false
+  end
+  local ok, parser = pcall(vim.treesitter.get_parser, buf, nil, { error = false })
+  if not ok or not parser then
+    return false
+  end
+  local spec = languages.supplement(parser:lang(), vim.bo[buf].filetype)
+  return spec ~= nil and spec.alone == true
+end
+
 ---@param st crease.State the buffer's: what is read is kept on it
 local function treesitter_ranges(buf, st)
   local ok, parser = pcall(vim.treesitter.get_parser, buf, nil, { error = false })
@@ -64,6 +107,13 @@ local function treesitter_ranges(buf, st)
     for _, r in ipairs(captured_rows(buf, parser, lang, spec.nodes)) do
       if r.e > r.s then
         out[#out + 1] = { startLine = r.s, endLine = r.e, whole = true } -- (a node ends on its closer)
+      end
+    end
+  end
+  if spec.spans then
+    for _, r in ipairs(spanned_rows(buf, parser, lang, spec.spans)) do
+      if r.e > r.s then
+        out[#out + 1] = { startLine = r.s, endLine = r.e, whole = true }
       end
     end
   end
@@ -118,7 +168,9 @@ local function apply(buf, st)
   for _, id in ipairs(ids) do
     vim.list_extend(ranges, st.answers[id])
   end
-  if #ranges > 0 then -- (what treesitter adds, it adds to a server's folds)
+  -- (what treesitter adds, it adds to a server's folds; in a language
+  -- whose regions fold a file by themselves, to none as well)
+  if #ranges > 0 or M.alone(buf) then
     vim.list_extend(ranges, treesitter_ranges(buf, st))
   end
   local first = st.levels == nil

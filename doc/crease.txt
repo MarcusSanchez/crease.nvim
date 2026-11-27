@@ -131,6 +131,10 @@ its indentation. With `sources.lsp` off no server is asked, with
 `sources.treesitter` off a parser's folds are passed over, and with
 `sources.indent` off a file that has neither has no folds.
 
+A file in a language whose regions the plugin reads from its syntax tree
+by itself (Python: |crease-languages|) has those regions where no server
+folds it, and is folded by region as a server's file is.
+
 ==============================================================================
 VIM OPTIONS                                               *crease-vim-options*
 
@@ -267,9 +271,9 @@ the cursor was heading for, as they do in Vim.
 They count as Vim's own keys do, and on a line in no region they say what
 Vim says (`E490: No fold found`). With folding switched off (`zn`) they
 switch it on and act as Vim's do: every fold counts as open then, so `za`
-and `zA` close. Where a file's folds are not a language server's
-(treesitter's, or by indentation) there are no regions to choose between,
-and each is Vim's own key; so it is in a window that folds another way, by
+and `zA` close. Where a file's folds are treesitter's own or by
+indentation there are no regions to choose between, and each is Vim's own
+key; so it is in a window that folds another way, by
 its differences in diff mode say. Every other `z` command is Vim's own
 everywhere.
 
@@ -389,6 +393,17 @@ knows them for a few:
   elements (the parsers `tsx` and `javascript`), the preprocessor's
   conditionals and runs of `#include` (`c` and `cpp`), and the bracketed
   regions of Gleam.
+- The regions of a language that no server folds, read from its syntax
+  tree: Python's (the parser `python`). A function, a class, a `with`, a
+  `match` and each `case`; what brackets hold over several lines, a string
+  of several lines, a run of imports; and each branch of an `if`, a `try`
+  or a loop by itself. No two branches share a line there, so there is no
+  fold of such a statement as a whole: closed, its branches read one under
+  the other. >
+    if value < self.value: ...
+    elif value == self.value: ...
+    else: ...
+<
 - What is no code: a bracket or a word in a comment or a string is not
   counted. Where nothing is said of a filetype these are as in C: a comment
   from `//`, a string between two `"` or two backticks, and `'` around a
@@ -439,7 +454,7 @@ word counts where it stands as a whole name, not inside a longer one:
 
 `treesitter` holds queries for the parser of the filetype. They add to the
 folds a server gives; a file that no server folds has treesitter's own
-folds, and these are not asked.
+folds, and these are not asked, unless `alone` says they are.
 
 `nodes`         Every node the query captures is a fold, from its first
                 line to its last. One that crosses a fold of the server's
@@ -449,6 +464,14 @@ folds, and these are not asked.
                 of that kind. Folds of the kind "imports" are closed when
                 a file opens (`close_imports`) and read as their first
                 word and dots: `#include ...`.
+`spans`         A query that captures two nodes, as `@from` and as `@to`:
+                a fold from the first line of the one to the last line of
+                the other. For what is no node of its own: the first
+                branch of an `if`, from the statement's first line to the
+                end of its first block.
+`alone`         True: where no server folds a file, these folds are the
+                file's, and it is folded by region. They are read again a
+                moment after each change.
 
 `comment` and `strings` are lists:
 
