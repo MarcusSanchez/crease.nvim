@@ -272,6 +272,18 @@ lib.run(function(t)
     "1..2 4..5 6..8"
   )
 
+  -- (what a tree adds is one language's: the same text told to be in
+  -- another language, neither with regions of the plugin's own, is read
+  -- again)
+  buf = open("lua", { { 3, 4 } }, { "-- one", "-- two", "", "local t = {", "  1,", "}" })
+  local as_lua = known()
+  vim.cmd("noautocmd setlocal filetype=vim")
+  require("crease.server").apply(buf, require("crease.state").states[buf])
+  check("a text read as Lua, then told to be Vim script: its comments are read anew, and there are none", {
+    as_lua,
+    known(),
+  }, { "1..2 4..6", "4..6" })
+
   -- a line added to a run
   buf = open("c", { F }, commented)
   vim.api.nvim_buf_set_lines(buf, 3, 3, false, { "// four" })
