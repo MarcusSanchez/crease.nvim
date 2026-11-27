@@ -262,6 +262,19 @@ lib.run(function(t)
     }),
     { "ok", "ok", "said", "ok", "ok" }
   )
+  -- (a language whose regions fold a file by themselves, as Python's
+  -- do: Lua told so here, its parser being at hand)
+  crease.setup({ languages = { lua = { treesitter = { alone = true, nodes = "(function_declaration) @e" } } } })
+  file("own.lua", { "local function f(a)", "  return a", "end" })
+  check(
+    "a file its language's own regions fold, with no server: it says whose folds they are, and how many",
+    all(report(), {
+      "Its folds are the regions the plugin reads from its syntax tree: no language server has given it any (1)",
+      "Its folds are its language server's",
+    }),
+    { "ok", "not said" }
+  )
+  crease.setup()
   file("b.txt")
   check(
     "one with neither: by indentation, and coloured by Vim's syntax of its filetype's name",

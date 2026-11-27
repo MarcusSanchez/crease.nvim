@@ -283,7 +283,16 @@ local function window(config)
           names[#names + 1] = ("`%s`"):format(client.name)
         end
       end
-      vim.health.ok(("Its folds are its language server's (%s): %d"):format(table.concat(names, ", "), #st.ranges))
+      if #names == 0 then
+        -- (a language whose regions fold a file by themselves)
+        vim.health.ok(
+          ("Its folds are the regions the plugin reads from its syntax tree: no language server has given it any (%d)"):format(
+            #st.ranges
+          )
+        )
+      else
+        vim.health.ok(("Its folds are its language server's (%s): %d"):format(table.concat(names, ", "), #st.ranges))
+      end
     elseif from == "treesitter" then
       vim.health.ok("Its folds are treesitter's: no language server has given it any")
     elseif from == "indent" then

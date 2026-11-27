@@ -328,6 +328,24 @@ lib.run(function(t)
     known(),
     closed(),
   }, { "1..2 3..5 7..14 8..10", "8..10" })
+  -- (a server that folds comes to the buffer and goes again: while it is
+  -- there its regions are added to, and when it has gone the file is the
+  -- syntax tree's to fold as before)
+  local comer = standin.new()
+  comer.ranges = standin.ranges({ { 7, 8 } })
+  comer.attach(vim.api.nvim_get_current_buf())
+  settle()
+  local with_it = known()
+  vim.lsp.get_client_by_id(comer.client_id):stop()
+  vim.wait(2000, function()
+    return vim.lsp.get_client_by_id(comer.client_id) == nil
+  end, 5)
+  settle()
+  check("a server that folds comes and goes: its region beside the tree's, then the tree's alone again", {
+    with_it,
+    known(),
+    ranges.has(0),
+  }, { "1..2 3..5 7..14 8..10", "1..2 3..5 7..14 8..10", true })
   crease.setup({ languages = { c = { treesitter = { nodes = "(function_definition) @e" } } } })
   settle()
   check("told no longer to fold a file by themselves, the regions are none: Neovim's own folds", ranges.has(0), false)
