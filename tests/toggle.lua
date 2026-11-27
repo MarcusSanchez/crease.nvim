@@ -946,14 +946,13 @@ lib.run(function(t)
     },
     { { 20, "29..31" }, { 20, "29..31" } }
   )
-  -- (not while text is being typed: neither at the idle moment, which
-  -- comes in Insert mode too, nor for a fold line drawn then. Once the
-  -- typing has ended, as it is next drawn.)
+  -- (not while text is being typed: neither for a fold line drawn then,
+  -- nor at the idle moment, which comes in Insert mode too. It is closed
+  -- by an Ex command here, which no key tells of: what was seen as it
+  -- was drawn is put right at the first idle moment after the typing.)
   chain(three, {
     [[
-      vim.api.nvim_win_set_cursor(0, { 6, 0 })
-      vim.cmd("normal! zc")
-      vim.api.nvim_win_set_cursor(0, { 1, 0 })
+      vim.cmd("6foldclose")
       vim.cmd("startinsert")
     ]],
   }, {
@@ -965,6 +964,8 @@ lib.run(function(t)
         return false
       end)
       Typing[3] = Closed()
+      vim.api.nvim_exec_autocmds("SafeState", {})
+      Typing[4] = Closed()
     ]],
   })
   check("what is left of a branch, closed and then drawn while text is typed: left as it is until the typing ends", {
@@ -979,7 +980,7 @@ lib.run(function(t)
         return Closed()
       ]])
     end)(),
-  }, { { "i", "6..7", "6..7" }, "5..7" })
+  }, { { "i", "6..7", "6..7", "6..7" }, "5..7" })
   check("beside two branches the plugin's key made one fold of, Vim's own zc in the third: one fold of the chain", {
     chain(three, 2, "zc", 4, "zc", 6, own("zc")),
     chain(three, 2, "zc", 4, "zc", 6, idle("zc")),
