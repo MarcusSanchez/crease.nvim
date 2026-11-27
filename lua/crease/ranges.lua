@@ -390,7 +390,9 @@ function M.setup()
       end
     end,
   })
-  -- (a fold the toggle made of a run of branches, opened since: gone)
+  -- (a fold the toggle made of a run of branches, opened since: gone;
+  -- and what a fold command of Vim's own left of a range, put right)
+  folds.fold_read = toggle.read
   api.nvim_create_autocmd("SafeState", { group = expression, callback = toggle.settle })
   -- Vim does not work an expression's folds out again when Insert mode is
   -- left, as it does those of its own indent method: a line typed in

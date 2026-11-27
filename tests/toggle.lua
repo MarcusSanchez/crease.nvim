@@ -536,7 +536,7 @@ lib.run(function(t)
     init = ([[
       Here = %q
       vim.o.shiftwidth = 2
-      require("crease").setup()
+      require("crease").setup({ persist = { enabled = false } })
       function Served(lines, ranges)
         vim.cmd("silent only | silent %%bwipeout!")
         local standin = dofile(Here .. "/server.lua")
@@ -837,6 +837,54 @@ lib.run(function(t)
   check("Vim's own zc in a region that ends where the region around it ends: that region, and no more", {
     chain(calls, 3, own("zc")),
   }, { "3:0 2..4 bar( ... ))" })
+  -- Where the command was read as keys it is put right sooner: when Vim
+  -- is idle after it, which is before anything is drawn. (Nothing is
+  -- drawn here: no fold line was asked for.)
+  local function idle(command)
+    return { ("vim.cmd('normal! %s') vim.api.nvim_exec_autocmds('SafeState', {})"):format(command) }
+  end
+  check("Vim's own fold command read as keys: put right once Vim is idle after it, with nothing drawn yet", {
+    chain(three, 6, idle("zc")),
+    chain(three, 4, idle("zc")),
+    chain(pair, 2, "zc", 4, idle("za")),
+    chain(three, idle("zM"), 1, idle("zo")),
+  }, {
+    "6:0 5..7 } else { ... }",
+    "4:0 3..5 } else if b { ... } else {",
+    "4:0 1..2 if a { ... | 3..5 } else { ... }",
+    "1:0 1..2 if a { ... | 3..7 } else if b { ... } else { ... }",
+  })
+  -- (a command that is no key is not read: by its fold line, as drawn)
+  local function ex(command)
+    return { ("vim.cmd('%s') vim.cmd('redraw') vim.wait(60, function() return false end)"):format(command) }
+  end
+  check("an Ex command of Vim's own, a fold level set: put right as the fold line is drawn", {
+    chain(three, 6, ex("6foldclose")),
+    chain(three, 1, ex("setlocal foldlevel=0"), ex("1foldopen")),
+  }, {
+    "6:0 5..7 } else { ... }",
+    "1:0 1..2 if a { ... | 3..7 } else if b { ... } else { ... }",
+  })
+  check("beside two branches the plugin's key made one fold of, Vim's own zc in the third: one fold of the chain", {
+    chain(three, 2, "zc", 4, "zc", 6, own("zc")),
+    chain(three, 2, "zc", 4, "zc", 6, idle("zc")),
+    chain(three, 2, "zc", 4, "zc", 6, ex("6foldclose")),
+  }, {
+    "6:0 1..7 if a { ... } else if b { ... } else { ... }",
+    "6:0 1..7 if a { ... } else if b { ... } else { ... }",
+    "6:0 1..7 if a { ... } else if b { ... } else { ... }",
+  })
+  check("Vim's own zc in two branches of four, in a body under its parameters, and by level inside a function", {
+    chain(four, 6, idle("zc"), 8, idle("zc")),
+    chain({ "fn f(", "  a,", ") -> R {", "  body", "}", "after" }, 4, own("zc")),
+    chain(within, own("zM"), 1, own("zo"), 2, own("zo")),
+    chain(within, idle("zM"), 1, idle("zo"), 2, idle("zo")),
+  }, {
+    "8:0 5..6 } else if c { ... | 7..9 } else { ... }",
+    "4:0 3..5 ) -> R { ... }",
+    "2:0 2..3 if a { ... | 4..8 } else if b { ... } else { ... }",
+    "2:0 2..3 if a { ... | 4..8 } else if b { ... } else { ... }",
+  })
   check("typed: the two middle branches of four: one fold of the two, the first and the last open", {
     chain(four, 4, "zc", 6, "zc"),
     chain(four, 6, "zc", 4, "zc"),

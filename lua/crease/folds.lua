@@ -35,6 +35,11 @@ M.acted = nil
 ---@type (fun(win: integer, key: string))?
 M.fold_key = nil
 
+--- Told of the same, for what such a command leaves closed: it asks no
+--- region, and whoever puts its folds right sets this.
+---@type (fun(win: integer, key: string))?
+M.fold_read = nil
+
 --- A way to close a fold that no line reaches: one with no line of its
 --- own, every line of it lying in a fold inside it (the chain of an if and
 --- its else). Whoever makes such folds sets this: called in the fold's

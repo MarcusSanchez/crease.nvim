@@ -240,6 +240,11 @@ region that is closed, so an else closes without its if; and where the
 neighbour that holds the line is closed already, the two close as one
 fold, and no more of their chain with them: an if closed and then its else
 if read `if a { ... } else if b { ... } else {`, the else open.
+A command of Vim's own that closes by line or by level (`zM` and then
+`zo`, 'foldlevel', `:foldclose`) asks no region. Where it closes what is
+left of a branch whose first line its neighbour holds, the branch takes
+that line and reads `} else { ... }`; a neighbour that was closed stays
+closed, a line shorter.
 setup() maps them to those four keys (|crease-keys|). For a mapping of your
 own they are on `require("crease.ranges")`:
 

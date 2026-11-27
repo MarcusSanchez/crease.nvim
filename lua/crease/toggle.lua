@@ -4,6 +4,7 @@ local M = {}
 
 local api = vim.api
 local folds = require("crease.folds")
+local expr = require("crease.expr")
 local state = require("crease.state")
 local windows = require("crease.windows")
 local states, state_of, relevel, run = state.states, state.of, state.relevel, state.run
@@ -70,14 +71,110 @@ local function prune(buf, st)
   end
 end
 
+--- The range the lines first..last (1-based) are what is left of: they
+--- are no range's own, and begin one line under a range that ends with
+--- them (the body of an else and its brace, the `} else {` line being
+--- the if's).
+local function left_of(st, first, last)
+  local of
+  for _, r in ipairs(st.ranges) do
+    if r.e == last - 1 and r.s == first - 1 then
+      return nil -- a range's own lines
+    elseif r.e == last - 1 and r.s == first - 2 and not r.joined then
+      of = r
+    end
+  end
+  return of
+end
+
+--- Give each range of a list its first line, where what is left of it is
+--- closed in the current window, and close it whole; with it the
+--- neighbour that had the line, if it was closed: it stays closed, a
+--- line shorter. (Beside a fold the toggle made of a run of branches the
+--- range is closed as by the toggle: one fold with them.)
+---@param list crease.Range[]
+local function put_right(st, buf, list)
+  local again = {} ---@type integer[][] the folds to close once the levels are new
+  local beside = {} ---@type crease.Range[] the ranges to close as the toggle does
+  for _, r in ipairs(list) do
+    local closed = vim.fn.foldclosed(r.s + 2) == r.s + 2 and vim.fn.foldclosedend(r.s + 2) == r.e + 1
+    if closed and st.owners[r.s] ~= "start" then
+      local held = vim.fn.foldclosed(r.s + 1)
+      held = held ~= -1 and vim.fn.foldclosedend(r.s + 1) == r.s + 1 and held
+      local made = false
+      for _, j in ipairs(held and st.ranges or {}) do
+        made = made or (j.joined == true and j.s == held - 1 and j.e == r.s)
+      end
+      if made then
+        beside[#beside + 1] = r
+      else
+        if held then
+          again[#again + 1] = { held, r.s }
+        end
+        st.owners[r.s] = "start"
+        again[#again + 1] = { r.s + 1, r.e + 1 }
+      end
+    end
+  end
+  if #again > 0 then
+    relevel(st)
+    foldupdate(buf)
+    for _, fold in ipairs(again) do
+      if fold[2] > fold[1] then
+        folds.close_exact(fold[1], fold[2])
+      end
+    end
+  end
+  for _, r in ipairs(beside) do
+    local first, last = M.fold(buf, api.nvim_get_current_win(), r.s, r.e)
+    if first then
+      folds.close_exact(first, last)
+    end
+  end
+end
+
+--- The window a fold command of Vim's own was read in (`zc`, `zo`, `zM`
+--- and their like, typed or run), until Vim is idle after it.
+local stirred ---@type integer?
+
+--- Told of such a command as it is read, before it is carried out.
+---@param win integer
+function M.read(win)
+  stirred = win
+end
+
 --- When Vim is idle: a fold made of a run of branches that has been
 --- opened is gone, as soon as it is (the toggle would drop it at its next
 --- call; until then the commands that close by level would count it).
+---
+--- And after a fold command of Vim's own was read in the window: what it
+--- left of a range, among the lines the window shows, is put right
+--- before it is drawn (see M.leftover).
 function M.settle()
-  local buf = api.nvim_get_current_buf()
-  local st = states[buf]
-  if st and st.joins and st.levels and api.nvim_get_mode().mode == "n" then
+  local buf, win = api.nvim_get_current_buf(), api.nvim_get_current_win()
+  local st, was = states[buf], stirred
+  stirred = nil
+  if not (st and st.levels and api.nvim_get_mode().mode == "n") then
+    return
+  end
+  if st.joins then
     prune(buf, st)
+  end
+  if was == win and expr.folds(win) then
+    local list, l, lines = {}, vim.fn.line("w0"), api.nvim_buf_line_count(buf)
+    for _ = 1, api.nvim_win_get_height(win) do
+      if l > lines then
+        break
+      end
+      local last = vim.fn.foldclosedend(l)
+      if last == -1 then
+        l = l + 1
+      else
+        list[#list + 1] = left_of(st, vim.fn.foldclosed(l), last)
+        l = last + 1
+      end
+    end
+    put_right(st, buf, list)
   end
 end
 
@@ -96,17 +193,10 @@ local leftovers = {} ---@type table<integer, { buf: integer, [integer]: crease.R
 --- And all that were noted in one pass.)
 function M.leftover(win, buf, first, last)
   local st = states[buf]
-  if not (st and st.levels) or state.typing() then
+  if not (st and st.levels) or state.typing() or not expr.folds(win) then
     return
   end
-  local of
-  for _, r in ipairs(st.ranges) do
-    if r.e == last - 1 and r.s == first - 1 then
-      return -- a range's own lines
-    elseif r.e == last - 1 and r.s == first - 2 and not r.joined then
-      of = r
-    end
-  end
+  local of = left_of(st, first, last)
   if not of then
     return
   end
@@ -116,32 +206,11 @@ function M.leftover(win, buf, first, last)
     leftovers[win] = noted
     vim.schedule(function()
       leftovers[win] = nil
-      if not (api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == noted.buf and states[noted.buf] == st) then
-        return
+      if api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == noted.buf and states[noted.buf] == st then
+        api.nvim_win_call(win, function()
+          put_right(st, noted.buf, noted)
+        end)
       end
-      api.nvim_win_call(win, function()
-        local again = {} ---@type integer[][] the folds to close once the levels are new
-        for _, r in ipairs(noted) do
-          local closed = vim.fn.foldclosed(r.s + 2) == r.s + 2 and vim.fn.foldclosedend(r.s + 2) == r.e + 1
-          if closed and st.owners[r.s] ~= "start" then
-            local held = vim.fn.foldclosed(r.s + 1)
-            if held ~= -1 and vim.fn.foldclosedend(r.s + 1) == r.s + 1 then
-              again[#again + 1] = { held, r.s }
-            end
-            st.owners[r.s] = "start"
-            again[#again + 1] = { r.s + 1, r.e + 1 }
-          end
-        end
-        if #again > 0 then
-          relevel(st)
-          foldupdate(noted.buf)
-          for _, fold in ipairs(again) do
-            if fold[2] > fold[1] then
-              folds.close_exact(fold[1], fold[2])
-            end
-          end
-        end
-      end)
     end)
   end
   noted[#noted + 1] = of

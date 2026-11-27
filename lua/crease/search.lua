@@ -103,6 +103,9 @@ local function read(key, typed)
       -- (a watcher that raises is taken away by Neovim, for good)
       guard.try("a fold command of Vim's, read", folds.fold_key, win, k)
     end
+    if folds.fold_read and mode == "n" then
+      guard.try("a fold command of Vim's, read", folds.fold_read, win, k)
+    end
     if by_hand[k] then
       visits[win] = nil -- (a visited fold opened or closed by hand stays as it is put)
     end
@@ -281,7 +284,7 @@ function M.setup()
     awaited, from, pending, before = nil, nil, nil, nil
     -- (the keys are read still where somebody is to be told of a fold
     -- command; a jump read is followed by nobody)
-    vim.on_key(folds.fold_key and read or nil, keys)
+    vim.on_key((folds.fold_key or folds.fold_read) and read or nil, keys)
     if took_search then
       vim.opt.foldopen:append("search")
       took_search = false
