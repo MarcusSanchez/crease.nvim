@@ -157,16 +157,10 @@ function M.fold(buf, win, s, e)
   end)
   if blocked then
     -- the fold of the two: a range where there is one (the chain whole,
-    -- a branch with those after it), else one made of the run of them
-    local start, stop = M.fold(buf, win, first, last)
-    if start then
-      return start, stop
-    end
-    local p = parent_of(st, r)
-    if not p then
-      return
-    end
-    return M.fold(buf, win, p.s, p.e)
+    -- a branch with those after it), else one made of the run of them.
+    -- (Where neither is to be had there is no fold to make: a fold key
+    -- goes on to the region around, as for any region that makes none.)
+    return M.fold(buf, win, first, last)
   end
   local changed = false
   for row, who in pairs(shared) do
