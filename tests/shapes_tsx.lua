@@ -91,17 +91,19 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
       got = require("crease").foldtext()
       return got
     end
-    local was = vim.wo.foldtext
+    -- (with the cursor off the fold: the caret's cell would be drawn as
+    -- the caret, over whatever colour it has)
+    local was, at = vim.wo.foldtext, vim.api.nvim_win_get_cursor(0)
+    vim.api.nvim_win_set_cursor(0, { vim.fn.line("$"), 0 })
     vim.wo[0][0].foldtext = "v:lua.crease_test_tsx()"
     vim.fn.foldtextresult(l)
     vim.wo[0][0].foldtext = was
+    vim.api.nvim_win_set_cursor(0, at)
     local out, visible = {}, 0
     for _, piece in ipairs(got or {}) do
       visible = visible + (piece[1]:match("^%s*$") and 0 or 1)
       local coloured = false
       for _, group in ipairs(type(piece[2]) == "table" and piece[2] or { piece[2] }) do
-        -- (the caret's cell is drawn as the caret, over whatever colour)
-        coloured = coloured or group == "CreaseCaret"
         if group ~= "CreaseText" and group ~= "Folded" then
           local hl = vim.api.nvim_get_hl(0, { name = group, link = false })
           coloured = coloured or hl.fg ~= nil
