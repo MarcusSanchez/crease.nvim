@@ -421,8 +421,7 @@ knows them for a few:
   a string of several lines, a run of imports; and each branch of an `if`, a
   `try` or a loop by itself. No two branches share a line there, so there is
   no fold of such a statement as a whole: closed, its branches read one
-  under
-  the other. >
+  under the other. >
     if value < self.value: ...
     elif value == self.value: ...
     else: ...

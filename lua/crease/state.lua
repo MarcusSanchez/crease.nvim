@@ -9,7 +9,7 @@ local normalise = require("crease.normalise")
 ---@class crease.State
 ---@field ranges crease.Range[]? the server's ranges, normalised; neighbours may share a line. Among them the folds made of a run of a chain's branches (`joined`), for as long as one is closed
 ---@field joins boolean? whether a fold made of a run of branches is among the ranges
----@field tree true? the buffer is in a language whose regions, read from its syntax tree, fold it with no server: they are read again after a change
+---@field tree true? the buffer is in a language whose regions, read from its syntax tree, fold it by themselves: they are read again after a change
 ---@field unshown true? those regions were read before a window showed the buffer the plugin's way: their first rebuild is owed
 ---@field waiting true? a reading of those regions is due, a moment after the last change
 ---@field owners table<integer, "start"|"end"> who gets a shared row: the range starting or the one ending there

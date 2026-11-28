@@ -128,10 +128,9 @@ local function stands(buf, st)
   return #st.ranges > 0
 end
 
---- Where no server folds a buffer and the regions of its syntax tree do
---- (`st.tree`), there is no answer to wait for after a change: the
---- regions are read again a moment after the last one, as an answer
---- would come.
+--- Where the regions of a buffer's syntax tree fold it by themselves
+--- (`st.tree`), no answer is waited for after a change: the regions are
+--- read again a moment after the last one, as an answer would come.
 local function again(buf, st)
   if st.waiting then
     return -- (one wait at a time, however many changes come during it)
@@ -258,6 +257,10 @@ local function grown(buf)
     if next(st.answers) == nil then
       states[buf] = nil
       update(buf)
+    else
+      -- (a server has answered for it, and was passed over until now:
+      -- what it said folds the buffer from here on)
+      apply(buf, st)
     end
   end
 end

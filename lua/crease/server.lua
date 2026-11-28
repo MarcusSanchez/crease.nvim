@@ -408,7 +408,12 @@ local function ask(buf, client, asked)
       return -- cancelled, broken, or busy for too long
     end
     st.answers[client.id] = usable(result, api.nvim_buf_line_count(buf)) -- (no ranges at all is an answer too)
-    apply(buf, st)
+    -- (in a buffer its own regions fold, the answer is kept and nothing is
+    -- made of it: the regions are read by themselves, a moment after
+    -- each change)
+    if not st.tree then
+      apply(buf, st)
+    end
   end, buf)
 end
 

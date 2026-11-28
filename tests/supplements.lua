@@ -468,18 +468,21 @@ lib.run(function(t)
   -- are read from the syntax tree as the file is read, and again a moment
   -- after each change; a span runs from one capture's first line to
   -- another's last.)
-  crease.setup({
-    languages = {
-      c = {
-        treesitter = {
-          alone = true,
-          nodes = "(function_definition) @e",
-          spans = "(if_statement consequence: (compound_statement) @to) @from",
-          runs = { query = "(preproc_include) @e", kind = "imports" },
+  local function by_itself(alone)
+    return {
+      languages = {
+        c = {
+          treesitter = {
+            alone = alone,
+            nodes = "(function_definition) @e",
+            spans = "(if_statement consequence: (compound_statement) @to) @from",
+            runs = { query = "(preproc_include) @e", kind = "imports" },
+          },
         },
       },
-    },
-  })
+    }
+  end
+  crease.setup(by_itself(true))
   vim.cmd("silent only")
   local own = dir .. "/alone.c"
   vim.fn.writefile({
@@ -562,6 +565,42 @@ lib.run(function(t)
   comer.attach(vim.api.nvim_get_current_buf())
   settle()
   local with_it, asked_it = known(), #comer.asked() > 0
+  -- (a change with that server there: it is asked for the new text, its
+  -- answer is kept, and nothing is made of it. The folds are worked out
+  -- once, from the regions, as with no server.)
+  local normalise = require("crease.normalise")
+  local worked, normalize, asked_before = 0, normalise.normalize, #comer.asked()
+  normalise.normalize = function(...)
+    worked = worked + 1
+    return normalize(...)
+  end
+  vim.api.nvim_buf_set_lines(0, -1, -1, false, { "int k(void) {", "  return 1;", "}" })
+  vim.wait(ranges.pause + 400, function()
+    return false
+  end)
+  settle()
+  normalise.normalize = normalize
+  check("a change with that server there: it is asked again, and the folds are worked out once, from the regions", {
+    #comer.asked() > asked_before,
+    worked,
+    known(),
+  }, { true, 1, "1..2 3..5 7..14 8..10 15..17" })
+  vim.api.nvim_buf_set_lines(0, before_them, -1, false, {})
+  vim.wait(ranges.pause + 400, function()
+    return false
+  end)
+  settle()
+  -- (told no longer to fold the file by themselves while that server is
+  -- there: what it said, kept all the while, folds the file at once, with
+  -- the regions added to it: the else it named, a chain with the if, and
+  -- its comment as it gave it. And they alone again, told so again.)
+  crease.setup(by_itself(false))
+  local with_its = known()
+  crease.setup(by_itself(true))
+  check("the regions told to fold it by themselves no longer, a server there: its ranges fold it at once", {
+    with_its,
+    known(),
+  }, { "1..2 3..5 4..5 7..14 8..12 8..10 10..12", "1..2 3..5 7..14 8..10" })
   vim.lsp.get_client_by_id(comer.client_id):stop()
   vim.wait(2000, function()
     return vim.lsp.get_client_by_id(comer.client_id) == nil
