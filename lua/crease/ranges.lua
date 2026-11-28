@@ -402,8 +402,8 @@ function M.setup()
   -- keeps the level it had while it was blank, or has none. Where the
   -- levels are by indentation, they are worked out for the lines that
   -- were typed in, and what they make is left open as Vim's own method
-  -- leaves it. (A server's levels follow its next answer, and
-  -- treesitter's are Neovim's own to bring up to date.)
+  -- leaves it. (A server's levels follow its next answer; treesitter's
+  -- are Neovim's own to bring up to date: see below.)
   api.nvim_create_autocmd("InsertLeave", {
     group = expression,
     callback = function(ev)
@@ -414,6 +414,30 @@ function M.setup()
       for _, win in ipairs(vim.fn.win_findbuf(ev.buf)) do
         if expr.folds(win) then
           windows.worked_out(win, ev.buf, first - 1, last)
+        end
+      end
+    end,
+  })
+  -- Neovim brings treesitter's fold levels up to date when the buffer's
+  -- tree is read again, and has it read itself only where lines came or
+  -- went. After a change inside a line they follow whoever reads the tree
+  -- next: treesitter's highlighting, at the next draw. Where there is none
+  -- the tree is read here as the text changes (what was typed in Insert
+  -- mode, when that is left), or a region the change unmade and its
+  -- undoing made again would stay unfolded.
+  api.nvim_create_autocmd("TextChanged", {
+    group = expression,
+    callback = function(ev)
+      if expr.source(ev.buf) ~= "treesitter" or vim.treesitter.highlighter.active[ev.buf] then
+        return
+      end
+      for _, win in ipairs(vim.fn.win_findbuf(ev.buf)) do
+        if expr.folds(win) then
+          local ok, parser = pcall(vim.treesitter.get_parser, ev.buf, nil, { error = false })
+          if ok and parser then
+            pcall(parser.parse, parser)
+          end
+          return
         end
       end
     end,

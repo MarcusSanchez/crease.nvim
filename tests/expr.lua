@@ -339,4 +339,57 @@ lib.run(function(t)
     with,
     without
   )
+
+  -- A file treesitter folds, with nothing there that reads its tree again
+  -- when the text changes (no highlighting by treesitter: C, on a Neovim
+  -- with nothing added). Neovim brings its fold levels up to date when
+  -- the tree is read again, and for a change inside one line nothing
+  -- else has it read. A character taken from the word that makes a
+  -- region one, and given back: the levels follow the text both times.
+  local tree = lib.child({ init = [[require("crease").setup({ persist = { enabled = false } })]] })
+  tree.lua([[
+    vim.fn.writefile({ "enum {", "  a,", "  b,", "};", "", "int f(void) {", "  return 1;", "}" }, "levels.c")
+    vim.cmd.edit("levels.c")
+    function Levels()
+      vim.wait(300, function()
+        return false
+      end)
+      local out = {}
+      for line = 1, 4 do
+        out[#out + 1] = vim.fn.foldlevel(line)
+      end
+      return table.concat(out, " ") .. (vim.fn.foldclosed(2) ~= -1 and ", closed" or ", open")
+    end
+  ]])
+  local at_first = {
+    tree.lua("return require('crease.expr').source(0)"),
+    tree.lua("return vim.treesitter.highlighter.active[vim.api.nvim_get_current_buf()] == nil"),
+    tree.lua("return Levels()"),
+  }
+  local followed = {}
+  -- (in Normal mode on an open line; on the closed fold's own line; and
+  -- typed in Insert mode, which is seen to when Insert mode is left)
+  local steps =
+    { "1G0x", ":silent undo<CR>", "2Gzc", "x", ":silent undo<CR>", "2Gzc", "zo", "1GI//<Esc>", ":silent undo<CR>" }
+  for _, keys in ipairs(steps) do
+    tree.typed(keys)
+    followed[#followed + 1] = keys .. ": " .. tree.lua("return Levels()")
+  end
+  tree.stop()
+  check("a file treesitter folds, nothing else reading its tree: it is folded by the tree", at_first, {
+    "treesitter",
+    true,
+    "1 1 1 1, open",
+  })
+  check("typed there: a change inside a line, and its undoing: the fold levels follow the text each time", followed, {
+    "1G0x: 0 0 0 0, open",
+    ":silent undo<CR>: 1 1 1 1, open",
+    "2Gzc: 1 1 1 1, closed",
+    "x: 0 0 0 0, open",
+    ":silent undo<CR>: 1 1 1 1, open",
+    "2Gzc: 1 1 1 1, closed",
+    "zo: 1 1 1 1, open",
+    "1GI//<Esc>: 0 0 0 0, open",
+    ":silent undo<CR>: 1 1 1 1, open",
+  })
 end)

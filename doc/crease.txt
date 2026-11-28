@@ -131,6 +131,10 @@ its indentation. With `sources.lsp` off no server is asked, with
 `sources.treesitter` off a parser's folds are passed over, and with
 `sources.indent` off a file that has neither has no folds.
 
+Treesitter's folds follow a change inside a line only when the file's
+syntax tree is read again. Treesitter's highlighting reads it; where a
+file has none, the plugin has the tree read as the text changes.
+
 A file in a language whose regions the plugin reads from its syntax tree
 by itself (Python: |crease-languages|) has those regions where no server
 folds it, and is folded by region as a server's file is.
