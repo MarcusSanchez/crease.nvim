@@ -136,8 +136,8 @@ syntax tree is read again. Treesitter's highlighting reads it; where a
 file has none, the plugin has the tree read as the text changes.
 
 A file in a language whose regions the plugin reads from its syntax tree
-by itself (Python: |crease-languages|) has those regions where no server
-folds it, and is folded by region as a server's file is.
+by itself (Python: |crease-languages|) has those regions, with a server
+or none, and is folded by region as a server's file is.
 
 ==============================================================================
 VIM OPTIONS                                               *crease-vim-options*
@@ -891,6 +891,10 @@ Folds ~
 - On Neovim 0.11, of two buffers with no name that have changed equally
   often, a change to one has both asked about: the other shows the first
   one's folds until it changes itself.
+- Where treesitter folds a file and does not highlight it, a change made
+  inside a line of it while another buffer is the current one (by a
+  command over several buffers, by another plugin) is not followed at
+  once.
 - A file that no server folds has treesitter's own folds, and none of the
   regions the plugin adds: no runs of comment lines there (but in Python,
   which the plugin folds by its own regions).

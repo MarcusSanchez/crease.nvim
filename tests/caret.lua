@@ -1751,8 +1751,13 @@ lib.run(function(t)
   local function run(lnum, col, command)
     keyed.typed("<Esc>")
     keyed.lua("File(...)", { "one two", "    a", "    b", "end", "", "tail" }, 2, lnum, col)
-    keyed.lua("pcall(vim.cmd, ...)", command)
-    return keyed.lua("return vim.fn.getline(...)", lnum) .. vim.trim(keyed.lua("return vim.fn.execute('messages')"))
+    -- (the command's own word too: what a mapping raised while it ran
+    -- would be told there, and nowhere else)
+    local ran = keyed.lua("return { pcall(vim.cmd, ...) }", command)
+    local raised = ran[1] and "" or (" RAISED " .. tostring(ran[2]))
+    return keyed.lua("return vim.fn.getline(...)", lnum)
+      .. vim.trim(keyed.lua("return vim.fn.execute('messages')"))
+      .. raised
   end
   check("a counted key that fails, run by :normal from Lua, stops what follows it and says nothing", {
     run(1, 6, "normal 3lx"),
