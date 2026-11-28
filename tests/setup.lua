@@ -6,7 +6,61 @@ lib.run(function(t)
   t.check("the plugin file ran", vim.g.loaded_crease, true)
   t.check("the options start as the defaults", config.options, config.defaults)
 
+  -- on a Neovim older than the plugin stands on, setup() says so and does
+  -- nothing: no option taken in, no autocommand, no key. And none of the
+  -- plugin's modules is loaded there for it: one of them might ask at
+  -- once for what that Neovim lacks.
+  local function loaded()
+    local names = {}
+    for name in pairs(package.loaded) do
+      if name:find("^crease%.") then
+        names[#names + 1] = name
+      end
+    end
+    table.sort(names)
+    return names
+  end
+  local loaded_before = loaded()
+  local function made()
+    local groups, keys = {}, 0
+    for _, a in ipairs(vim.api.nvim_get_autocmds({})) do
+      if (a.group_name or ""):find("^crease") then
+        groups[a.group_name] = true
+      end
+    end
+    for _, m in ipairs(vim.api.nvim_get_keymap("n")) do
+      keys = keys + ((m.desc or ""):find("^crease") and 1 or 0)
+    end
+    return { #vim.tbl_keys(groups), keys, config.configured, vim.deep_equal(config.options, config.defaults) }
+  end
+  local has, notify, said = vim.fn.has, vim.notify, {}
+  vim.fn.has = function(feature)
+    return feature == "nvim-0.11" and 0 or has(feature)
+  end
+  vim.notify = function(msg, level)
+    said[#said + 1] = { msg, level }
+  end
+  package.loaded["crease"] = nil
+  local ran = pcall(function()
+    require("crease").setup({ close_imports = false })
+  end)
+  local loaded_there = loaded()
+  vim.fn.has, vim.notify = has, notify
+  package.loaded["crease"] = nil
+  t.check("on an older Neovim setup() says what it needs, raises nothing and sets nothing up", {
+    ran,
+    said,
+    made(),
+    vim.deep_equal(loaded_there, loaded_before),
+  }, {
+    true,
+    { { "crease.nvim needs Neovim 0.11 or newer: nothing is set up", vim.log.levels.ERROR } },
+    { 0, 0, false, true },
+    true,
+  })
+
   require("crease").setup()
+  t.check("on this one it sets the plugin up", { made()[1] > 0, made()[2] > 0, made()[3] }, { true, true, true })
   t.check("setup() with nothing keeps the defaults", config.options, config.defaults)
 
   require("crease").setup({ caret = { hide_cursor = false }, close_imports = false })

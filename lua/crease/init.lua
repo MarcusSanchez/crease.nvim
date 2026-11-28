@@ -1,5 +1,14 @@
 local M = {}
 
+-- An older Neovim lacks what the plugin stands on. None of it is loaded
+-- there: setup() says so, and nothing is set up.
+if vim.fn.has("nvim-0.11") == 0 then
+  function M.setup()
+    vim.notify("crease.nvim needs Neovim 0.11 or newer: nothing is set up", vim.log.levels.ERROR)
+  end
+  return M
+end
+
 local caret = require("crease.caret")
 local config = require("crease.config")
 local guard = require("crease.guard")

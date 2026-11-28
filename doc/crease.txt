@@ -29,7 +29,7 @@ CONTENTS                                                     *crease-contents*
 ==============================================================================
 REQUIREMENTS                                             *crease-requirements*
 
-Neovim 0.11 or newer.
+Neovim 0.11 or newer. On an older one `setup()` says so and sets nothing up.
 
 ==============================================================================
 SETUP                                                           *crease-setup*

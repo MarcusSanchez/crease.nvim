@@ -167,6 +167,20 @@ lib.run(function(t)
     health:find("`<Space>` is left alone: it is the leader key", 1, true) ~= nil,
     health:find("Every default key", 1, true),
   }, { true, true, nil })
+  -- (a key somebody's mapping holds is a warning: the caret cannot be
+  -- walked with it. The leader is nobody's default: said, and no warning.)
+  local function level(text)
+    for _, line in ipairs(vim.split(health, "\n")) do
+      if line:find(text, 1, true) then
+        return line:find("WARNING", 1, true) and "a warning" or "no warning"
+      end
+    end
+  end
+  check("a key held by a mapping is a warning in it, the leader key is not", {
+    level("`zc` is left alone"),
+    level("`w` is left alone"),
+    level("`<Space>` is left alone"),
+  }, { "a warning", "a warning", "no warning" })
   crease.setup({ keys = { close = "zc", caret = { w = true, ["<Space>"] = true } } })
   check("a key asked for by name is mapped whatever held it", {
     mapping("zc")[1],
@@ -414,10 +428,15 @@ lib.run(function(t)
   check(
     "the local leader key is left alone too, and listed",
     { desc("h"), vim.deep_equal(keys.left, {
-      { lhs = "h", by = "the leader key" },
+      { lhs = "h", by = "the leader key", leader = true },
     }) },
     { "", true }
   )
+  -- (a leader that a mapping holds as well is the mapping's: not marked)
+  vim.keymap.set("n", "h", "<Nop>", { desc = "mine" })
+  crease.setup()
+  check("a leader key that a mapping holds too is listed as the mapping's", keys.left, { { lhs = "h", by = "mine" } })
+  vim.keymap.del("n", "h")
   vim.g.maplocalleader = nil
   local function said(opts)
     crease.setup(opts)

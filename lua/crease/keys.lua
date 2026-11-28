@@ -11,8 +11,9 @@ local config = require("crease.config")
 --- the next setup(), if it is the plugin's still.
 local mapped = {} ---@type table<string, string>
 
---- The default keys that were left alone, with what holds each.
----@type { lhs: string, by: string }[]
+--- The default keys that were left alone, with what holds each: a
+--- mapping of somebody's, or the key being the leader (`leader`).
+---@type { lhs: string, by: string, leader: true? }[]
 M.left = {}
 
 local commands = {
@@ -79,9 +80,10 @@ function M.setup()
   local function map(lhs, rhs, desc, asked, opts)
     local key = name(lhs)
     if not asked then
-      local by = (now[key] and what(now[key])) or (vim.list_contains(leaders, key) and "the leader key")
+      local held = now[key] and what(now[key])
+      local by = held or (vim.list_contains(leaders, key) and "the leader key")
       if by then
-        M.left[#M.left + 1] = { lhs = key, by = by }
+        M.left[#M.left + 1] = { lhs = key, by = by, leader = not held or nil }
         return
       end
     end

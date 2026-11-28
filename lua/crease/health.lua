@@ -166,9 +166,19 @@ local function keys(config)
     end
   end
   for _, left in ipairs(mapped.left) do
-    vim.health.warn(("`%s` is left alone: it is %s"):format(left.lhs, left.by), {
-      "To give it to the plugin all the same, name it in `keys` (|crease-keys|).",
-    })
+    if left.leader then
+      -- (nobody's default, and nothing to put right)
+      vim.health.info(
+        ("`%s` is left alone: it is %s. To give it to the plugin all the same, name it in `keys` (|crease-keys|)"):format(
+          left.lhs,
+          left.by
+        )
+      )
+    else
+      vim.health.warn(("`%s` is left alone: it is %s"):format(left.lhs, left.by), {
+        "To give it to the plugin all the same, name it in `keys` (|crease-keys|).",
+      })
+    end
   end
 end
 
@@ -360,7 +370,8 @@ function M.check()
   if vim.fn.has("nvim-0.11") == 1 then
     vim.health.ok("Neovim " .. tostring(vim.version()))
   else
-    vim.health.error("Neovim 0.11 or newer is required")
+    vim.health.error("Neovim 0.11 or newer is required: setup() does nothing on this one")
+    return
   end
   local config = require("crease.config")
   if not config.configured then
