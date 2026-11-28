@@ -255,6 +255,14 @@ lib.run(function(t)
   -- and the other stands outside it.)
   buf = open("c", { { 0, 3 } }, { "int g(void) {", "    // deep", "  // and less deep", "  return 0;", "}" })
   check("comment lines that begin in different columns are no run", known(), "1..5")
+  -- (nor is a comment after code the first of a run, though the comment
+  -- under it begins in its column)
+  buf = open(
+    "c",
+    { { 0, 3 } },
+    { "int g(void) {", "  int a = 1; // after code", "             // and on, in its column", "  return a;", "}" }
+  )
+  check("a comment after code and one under it in the same column are no run", known(), "1..5")
 
   -- (only a run: a region of another kind that holds a comment of the
   -- server's is added as ever)
