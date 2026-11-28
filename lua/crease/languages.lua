@@ -139,9 +139,10 @@ languages.go = {
 --- it beside it in the tree, as far as the next capture or the end of
 --- what holds them: for a label that is one line and has what stands
 --- under it for neighbours, not for children (C++'s `public:`).
---- `alone`: where no server folds a file, these regions fold it by
---- themselves, and everything that goes by region goes by them. (Without
---- it they are only added to what a server gives.)
+--- `alone`: these regions fold a file by themselves, and everything that
+--- goes by region goes by them: a server's folding ranges are passed over
+--- for the language. (Without it they are only added to what a server
+--- gives.)
 ---@class crease.Supplement
 ---@field nodes? string
 ---@field runs? { query: string, kind: string }

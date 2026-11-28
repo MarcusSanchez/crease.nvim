@@ -552,26 +552,27 @@ lib.run(function(t)
     return false
   end)
   settle()
-  -- (a server that folds comes to the buffer and goes again: while it is
-  -- there its regions are added to, and when it has gone the file is the
-  -- syntax tree's to fold as before)
-  -- (it names the else, which the tree's own queries here do not: the
-  -- else is a region then, and the if with it a chain)
+  -- (a server that folds comes to the buffer and goes again: the file is
+  -- folded by its own regions all the while, and what the server says
+  -- of it is passed over. It folds one way whatever server is there.)
+  -- (it names the else, which the tree's own queries here do not, and a
+  -- comment that is none)
   local comer = standin.new()
-  comer.ranges = standin.ranges({ { 9, 10 } })
+  comer.ranges = standin.ranges({ { 9, 10 }, { 3, 4, "comment" } })
   comer.attach(vim.api.nvim_get_current_buf())
   settle()
-  local with_it = known()
+  local with_it, asked_it = known(), #comer.asked() > 0
   vim.lsp.get_client_by_id(comer.client_id):stop()
   vim.wait(2000, function()
     return vim.lsp.get_client_by_id(comer.client_id) == nil
   end, 5)
   settle()
-  check("a server that folds comes and goes: its region beside the tree's, then the tree's alone again", {
+  check("a server that folds comes and goes: the file is folded by its own regions alone, before and after", {
+    asked_it,
     with_it,
     known(),
     ranges.has(0),
-  }, { "1..2 3..5 7..14 8..12 8..10 10..12", "1..2 3..5 7..14 8..10", true })
+  }, { true, "1..2 3..5 7..14 8..10", "1..2 3..5 7..14 8..10", true })
   -- (a fold closed in such a file is kept with the file, and closed again
   -- when the file is next read: at its first rebuild, which waits for a
   -- window to show it, with the imports)

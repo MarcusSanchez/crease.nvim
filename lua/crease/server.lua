@@ -177,7 +177,7 @@ local function comment_runs(buf, parser, lang)
 end
 
 --- Whether the buffer is in a language whose regions, read from its
---- syntax tree, fold it where no server does.
+--- syntax tree, fold it by themselves: no server's ranges with them.
 function M.alone(buf)
   if not config.options.sources.treesitter then
     return false
@@ -289,13 +289,16 @@ end
 local function apply(buf, st)
   local ids = vim.tbl_keys(st.answers)
   table.sort(ids)
+  -- (a language whose regions fold a file by themselves is folded by them
+  -- alone: what a server says of it is passed over, and the file folds
+  -- one way whatever server is there)
+  local alone = M.alone(buf)
   local ranges = {}
-  for _, id in ipairs(ids) do
+  for _, id in ipairs(alone and {} or ids) do
     vim.list_extend(ranges, st.answers[id])
   end
-  -- (what treesitter adds, it adds to a server's folds; in a language
-  -- whose regions fold a file by themselves, to none as well)
-  if #ranges > 0 or M.alone(buf) then
+  -- (what treesitter adds, it adds to a server's folds)
+  if #ranges > 0 or alone then
     -- (a run of comment lines is the server's where the server folds any
     -- of its lines as a comment: its way, and no second fold beside it)
     local theirs = {} ---@type table<integer, true> the rows the server folds as comments

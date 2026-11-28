@@ -413,12 +413,15 @@ knows them for a few:
   its first line and dots, and is not closed by itself. A run the server
   folds, all of it or a part, is the server's; a comment after code on
   its line is no part of a run, nor is a first line `#!`.
-- The regions of a language that no server folds, read from its syntax
-  tree: Python's (the parser `python`). A function, a class, a `with`, a
-  `match` and each `case`; what brackets hold over several lines, a string
-  of several lines, a run of imports; and each branch of an `if`, a `try`
-  or a loop by itself. No two branches share a line there, so there is no
-  fold of such a statement as a whole: closed, its branches read one under
+- The regions of a language the plugin folds by itself, read from its syntax
+  tree: Python's (the parser `python`). A language server's folding ranges
+  are passed over for it, so that it folds one way whatever server is there
+  (pyright and ruff give none; some servers do). A function, a class, a
+  `with`, a `match` and each `case`; what brackets hold over several lines,
+  a string of several lines, a run of imports; and each branch of an `if`, a
+  `try` or a loop by itself. No two branches share a line there, so there is
+  no fold of such a statement as a whole: closed, its branches read one
+  under
   the other. >
     if value < self.value: ...
     elif value == self.value: ...
@@ -494,9 +497,10 @@ folds, and these are not asked, unless `alone` says they are.
                 the next node captured or the end of what holds them.
                 For a label of one line whose lines stand after it and
                 not inside it: C++'s `public:`.
-`alone`         True: where no server folds a file, these folds are the
-                file's, and it is folded by region. They are read again a
-                moment after each change.
+`alone`         True: these folds are the file's, and it is folded by
+                region: with no server, and with one, whose folding
+                ranges are passed over for the language. They are read
+                again a moment after each change.
 
 `comment` and `strings` are lists:
 
@@ -892,8 +896,6 @@ Folds ~
   right after it is drawn, a moment later: one of Vim's fold keys, before.
 - A label the C++ syntax tree does not know for one (Qt's `signals:`) is
   part of the section above it.
-- Where a language server folds a language the plugin folds by its own
-  regions (Python), a region the two see differently is two folds.
 - What treesitter adds follows a buffer's filetype at its server's next
   answer: until then a filetype set by hand keeps the old one's.
 

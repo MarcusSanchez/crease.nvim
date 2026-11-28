@@ -274,6 +274,24 @@ lib.run(function(t)
     }),
     { "ok", "not said" }
   )
+  -- (a server that folds, attached to such a file: its ranges are passed
+  -- over, and the report says so and whose they are)
+  local passed = standin.new("passed")
+  passed.ranges = standin.ranges({ { 0, 1 } })
+  passed.attach(vim.api.nvim_get_current_buf())
+  t.wait(60)
+  check(
+    "a file its language's own regions fold, with a server that folds: its ranges are passed over, and that is said",
+    all(report(), {
+      "Its folds are the regions the plugin reads from its syntax tree: the folding ranges of `passed` are passed over for this language (1)",
+      "Its folds are its language server's",
+    }),
+    { "ok", "not said" }
+  )
+  vim.lsp.get_client_by_id(passed.client_id):stop()
+  vim.wait(2000, function()
+    return vim.lsp.get_client_by_id(passed.client_id) == nil
+  end, 5)
   crease.setup()
   file("b.txt")
   check(

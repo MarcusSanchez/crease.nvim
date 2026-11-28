@@ -283,10 +283,12 @@ local function window(config)
           names[#names + 1] = ("`%s`"):format(client.name)
         end
       end
-      if #names == 0 then
+      if #names == 0 or require("crease.server").alone(buf) then
         -- (a language whose regions fold a file by themselves)
         vim.health.ok(
-          ("Its folds are the regions the plugin reads from its syntax tree: no language server has given it any (%d)"):format(
+          ("Its folds are the regions the plugin reads from its syntax tree: %s (%d)"):format(
+            #names == 0 and "no language server has given it any"
+              or ("the folding ranges of %s are passed over for this language"):format(table.concat(names, ", ")),
             #st.ranges
           )
         )
