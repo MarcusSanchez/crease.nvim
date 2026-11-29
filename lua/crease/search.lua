@@ -89,6 +89,10 @@ for key in ("fFtTrmq@'`\"[]"):gmatch(".") do
   takes[key] = true
 end
 
+--- Told of a fold command read in a window (the key after `z`), for the
+--- folds a highlighted search has to do with there. Set further down.
+local stir ---@type fun(win: integer, key: string)?
+
 --- Every key as it is read, before it is run.
 ---@param key string the key as it will be carried out
 ---@param typed string what was typed for it, where a mapping stands between
@@ -116,6 +120,9 @@ local function read(key, typed)
     end
     if by_hand[k] then
       visits[win] = nil -- (a visited fold opened or closed by hand stays as it is put)
+    end
+    if stir then
+      stir(win, k)
     end
   elseif (was == "[" or was == "]") and (k == "s" or k == "S") then
     pending = win -- (to a misspelled word: Vim opens a fold for it as for a search)
@@ -175,9 +182,12 @@ end
 --- line changes hands, and closing them again is all it takes to put
 --- them back. `each` is told of every fold as it is opened: its lines,
 --- and for a chain's the lines of the chain.
+--- A fold of `kept` (by its lines, "start:stop") is left closed, with
+--- what is in it.
 ---@param lines integer[]
 ---@param each fun(start: integer, stop: integer, first: integer?, last: integer?)
-local function open_for(lines, each)
+---@param kept? table<string, true>
+local function open_for(lines, each, kept)
   local of = linked()
   local hit = {} ---@type crease.Chain[] the chains a fold of which was opened
   local met = {} ---@type table<crease.Chain, true>
@@ -185,7 +195,7 @@ local function open_for(lines, each)
   local function open(lnum, fold)
     for _ = 1, 20 do -- one nesting level at a time
       local start, stop = vim.fn.foldclosed(lnum), vim.fn.foldclosedend(lnum)
-      if start == -1 or (fold and stop < fold.stop) then
+      if start == -1 or (fold and stop < fold.stop) or (kept and kept[start .. ":" .. stop]) then
         return
       end
       local chain = of[start .. ":" .. stop]
@@ -306,6 +316,7 @@ local marks = vim.api.nvim_create_namespace("crease_search_unfold")
 ---@field [2] integer
 ---@field open true? the search has it open
 ---@field edited true? the text was changed in it while it was: it stays open, and is noted no more
+---@field kept true? closed by a fold key while the search had it open, or had nothing to do with it: left closed by this search
 
 ---@class crease.search.Shown what was done in a window for the search highlighted
 ---@field buf integer
@@ -314,6 +325,9 @@ local marks = vim.api.nvim_create_namespace("crease_search_unfold")
 ---@field by table<string, crease.search.Noted> those by their lines ("start:stop"), as they were when noted
 ---@field tick integer? the text they were noted in, by the buffer's count of changes
 ---@field opened crease.search.Noted[] those the search has open
+---@field pat string? the pattern of the search
+---@field kept table<string, true> the folds a fold key closed while this search was highlighted, by their lines when last noted
+---@field stirred string? a fold command was read in the window (the key after `z`): what it did is to be looked at
 
 local showing = {} ---@type table<integer, crease.search.Shown>
 
@@ -408,6 +422,24 @@ local function hear(buf)
       heard[buf] = nil
     end,
   }) or nil
+end
+
+--- Note the folds of a list afresh, those kept closed by hand kept so.
+local function renote(s, list)
+  local kept = {}
+  for _, n in ipairs(s.note) do
+    local start, stop = span(s.buf, n)
+    if n.kept and start then
+      kept[start .. ":" .. stop] = true
+    end
+  end
+  note(s, list)
+  s.kept = {}
+  for lines in pairs(kept) do
+    if s.by[lines] then
+      s.by[lines].kept, s.kept[lines] = true, true
+    end
+  end
 end
 
 --- A noted fold is open for the search from here.
@@ -578,11 +610,12 @@ local over_limit = {} ---@type table<integer, string>
 --- or none where they are too many. With `again`, what is closed is noted
 --- afresh: what was closed by hand since is of the note too. Says whether
 --- a fold is other than it was.
+---@param pat string the search's pattern: what a fold key closed is left closed for as long as it is the same
 ---@param key string
 ---@param find fun(): integer[]?
 ---@param again boolean
 ---@return boolean
-local function show(key, find, again)
+local function show(pat, key, find, again)
   local win, buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
   local s = showing[win]
   if s and s.buf ~= buf then
@@ -607,17 +640,24 @@ local function show(key, find, again)
   if s then
     held = put_back(s, shut)
   else
-    s = { buf = buf, note = {}, by = {}, opened = {} }
+    s = { buf = buf, note = {}, by = {}, opened = {}, kept = {} }
     showing[win] = s
     again = true
     hear(buf)
+  end
+  if s.pat ~= pat then
+    -- (another search: what was closed by hand is as any closed fold to it)
+    for _, n in ipairs(s.note) do
+      n.kept = nil
+    end
+    s.pat, s.kept = pat, {}
   end
   -- (a fold the visit has open is noted with the closed ones, as one
   -- that counts as closed, and is the search's from here)
   local visit = visits[win]
   local visited = visit and visit.buf == buf and not visit.edited and visit.folds or {}
   if again or #visited > 0 or s.tick ~= vim.api.nvim_buf_get_changedtick(buf) then
-    note(s, folds.closed(win, true))
+    renote(s, folds.closed(win, true))
     for _, f in ipairs(vim.list_extend(held, visited)) do
       opened_for(s, f.start .. ":" .. f.stop)
     end
@@ -628,9 +668,86 @@ local function show(key, find, again)
     opened_for(s, was)
     opened = opened or not shut[was]
     shut[was] = nil
-  end)
+  end, s.kept)
   s.key = key
   return opened or next(shut) ~= nil
+end
+
+--- After a fold command read in the window, when Vim is idle: what it
+--- did to the folds the search has to do with stays as it is put. One
+--- the search had open and that is closed now is left closed by this
+--- search, and so is one closed that was no fold of the note; one that
+--- was noted as closed and is open now is noted no more. (After `zR`
+--- nothing is: every fold is open by hand.)
+local function by_hand(win, s)
+  local key = s.stirred
+  s.stirred = nil
+  if key == "R" then
+    note(s, {})
+    s.kept = {}
+    return
+  end
+  local of = linked()
+  local was, open, kept = {}, {}, {} ---@type table<string, true>, table<string, true>, table<string, true>
+  for _, n in ipairs(s.note) do
+    local start, stop = span(s.buf, n)
+    -- A branch of a chain closed by the plugin's key takes the line it
+    -- shares with the branch before it, or gives one back: a fold the
+    -- search has open may be a line longer or shorter for it. It is the
+    -- fold of the chain a line off, where its own lines are a fold no more.
+    for _, by in
+      ipairs(start and n.open and not of[start .. ":" .. stop] and { { 0, -1 }, { 1, 0 }, { -1, 0 }, { 0, 1 } } or {})
+    do
+      local first, last = start + by[1], stop + by[2]
+      if of[first .. ":" .. last] then
+        if folds.close_exact(start, stop) then
+          vim.cmd(("silent! %dfoldopen"):format(start)) -- (a fold still: as it was)
+        else
+          vim.api.nvim_buf_del_extmark(s.buf, marks, n[1])
+          vim.api.nvim_buf_del_extmark(s.buf, marks, n[2])
+          n[1] = vim.api.nvim_buf_set_extmark(s.buf, marks, first - 1, 0, {})
+          n[2] = vim.api.nvim_buf_set_extmark(s.buf, marks, last - 1, 0, {})
+          start, stop = first, last
+        end
+        break
+      end
+    end
+    if start then
+      local lines, at = start .. ":" .. stop, vim.fn.foldclosed(start)
+      was[lines] = true
+      if n.open and at == start and vim.fn.foldclosedend(start) == stop then
+        kept[lines] = true
+      elseif n.open then
+        open[lines] = true
+      elseif at == -1 then
+        vim.api.nvim_buf_del_extmark(s.buf, marks, n[1])
+        vim.api.nvim_buf_del_extmark(s.buf, marks, n[2])
+      elseif n.kept then
+        kept[lines] = true
+      end
+    end
+  end
+  local list = folds.closed(win, true)
+  for _, f in ipairs(list) do
+    local lines = f.start .. ":" .. f.stop
+    kept[lines] = kept[lines] or not was[lines] or nil
+  end
+  note(s, list)
+  s.kept = {}
+  for lines in pairs(open) do
+    opened_for(s, lines)
+  end
+  for lines in pairs(kept) do
+    if s.by[lines] then
+      s.by[lines].kept, s.kept[lines] = true, true
+    end
+  end
+end
+
+stir = function(win, key)
+  if showing[win] then
+    showing[win].stirred = key
+  end
 end
 
 --- When Vim is idle: the current window brought to what is highlighted.
@@ -647,7 +764,12 @@ local function unfold()
     over_limit = {}
     return
   end
-  show(pat .. "\n" .. vim.api.nvim_buf_get_changedtick(0), function()
+  local win = vim.api.nvim_get_current_win()
+  local s = showing[win]
+  if s and s.stirred and s.buf == vim.api.nvim_get_current_buf() then
+    by_hand(win, s)
+  end
+  show(pat, pat .. "\n" .. vim.api.nvim_buf_get_changedtick(0), function()
     return matches(pat)
   end, true)
 end
@@ -801,11 +923,11 @@ local function typed()
   local changed
   if not last or last == "" then
     -- nothing is lit: what a search had open is put back
-    changed = showing[vim.api.nvim_get_current_win()] ~= nil and show("", function()
+    changed = showing[vim.api.nvim_get_current_win()] ~= nil and show("", "", function()
       return {}
     end, false)
   else
-    changed = show(last .. "\n" .. vim.api.nvim_buf_get_changedtick(0), function()
+    changed = show(last, last .. "\n" .. vim.api.nvim_buf_get_changedtick(0), function()
       return matches_typed(pat)
     end, false)
   end
@@ -855,6 +977,7 @@ function M.setup()
   local group = vim.api.nvim_create_augroup("crease_search", { clear = true })
   -- a search's matches unfolded, by its own switch
   local unfolding = config.options.search.unfold
+  folds.handled = unfolding and stir or nil
   local shows = vim.api.nvim_create_augroup("crease_search_unfold", { clear = true })
   if unfolding then
     vim.api.nvim_create_autocmd("SafeState", {
@@ -920,7 +1043,7 @@ function M.setup()
     awaited, from, pending, before = nil, nil, nil, nil
     -- (the keys are read still where somebody is to be told of a fold
     -- command; a jump read is followed by nobody)
-    vim.on_key((folds.fold_key or folds.fold_read) and read or nil, keys)
+    vim.on_key((unfolding or folds.fold_key or folds.fold_read) and read or nil, keys)
     if took_search then
       vim.opt.foldopen:append("search")
       took_search = false

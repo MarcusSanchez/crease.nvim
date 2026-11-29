@@ -29,6 +29,12 @@ M.acting = nil
 ---@type fun(place: any)?
 M.acted = nil
 
+--- Told of a fold command of the plugin's that has acted at the cursor of
+--- a window, with the key after its `z`. Whoever has folds open there for
+--- the moment sets this: what the command did was done by hand.
+---@type (fun(win: integer, key: string))?
+M.handled = nil
+
 --- Told of a fold command of Vim's own typed in a window (`z` and the key
 --- after it), before it is carried out. Whoever has a place for the cursor
 --- to act from sets this, and whoever reads the keys calls it.

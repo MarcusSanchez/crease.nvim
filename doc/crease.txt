@@ -738,10 +738,16 @@ or an `n` that brings the highlighting back; `n` and `N` then move the
 cursor and nothing else. When the highlighting ends (|:nohlsearch|) the
 window is folded as it was. A fold the cursor is in then is the visit's:
 it is closed when the cursor leaves it (with `search.visit` off it stays
-open). A fold closed by hand meanwhile is
-closed at the end, and is opened by the next search that has a match in
-it. While they are open these folds count as closed for what is remembered
-of the file, as a visited one does. What is highlighted is what is unfolded:
+open). While they are open these folds count as closed for what is
+remembered of the file, as a visited one does.
+
+What is done to a fold by hand while the search is highlighted stays as it
+is put. A fold closed with a fold key stays closed for that search, though
+it holds a match (`n` to a match in it opens it while the cursor is there,
+as a visit); the next search may open it. A fold opened with a fold key
+stays open, and is the search's to close no more; after `zR` none is. And a
+fold the text is changed in while the search has it open stays open: there
+the work is. What is highlighted is what is unfolded:
 the pattern, its case and its magic are Vim's own (after `*` 'smartcase' is
 not used, as Vim does not use it).
 

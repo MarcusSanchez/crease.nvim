@@ -66,6 +66,15 @@ lib.run(function(t)
         table.sort(out)
         return table.concat(out, " ")
       end
+      -- the folds that are closed or count as closed, as the plugin has
+      -- them: what it would keep of the file
+      function Counted()
+        local out = {}
+        for _, f in ipairs(require("crease.folds").closed(vim.api.nvim_get_current_win(), true)) do
+          out[#out + 1] = f.start .. ".." .. f.stop
+        end
+        return table.concat(out, " ")
+      end
       function Seen()
         -- (as a screen does: every fold line is asked for, and what is
         -- done a moment after one is drawn has its moment)
@@ -318,6 +327,89 @@ lib.run(function(t)
       "gg: 13..14 | n 1",
       "x: 13..14 | n 1",
       "<F2>: 3..7 5..6 13..14 | n 1",
+    }
+  )
+
+  -- By hand, with a fold key, while the search is highlighted: a fold
+  -- stays as it is put. One closed stays closed for that search, whatever
+  -- becomes of the text; one opened stays open, and is no fold of the
+  -- search's any more.
+  fresh()
+  check(
+    "a fold with a match closed by a fold key while the search is highlighted: closed still when the text changes; closed at the end",
+    typed("/vim<CR>", "n", "zc", "gg", "x", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "n: 13..14 | n 10",
+      "zc: 9..11 13..14 | n 9",
+      "gg: 9..11 13..14 | n 1",
+      "x: 9..11 13..14 | n 1",
+      "<F2>: " .. all .. " | n 1",
+    }
+  )
+  fresh()
+  session.lua("vim.cmd('9foldopen')")
+  check(
+    "one that was open before the search, closed so: closed still when the text changes, and at the end",
+    typed("/vim<CR>", "n", "zc", "gg", "x", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "n: 13..14 | n 10",
+      "zc: 9..11 13..14 | n 9",
+      "gg: 9..11 13..14 | n 1",
+      "x: 9..11 13..14 | n 1",
+      "<F2>: " .. all .. " | n 1",
+    }
+  )
+  fresh()
+  check(
+    "the same search goes into a fold closed so: open while the cursor is in it, as for a visit, and closed behind it",
+    typed("/vim<CR>", "n", "zc", "gg", "n", "n", "n"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "n: 13..14 | n 10",
+      "zc: 9..11 13..14 | n 9",
+      "gg: 9..11 13..14 | n 1",
+      "n: 9..11 13..14 | n 5",
+      "n: 13..14 | n 10",
+      "n: 9..11 13..14 | n 15",
+    }
+  )
+  fresh()
+  check(
+    "a fold with no match opened by a fold key while the search is highlighted: open still when the text changes and at the end, and counted as closed no more",
+    {
+      typed("/vim<CR>", "13G", "zo", "gg", "x"),
+      session.lua("return Counted()"),
+      typed("<F2>"),
+    },
+    {
+      { "/vim<CR>: 13..14 | n 5", "13G: 13..14 | n 13", "zo:  | n 13", "gg:  | n 1", "x:  | n 1" },
+      "3..7 5..6 9..11",
+      { "<F2>: 3..7 5..6 9..11 | n 1" },
+    }
+  )
+  fresh()
+  check(
+    "every fold closed by zM while the search is highlighted: closed still when the text changes",
+    typed("/vim<CR>", "zM", "gg", "x", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "zM: " .. all .. " | n 5",
+      "gg: " .. all .. " | n 1",
+      "x: " .. all .. " | n 1",
+      "<F2>: " .. all .. " | n 1",
+    }
+  )
+  fresh()
+  check(
+    "every fold opened by zR while the search is highlighted: none is the search's to close at the end",
+    typed("/vim<CR>", "zR", "<F2>", "gg"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "zR:  | n 5",
+      "<F2>:  | n 5",
+      "gg:  | n 1",
     }
   )
 
@@ -820,6 +912,28 @@ lib.run(function(t)
         "<F2>: 5..12 15..17 " .. three .. " | n 1",
       },
       "4=start",
+    }
+  )
+
+  -- (a branch closed by the plugin's key while its chain is unfolded
+  -- takes the line it shares with the branch before it, which is a line
+  -- shorter then: closed again at the end all the same)
+  chain()
+  check(
+    "a branch closed by a fold key while its chain is unfolded: it stays closed; at the end the other branches are closed again beside it",
+    {
+      typed("/vim<CR>", "11G", "zc", "<F2>", "gg"),
+      session.lua("return Holders()"),
+    },
+    {
+      {
+        "/vim<CR>: 6..8 " .. three .. " | n 4",
+        "11G: 6..8 " .. three .. " | n 11",
+        "zc: 6..8 10..12 " .. three .. " | n 10",
+        "<F2>: 6..8 10..12 15..17 " .. three .. " | n 10",
+        "gg: 2..14 3..12 3..5 6..12 6..9 6..8 10..12 15..17 " .. three .. " | n 1",
+      },
+      "9=start",
     }
   )
 

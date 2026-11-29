@@ -378,6 +378,9 @@ local function at_cursor(key, count, act)
   if folds.acted then
     folds.acted(place)
   end
+  if folds.handled then
+    folds.handled(win, key:sub(2))
+  end
 end
 
 --- `za`: open the closed fold at the cursor (`count` levels of it), else
