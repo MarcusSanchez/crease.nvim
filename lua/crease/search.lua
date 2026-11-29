@@ -11,6 +11,7 @@ local M = {}
 local config = require("crease.config")
 local folds = require("crease.folds")
 local guard = require("crease.guard")
+local state = require("crease.state")
 
 ---@class crease.search.Visit the folds a search motion opened in a window
 ---@field buf integer
@@ -384,6 +385,31 @@ local function over(win, s)
   note(s, {})
 end
 
+--- Whether two folds of the buffer share a line: the chain of an if and
+--- its else, where a server folds them (one range ends on the line the
+--- next begins on). Opening one branch of such a chain moves the shared
+--- line, and closing it does not move it back: there nothing is unfolded
+--- yet, and a search is the visit's.
+local chained = setmetatable({}, { __mode = "k" }) ---@type table<table, boolean>
+local function shares(buf)
+  local st = state.states[buf]
+  local ranges = st and st.ranges
+  if not ranges then
+    return false
+  end
+  if chained[ranges] == nil then
+    local starts, found = {}, false
+    for _, r in ipairs(ranges) do
+      starts[r.s] = true
+    end
+    for _, r in ipairs(ranges) do
+      found = found or (r.e > r.s and starts[r.e] == true)
+    end
+    chained[ranges] = found
+  end
+  return chained[ranges]
+end
+
 --- When Vim is idle: the current window brought to what is highlighted.
 local function unfold()
   local mode = vim.api.nvim_get_mode().mode
@@ -408,7 +434,7 @@ local function unfold()
   if s and s.key == key then
     return
   end
-  if not vim.wo[win].foldenable then
+  if not vim.wo[win].foldenable or shares(buf) then
     return
   end
   -- as it was without the search (but for the folds the cursor is in),

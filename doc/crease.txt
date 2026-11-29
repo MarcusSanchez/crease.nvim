@@ -743,7 +743,8 @@ it. While they are open these folds count as closed for what is remembered
 of the file, as a visited one does. What is highlighted is what is unfolded:
 the pattern, its case and its magic are Vim's own (after `*` 'smartcase' is
 not used, as Vim does not use it). While a search is typed nothing is
-unfolded yet.
+unfolded yet; nor in a file where two folds share a line (an if and its
+else, as a language server folds them): there a search is the visit's.
 
 Every search that jumps is followed, and no key is mapped for it: `/` and
 `?`, and `n`, `N`, `*`, `#`, `g*`, `g#`, `gn`, `gN`, `gd` and `gD`, typed or

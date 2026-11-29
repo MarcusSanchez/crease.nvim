@@ -282,6 +282,35 @@ lib.run(function(t)
     { "/vim<CR>: 8..11 | n 5", "G: 8..11 | n 12", "<F2>: 2..7 4..6 8..11 | n 12" },
   })
 
+  -- a file where two folds share a line (the chain of an if and its
+  -- else): nothing is unfolded there yet, a known limit; the visit as ever
+  session.typed("<Esc>")
+  session.lua([[
+    vim.cmd("silent only | silent %bwipeout!")
+    vim.cmd("nohlsearch")
+    Server.ranges = dofile(Here .. "/server.lua").ranges({ { 0, 7 }, { 1, 2 }, { 3, 4 }, { 5, 6 }, { 9, 10 } })
+    vim.fn.writefile({ "fn check {", "  if a {", "    x vim", "  } else if b {", "    y", "  } else {", "    z vim", "  }", "}", "fn two {", "  vim", "}" }, "chain.txt")
+    vim.cmd.edit("chain.txt")
+    Server.attach(vim.api.nvim_get_current_buf())
+    vim.wait(2000, function()
+      return require("crease.ranges").has(0)
+    end, 5)
+    vim.cmd("normal! zM")
+    vim.api.nvim_win_set_cursor(0, { 9, 0 })
+  ]])
+  local chain = session.lua("return Closed()")
+  check("a file with a chain (known limit): the fold landed in only, for the visit, and closed behind the cursor", {
+    chain,
+    typed("/vim<CR>", "<F2>", "gg"),
+  }, {
+    "1..9 2..8 2..4 5..8 5..6 7..8 10..12",
+    {
+      "/vim<CR>: 1..9 2..8 2..4 5..8 5..6 7..8 | n 11",
+      "<F2>: 1..9 2..8 2..4 5..8 5..6 7..8 | n 11",
+      "gg: " .. chain .. " | n 1",
+    },
+  })
+
   session.typed("<Esc>")
   session.forget()
   session.stop()
