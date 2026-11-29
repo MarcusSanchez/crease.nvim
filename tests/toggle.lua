@@ -535,7 +535,9 @@ lib.run(function(t)
   local session = lib.child({
     init = ([[
       Here = %q
-      vim.o.shiftwidth = 2
+      -- (nothing highlighted: a search here is a visit, and no pattern
+      -- left highlighted unfolds what a later check closes)
+      vim.o.shiftwidth, vim.o.hlsearch = 2, false
       require("crease").setup({ persist = { enabled = false } })
       function Served(lines, ranges)
         vim.cmd("silent only | silent %%bwipeout!")
