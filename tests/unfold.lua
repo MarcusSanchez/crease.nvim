@@ -348,6 +348,19 @@ lib.run(function(t)
     }
   )
   fresh()
+  -- (the next search lands outside it, so that nothing but the search opens it)
+  check(
+    "and another search, with a match in it, opens it: it is closed for the search it was closed in",
+    typed("/vim<CR>", "n", "zc", "/vi<CR>", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "n: 13..14 | n 10",
+      "zc: 9..11 13..14 | n 9",
+      "/vi<CR>: 13..14 | n 15",
+      "<F2>: " .. all .. " | n 15",
+    }
+  )
+  fresh()
   session.lua("vim.cmd('9foldopen')")
   check(
     "one that was open before the search, closed so: closed still when the text changes, and at the end",
@@ -483,6 +496,55 @@ lib.run(function(t)
     }
   )
   session.lua("vim.cmd('silent only')")
+
+  -- Other ways a search is made. From the command-line window: unfolded
+  -- when it is carried out, nothing while its line is edited there.
+  fresh()
+  session.typed("q/")
+  session.typed("ivim<Esc>")
+  local first = session.lua("return vim.fn.win_getid(vim.fn.winnr('#'))")
+  check(
+    "a search from the command-line window: unfolded when it is carried out, and not while its line is written there",
+    {
+      session.lua("return Closed(...)", first),
+      typed("<CR>", "<F2>", "gg"),
+    },
+    {
+      all,
+      { "<CR>: 13..14 | n 5", "<F2>: 9..11 13..14 | n 5", "gg: " .. all .. " | n 1" },
+    }
+  )
+  -- (an operator's: carried out, its pattern is highlighted as any)
+  check("a search an operator was given: unfolded once the operator is done", {
+    typed("y/vim<CR>", "<F2>"),
+    session.lua("return vim.fn.getreg('\"'):find('fn one', 1, true) ~= nil"),
+  }, { { "y/vim<CR>: 13..14 | n 1", "<F2>: " .. all .. " | n 1" }, true })
+  -- (in what a register plays back: unfolded when it has been played)
+  check(
+    "a search in a recording played back: unfolded when it is over",
+    typed("qa/vim<CR>q", "<F2>", "gg", "@a", "<F2>", "gg"),
+    {
+      "qa/vim<CR>q: 13..14 | n 5",
+      "<F2>: 9..11 13..14 | n 5",
+      "gg: " .. all .. " | n 1",
+      "@a: 13..14 | n 5",
+      "<F2>: 9..11 13..14 | n 5",
+      "gg: " .. all .. " | n 1",
+    }
+  )
+  -- (the pattern a substitution leaves highlighted is unfolded as any:
+  -- what Vim lights. The line changed was in a closed fold then: its
+  -- folds are the search's, and closed at the end.)
+  check(
+    "the pattern a substitution leaves highlighted: its matches unfolded",
+    typed(":10s/Vim/vim/<CR>", "<F2>", "gg"),
+    {
+      -- (the cursor on the line of the fold that was closed round it)
+      ":10s/Vim/vim/<CR>: 13..14 | n 9",
+      "<F2>: 3..7 5..6 13..14 | n 9",
+      "gg: " .. all .. " | n 1",
+    }
+  )
 
   -- what counts as closed while it is highlighted: for what is kept of the file
   session.typed("<Esc>")
@@ -936,6 +998,37 @@ lib.run(function(t)
       "9=start",
     }
   )
+
+  -- (two windows on the file, every fold closed in both: the chain
+  -- unfolded in the one searched in, and in the other when it is gone to;
+  -- both as they were at the end, and no shared line with another fold)
+  chain()
+  session.lua("vim.cmd('split'); vim.cmd('normal! zM'); vim.cmd('wincmd p')")
+  local beside_win = session.lua("return vim.fn.win_getid(vim.fn.winnr('#'))")
+  local first_win = session.lua("return vim.api.nvim_get_current_win()")
+  check(
+    "two windows on a file with chains: unfolded where the cursor is, the other when gone to; both as they were at the end",
+    {
+      typed("/vim<CR>")[1],
+      session.lua("return Closed(...)", beside_win),
+      typed("<C-w>p")[1],
+      typed("gg", "<F2>")[2],
+      session.lua("return Closed(...)", first_win),
+      typed("<C-w>p", "gg")[2],
+      session.lua("return Closed(...) .. ' ' .. Holders()", beside_win),
+    },
+    {
+      "/vim<CR>: 6..8 " .. three .. " | n 4",
+      whole,
+      "<C-w>p: 6..8 " .. three .. " | n 1",
+      "<F2>: " .. whole .. " | n 1",
+      -- (the first window, its cursor in the chain still: the chain the visit's)
+      "6..8 15..17 " .. three,
+      "gg: " .. whole .. " | n 1",
+      whole .. " ",
+    }
+  )
+  session.lua("vim.cmd('silent only')")
 
   -- two branches closed as one fold by the plugin's key: a match inside
   -- opens both, and they are one fold again after
