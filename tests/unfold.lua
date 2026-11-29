@@ -109,7 +109,54 @@ lib.run(function(t)
         "}", --                 24
         "end", --               25
       }
-      function Chain(opts)
+      -- (the rows the server folds, as it sends them: a line short of
+      -- the closer)
+      Rows = { { 1, 12 }, { 2, 3 }, { 4, 8 }, { 5, 6 }, { 9, 10 }, { 14, 15 }, { 17, 22 }, { 18, 19 }, { 20, 21 } }
+      function Moved(by)
+        local rows = {}
+        for _, r in ipairs(Rows) do
+          rows[#rows + 1] = { r[1] + by, r[2] + by }
+        end
+        return dofile(Here .. "/server.lua").ranges(rows)
+      end
+      -- Change the text and wait until the server has been asked about
+      -- it and its answer is in.
+      function Answered(change)
+        local before = #Server.asked()
+        change()
+        vim.wait(3000, function()
+          return #Server.asked() > before
+        end, 5)
+        vim.wait(120, function()
+          return false
+        end)
+      end
+      -- The server gone and another in its place, with the same folds:
+      -- its first answer builds the folds anew.
+      Servers = 0
+      function Restart()
+        local buf, ranges = vim.api.nvim_get_current_buf(), Server.ranges
+        local id = Server.client_id
+        vim.lsp.get_client_by_id(id):stop()
+        vim.wait(2000, function()
+          return vim.lsp.get_client_by_id(id) == nil
+        end, 5)
+        vim.wait(100, function()
+          return false
+        end)
+        Servers = Servers + 1
+        Server = dofile(Here .. "/server.lua").new("again" .. Servers)
+        Server.ranges = ranges
+        Server.attach(buf)
+        vim.wait(2000, function()
+          return require("crease.ranges").has(0)
+        end, 5)
+        vim.wait(100, function()
+          return false
+        end)
+      end
+      -- (`held`: the server's answer is kept back, until Server.release())
+      function Chain(opts, held)
         vim.cmd("silent only | silent %%bwipeout!")
         vim.cmd("nohlsearch")
         vim.fn.setreg("/", "")
@@ -117,25 +164,28 @@ lib.run(function(t)
         require("crease").setup(vim.tbl_deep_extend("force", { persist = { enabled = false } }, opts or {}))
         local standin = dofile(Here .. "/server.lua")
         Server = Server or standin.new()
-        Server.ranges = standin.ranges({
-          { 1, 12 },
-          { 2, 3 },
-          { 4, 8 },
-          { 5, 6 },
-          { 9, 10 },
-          { 14, 15 },
-          { 17, 22 },
-          { 18, 19 },
-          { 20, 21 },
-        })
+        Server.ranges = Moved(0)
+        Server.held = held or false
         vim.fn.writefile(Chained, "chained.txt")
         vim.cmd.edit("chained.txt")
         Server.attach(vim.api.nvim_get_current_buf())
+        if not held then
+          vim.wait(2000, function()
+            return require("crease.ranges").has(0)
+          end, 5)
+        end
+        vim.cmd("normal! zM")
+        vim.api.nvim_win_set_cursor(0, { 1, 0 })
+      end
+      function Released()
+        Server.held = false
+        Server.release()
         vim.wait(2000, function()
           return require("crease.ranges").has(0)
         end, 5)
-        vim.cmd("normal! zM")
-        vim.api.nvim_win_set_cursor(0, { 1, 0 })
+        vim.wait(100, function()
+          return false
+        end)
       end
     ]]):format(here),
   })
@@ -587,6 +637,231 @@ lib.run(function(t)
     },
     "",
   })
+
+  -- The server answers again. After a change of the text Vim keeps what
+  -- is open and what is closed; the matches are looked for again.
+  local function state()
+    return session.lua("return Seen() .. ' ' .. Holders()")
+  end
+  local three1 = "19..25 20..24 20..22 23..24"
+  chain()
+  typed("/vim<CR>", "gg")
+  session.lua([[
+    Server.ranges = Moved(1)
+    Answered(function()
+      vim.api.nvim_buf_set_lines(0, 0, 0, false, { "new" })
+    end)
+  ]])
+  check(
+    "a line added above and the server's answer for it, a search highlighted: unfolded still, a line down; as it was at the end",
+    {
+      state(),
+      typed("<F2>"),
+      session.lua("return Holders()"),
+    },
+    {
+      "7..9 " .. three1 .. " | n 2 ",
+      { "<F2>: 3..15 4..13 4..6 7..13 7..11 7..9 12..13 16..18 " .. three1 .. " | n 2" },
+      "",
+    }
+  )
+  chain()
+  typed("/vim<CR>")
+  session.lua([[
+    Answered(function()
+      vim.api.nvim_buf_set_lines(0, 12, 13, false, { "  after all" })
+    end)
+  ]])
+  check(
+    "the server's answer for a changed text, the cursor in a chain a search has open: open whole still, closed whole after",
+    {
+      state(),
+      typed("<F2>", "gg"),
+      session.lua("return Holders()"),
+    },
+    {
+      "6..8 " .. three .. " | n 4 ",
+      { "<F2>: 6..8 15..17 " .. three .. " | n 4", "gg: " .. whole .. " | n 1" },
+      "",
+    }
+  )
+  -- (a line typed into a branch, and the server's answer for the text
+  -- with it)
+  chain()
+  typed("/vim<CR>")
+  session.lua([[
+    Server.ranges = dofile(Here .. "/server.lua").ranges({
+      { 1, 13 },
+      { 2, 4 },
+      { 5, 9 },
+      { 6, 7 },
+      { 10, 11 },
+      { 15, 16 },
+      { 18, 23 },
+      { 19, 20 },
+      { 21, 22 },
+    })
+  ]])
+  session.lua([[
+    Answered(function()
+      vim.api.nvim_input("onew<Esc>")
+    end)
+  ]])
+  check(
+    "a line typed into a branch of a chain a search has open, and the server's answer: open whole still, closed whole after",
+    {
+      state(),
+      typed("<F2>", "gg"),
+      session.lua("return Holders()"),
+    },
+    {
+      "7..9 " .. three1 .. " | n 5 ",
+      {
+        "<F2>: 7..9 16..18 " .. three1 .. " | n 5",
+        "gg: 2..15 3..13 3..6 7..13 7..11 7..9 12..13 16..18 " .. three1 .. " | n 1",
+      },
+      "",
+    }
+  )
+  -- (an answer that no longer has the chain: what is left of what was
+  -- closed is closed at the end)
+  chain()
+  typed("/vim<CR>", "gg")
+  session.lua([[
+    Server.ranges =
+      dofile(Here .. "/server.lua").ranges({ { 1, 12 }, { 2, 3 }, { 5, 6 }, { 14, 15 }, { 17, 22 }, { 18, 19 }, { 20, 21 } })
+    Answered(function()
+      vim.api.nvim_buf_set_lines(0, 12, 13, false, { "  after all" })
+    end)
+  ]])
+  check(
+    "the server's answer no longer has the chain a search has open: the folds there are, with a match, open; those left, closed at the end",
+    {
+      state(),
+      typed("<F2>"),
+    },
+    {
+      "6..8 " .. three .. " | n 1 ",
+      { "<F2>: 2..14 3..5 6..8 15..17 " .. three .. " | n 1" },
+    }
+  )
+  -- (during a visit the change ends the visit: what it opened stays open,
+  -- the chain whole)
+  chain()
+  session.lua("vim.o.hlsearch = false")
+  typed("/vim<CR>")
+  session.lua([[
+    Answered(function()
+      vim.api.nvim_buf_set_lines(0, 12, 13, false, { "  after all" })
+    end)
+  ]])
+  check(
+    "the text changed and the server's answer for it, during a visit in a chain: the visit is over, the chain open whole",
+    {
+      state(),
+      typed("gg"),
+      session.lua("return Holders()"),
+    },
+    {
+      "6..8 15..17 " .. three .. " | n 4 ",
+      { "gg: 6..8 15..17 " .. three .. " | n 1" },
+      "",
+    }
+  )
+
+  -- A server's first answer (it comes late, or it is another server in
+  -- place of one that went): the folds are built anew, and what counted
+  -- as closed is closed again, the folds a search has open with it. They
+  -- are opened again.
+  chain()
+  typed("/vim<CR>", "gg")
+  session.lua("Restart()")
+  check(
+    "the server gone and one in its place, a search highlighted: its first answer in, unfolded as before; as it was at the end",
+    {
+      state(),
+      typed("<F2>"),
+      session.lua("return Holders()"),
+    },
+    {
+      "6..8 " .. three .. " | n 1 ",
+      { "<F2>: " .. whole .. " | n 1" },
+      "",
+    }
+  )
+  chain()
+  typed("/vim<CR>")
+  session.lua("Restart()")
+  check("the same with the cursor in a chain the search has open: open whole under it still, closed whole after", {
+    state(),
+    typed("<F2>", "gg"),
+    session.lua("return Holders()"),
+  }, {
+    "6..8 " .. three .. " | n 4 ",
+    { "<F2>: 6..8 15..17 " .. three .. " | n 4", "gg: " .. whole .. " | n 1" },
+    "",
+  })
+  chain()
+  session.lua("vim.o.hlsearch = false")
+  typed("/vim<CR>")
+  session.lua("Restart()")
+  check(
+    "the same during a visit in a chain: the chain open whole still, and closed whole when the cursor has left it",
+    {
+      state(),
+      typed("11G", "gg"),
+      session.lua("return Holders()"),
+    },
+    {
+      "6..8 15..17 " .. three .. " | n 4 ",
+      { "11G: 6..8 15..17 " .. three .. " | n 11", "gg: " .. whole .. " | n 1" },
+      "",
+    }
+  )
+  -- (a search made before the server has answered at all: the file folds
+  -- by indentation until then. Held against the same file with no search.)
+  session.typed("<Esc>")
+  session.lua("vim.o.shiftwidth = 2; Chain(nil, true)")
+  session.lua("Released()")
+  local plain = state()
+  session.typed("<Esc>")
+  session.lua("Chain(nil, true)")
+  local early = typed("/vim<CR>", "gg")
+  session.lua("Released()")
+  check(
+    "a search made before the server's first answer: the folds of the answer that hide a match are open; at the end, as with no search",
+    {
+      early,
+      state(),
+      typed("<F2>")[1] == "<F2>: " .. plain:gsub(" $", ""),
+    },
+    {
+      { "/vim<CR>: 6..9 19..23 | n 4", "gg: 6..9 19..23 | n 1" },
+      -- (the second chain closed, with no match: the first answer has it
+      -- so where a fold by indentation was closed on its lines)
+      "19..23 19..21 22..23 | n 1 ",
+      true,
+    }
+  )
+  session.lua("vim.o.shiftwidth = 4")
+
+  -- a file its syntax tree folds, changed while a search is highlighted:
+  -- its regions are read again
+  fresh({}, {
+    "local function one()",
+    "  local vim_here = 1",
+    "end",
+    "local function two()",
+    "  return 2",
+    "end",
+    "local vim_last = 3",
+  }, "tree.lua")
+  typed("/vim_<CR>")
+  session.lua("vim.api.nvim_buf_set_lines(0, 4, 5, false, { '  return 2 + 2', '  -- more' })")
+  check("a file its syntax tree folds, changed while a search is highlighted and read again: the same", {
+    session.lua("vim.wait(400, function() return false end); return Seen()"),
+    typed("<F2>"),
+  }, { "4..7 | n 8", { "<F2>: 1..3 4..7 | n 8" } })
 
   session.typed("<Esc>")
   session.forget()
