@@ -764,11 +764,13 @@ end
 
 --- The ranges as folds Vim can hold: every shared row goes to the range
 --- the owners table names (the one ending there unless told otherwise),
---- and the other one gives up that row.
+--- and the other one gives up that row. Where `dealt` is given it is
+--- filled, for each range that is a fold, with its rows as one.
 ---@param ranges crease.Range[]
 ---@param owners table<integer, "start"|"end">
+---@param dealt? table<crease.Range, { s: integer, e: integer }>
 ---@return crease.Range[]
-function M.resolve(ranges, owners)
+function M.resolve(ranges, owners, dealt)
   local ends, starts = {}, {}
   for _, r in ipairs(ranges) do
     ends[r.e] = true
@@ -787,6 +789,9 @@ function M.resolve(ranges, owners)
     if e > s and not seen[key] then
       seen[key] = true
       out[#out + 1] = { s = s, e = e, kind = r.kind }
+    end
+    if dealt and e > s then
+      dealt[r] = { s = s, e = e }
     end
   end
   return out

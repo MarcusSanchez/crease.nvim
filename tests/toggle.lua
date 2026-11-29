@@ -842,10 +842,15 @@ lib.run(function(t)
     chain(within, 3, "zc", 5, "zc", 1, "zc", idle),
     chain(within, 3, "zc", 5, "zc", 1, "zc", idle, "zo", idle),
   }, { "1:0 1..9 fn f() { ... }", "1:0 2..6 if a { ... } else if b { ... } else {" })
-  check("typed: a search that visits a match inside it leaves it one fold: closed again when the cursor goes", {
-    chain(three, 2, "zc", 4, "zc", "/y<CR>", idle),
-    chain(three, 2, "zc", 4, "zc", "/y<CR>", idle, "8G", idle),
-  }, { "4:2 1..3 if a { ... } else if b {", "8:2 1..5 if a { ... } else if b { ... } else {" })
+  -- (a match in one branch opens every fold of the chain: both branches)
+  check(
+    "typed: a search that visits a match inside it opens both branches and leaves it one fold: closed again when the cursor goes",
+    {
+      chain(three, 2, "zc", 4, "zc", "/y<CR>", idle),
+      chain(three, 2, "zc", 4, "zc", "/y<CR>", idle, "8G", idle),
+    },
+    { "4:2 ", "8:2 1..5 if a { ... } else if b { ... } else {" }
+  )
   -- A command of Vim's own closes by line or by level and asks no
   -- region: in a branch that is not the first it closes what is left of
   -- the branch, its first line being its neighbour's. The branch then

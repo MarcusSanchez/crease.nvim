@@ -99,6 +99,28 @@ lib.run(function(t)
   -- inner chain 3, the last two branches 4)
   local all = "1333444444110111"
   check("as Vim holds them", levels(), all)
+  -- the chain as a search is told of it: its lines, and its folds as Vim
+  -- holds them (the fold of all three is none of them: no line of it is
+  -- shared)
+  local function chains()
+    local state, out = require("crease.state"), {}
+    for _, chain in ipairs(state.chains(state.states[buf])) do
+      out[#out + 1] = chain.first .. ".." .. chain.last .. ": " .. spans(chain.folds)
+    end
+    return table.concat(out, "; ")
+  end
+  check(
+    "the folds that share lines are one chain; the function round it and the one beside it are of none",
+    chains(),
+    "2..10: 2..4 5..10 5..7 8..10"
+  )
+  require("crease.state").states[buf].owners[3] = "start"
+  check(
+    "a shared line given to the fold that begins on it: the chain's folds as Vim holds them then",
+    chains(),
+    "2..10: 2..3 4..10 4..7 8..10"
+  )
+  require("crease.state").states[buf].owners[3] = nil
 
   -- from everything open ----------------------------------------------------------------
 

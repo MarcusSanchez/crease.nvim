@@ -56,11 +56,86 @@ lib.run(function(t)
         end
         return table.concat(out, " ")
       end
+      -- who has each line two folds share, where it is not the fold that
+      -- ends there
+      function Holders()
+        local st, out = require("crease.state").states[vim.api.nvim_get_current_buf()], {}
+        for row, who in pairs(st and st.owners or {}) do
+          out[#out + 1] = row .. "=" .. who
+        end
+        table.sort(out)
+        return table.concat(out, " ")
+      end
       function Seen()
+        -- (as a screen does: every fold line is asked for, and what is
+        -- done a moment after one is drawn has its moment)
+        for l = 1, vim.fn.line("$") do
+          if vim.fn.foldclosed(l) == l then
+            vim.fn.foldtextresult(l)
+          end
+        end
         vim.wait(60, function()
           return false
         end)
         return Closed() .. " | " .. vim.api.nvim_get_mode().mode .. " " .. vim.api.nvim_win_get_cursor(0)[1]
+      end
+      -- a file a server folds, with lines two folds share: an if, an else
+      -- if (a loop in it) and an else in one function, an if and an else
+      -- in another
+      Chained = {
+        "top", --                1
+        "fn check {", --         2
+        "  if a {", --           3  the chain 3..12, its first branch 3..5
+        "    x vim", --          4
+        "  } else if name {", -- 5  the last two 6..12, the second 6..10
+        "    loop {", --         6  and a fold inside it that begins where it does, 6..8
+        "      deep", --         7
+        "    }", --              8
+        "    y", --              9
+        "  } else {", --        10  the third 11..12
+        "    z vim", --         11
+        "  }", --               12
+        "  after", --           13
+        "}", --                 14
+        "fn two {", --          15
+        "  vim", --             16
+        "}", --                 17
+        "fn three {", --        18
+        "  if q {", --          19  the chain 19..23, its first branch 19..21
+        "    first", --         20
+        "  } else {", --        21  the second 22..23
+        "    second", --        22
+        "  }", --               23
+        "}", --                 24
+        "end", --               25
+      }
+      function Chain(opts)
+        vim.cmd("silent only | silent %%bwipeout!")
+        vim.cmd("nohlsearch")
+        vim.fn.setreg("/", "")
+        vim.o.ignorecase, vim.o.smartcase, vim.o.hlsearch = true, false, true
+        require("crease").setup(vim.tbl_deep_extend("force", { persist = { enabled = false } }, opts or {}))
+        local standin = dofile(Here .. "/server.lua")
+        Server = Server or standin.new()
+        Server.ranges = standin.ranges({
+          { 1, 12 },
+          { 2, 3 },
+          { 4, 8 },
+          { 5, 6 },
+          { 9, 10 },
+          { 14, 15 },
+          { 17, 22 },
+          { 18, 19 },
+          { 20, 21 },
+        })
+        vim.fn.writefile(Chained, "chained.txt")
+        vim.cmd.edit("chained.txt")
+        Server.attach(vim.api.nvim_get_current_buf())
+        vim.wait(2000, function()
+          return require("crease.ranges").has(0)
+        end, 5)
+        vim.cmd("normal! zM")
+        vim.api.nvim_win_set_cursor(0, { 1, 0 })
       end
     ]]):format(here),
   })
@@ -282,7 +357,7 @@ lib.run(function(t)
     vim.cmd("nohlsearch")
     require("crease").setup({ persist = { enabled = false } })
     local standin = dofile(Here .. "/server.lua")
-    Server = standin.new()
+    Server = Server or standin.new()
     Server.ranges = standin.ranges({ { 1, 5 }, { 3, 4 }, { 7, 9 } })
     vim.fn.writefile({ "top", "fn one {", "  a", "  if x {", "    vim here", "  }", "}", "fn two {", "  b", "  c", "}", "vim" }, "served.txt")
     vim.cmd.edit("served.txt")
@@ -302,32 +377,215 @@ lib.run(function(t)
   })
 
   -- a file where two folds share a line (the chain of an if and its
-  -- else): nothing is unfolded there yet, a known limit; the visit as ever
-  session.typed("<Esc>")
-  session.lua([[
-    vim.cmd("silent only | silent %bwipeout!")
-    vim.cmd("nohlsearch")
-    Server.ranges = dofile(Here .. "/server.lua").ranges({ { 0, 7 }, { 1, 2 }, { 3, 4 }, { 5, 6 }, { 9, 10 } })
-    vim.fn.writefile({ "fn check {", "  if a {", "    x vim", "  } else if b {", "    y", "  } else {", "    z vim", "  }", "}", "fn two {", "  vim", "}" }, "chain.txt")
-    vim.cmd.edit("chain.txt")
-    Server.attach(vim.api.nvim_get_current_buf())
-    vim.wait(2000, function()
-      return require("crease.ranges").has(0)
-    end, 5)
-    vim.cmd("normal! zM")
-    vim.api.nvim_win_set_cursor(0, { 9, 0 })
-  ]])
-  local chain = session.lua("return Closed()")
-  check("a file with a chain (known limit): the fold landed in only, for the visit, and closed behind the cursor", {
-    chain,
-    typed("/vim<CR>", "<F2>", "gg"),
+  -- else). A branch open beside a closed one has the line they share
+  -- handed to the closed one, and both folds move: so a match in a closed
+  -- fold of a chain opens every fold of that chain, no line changes
+  -- hands, and all are closed again as they were
+  local function chain(opts)
+    session.typed("<Esc>")
+    session.lua("Chain(...)", opts)
+  end
+  local three = "18..24 19..23 19..21 22..23"
+  local whole = "2..14 3..12 3..5 6..12 6..10 6..8 11..12 15..17 " .. three
+  chain()
+  check("the file with two chains, every fold closed", session.lua("return Closed()"), whole)
+  check("a match in a branch of a chain: every branch of that chain is open, and no fold inside one that has none", {
+    typed("/vim<CR>", "n", "n", "<F2>", "gg"),
+    session.lua("return Holders()"),
   }, {
-    "1..9 2..8 2..4 5..8 5..6 7..8 10..12",
     {
-      "/vim<CR>: 1..9 2..8 2..4 5..8 5..6 7..8 | n 11",
-      "<F2>: 1..9 2..8 2..4 5..8 5..6 7..8 | n 11",
-      "gg: " .. chain .. " | n 1",
+      "/vim<CR>: 6..8 " .. three .. " | n 4",
+      "n: 6..8 " .. three .. " | n 11",
+      "n: 6..8 " .. three .. " | n 16",
+      "<F2>: 2..14 3..12 3..5 6..12 6..10 6..8 11..12 " .. three .. " | n 16",
+      "gg: " .. whole .. " | n 1",
     },
+    "",
+  })
+  check("ended with the cursor in a chain: the chain stays open whole until the cursor has left it", {
+    typed("/vim<CR>", "<F2>", "11G", "13G", "gg"),
+    session.lua("return Holders()"),
+  }, {
+    {
+      "/vim<CR>: 6..8 " .. three .. " | n 4",
+      "<F2>: 6..8 15..17 " .. three .. " | n 4",
+      "11G: 6..8 15..17 " .. three .. " | n 11",
+      "13G: 3..12 3..5 6..12 6..10 6..8 11..12 15..17 " .. three .. " | n 13",
+      "gg: " .. whole .. " | n 1",
+    },
+    "",
+  })
+  check("a match on a line two branches share: in sight, and the chain as it was after", {
+    typed("/name<CR>", "<F2>", "gg"),
+    session.lua("return Holders()"),
+  }, {
+    {
+      "/name<CR>: 6..8 15..17 " .. three .. " | n 5",
+      "<F2>: 6..8 15..17 " .. three .. " | n 5",
+      "gg: " .. whole .. " | n 1",
+    },
+    "",
+  })
+  check("a match in a fold inside a branch: that fold too, closed when the cursor leaves it", {
+    typed("/deep<CR>", "<F2>", "9G", "gg"),
+    session.lua("return Holders()"),
+  }, {
+    {
+      "/deep<CR>: 15..17 " .. three .. " | n 7",
+      "<F2>: 15..17 " .. three .. " | n 7",
+      "9G: 6..8 15..17 " .. three .. " | n 9",
+      "gg: " .. whole .. " | n 1",
+    },
+    "",
+  })
+  check("a match beside a chain, in the fold round it: the chain stays closed, whole", {
+    typed("/after<CR>", "<F2>", "gg"),
+    session.lua("return Holders()"),
+  }, {
+    {
+      "/after<CR>: 3..12 3..5 6..12 6..10 6..8 11..12 15..17 " .. three .. " | n 13",
+      "<F2>: 3..12 3..5 6..12 6..10 6..8 11..12 15..17 " .. three .. " | n 13",
+      "gg: " .. whole .. " | n 1",
+    },
+    "",
+  })
+  check("a match in one chain of two: the other is not touched", typed("/second<CR>", "<F2>", "gg"), {
+    "/second<CR>: 2..14 3..12 3..5 6..12 6..10 6..8 11..12 15..17 | n 22",
+    "<F2>: 2..14 3..12 3..5 6..12 6..10 6..8 11..12 15..17 | n 22",
+    "gg: " .. whole .. " | n 1",
+  })
+  -- one search after another, then ended away from every fold: as it was
+  local after = {}
+  for _, patterns in ipairs({
+    { "vim" },
+    { "name" },
+    { "deep" },
+    { "after" },
+    { "second" },
+    { "e" },
+    { "vim", "deep" },
+    { "deep", "vim" },
+    { "second", "name", "after" },
+    { "e", "second", "e" },
+    { "z vim", "first", "name", "x vim" },
+  }) do
+    for _, pattern in ipairs(patterns) do
+      typed("/" .. pattern .. "<CR>")
+    end
+    typed("<F2>")
+    local last = typed("gg")[1] .. " " .. session.lua("return Holders()")
+    after[#after + 1] = last == "gg: " .. whole .. " | n 1 " and "as it was"
+      or (table.concat(patterns, ", ") .. ": " .. last)
+  end
+  check("one search after another through the chains, then ended: as it was each time", after, {
+    "as it was",
+    "as it was",
+    "as it was",
+    "as it was",
+    "as it was",
+    "as it was",
+    "as it was",
+    "as it was",
+    "as it was",
+    "as it was",
+    "as it was",
+  })
+
+  -- a chain as it is left by hand: the first branch open, the others
+  -- closed as one fold that has the line they share
+  chain()
+  session.lua("vim.cmd('2foldopen'); vim.cmd('3foldopen')")
+  session.lua("return Seen()")
+  session.lua("vim.cmd('3foldopen')")
+  local by_hand = session.lua("return Seen() .. ' ' .. Holders()")
+  check("a chain opened by hand, its first branch", by_hand, "5..12 15..17 " .. three .. " | n 1 4=start")
+  check("a match in the open branch of such a chain: nothing of the chain is opened", {
+    typed("/x vim<CR>", "<F2>", "gg"),
+    session.lua("return Holders()"),
+  }, {
+    {
+      "/x vim<CR>: 5..12 15..17 " .. three .. " | n 4",
+      "<F2>: 5..12 15..17 " .. three .. " | n 4",
+      "gg: 5..12 15..17 " .. three .. " | n 1",
+    },
+    "4=start",
+  })
+  check("a match in its closed branches: all open, and as they were left by hand after", {
+    typed("/z vim<CR>", "<F2>", "gg"),
+    session.lua("return Holders()"),
+  }, {
+    {
+      "/z vim<CR>: 15..17 " .. three .. " | n 11",
+      "<F2>: 15..17 " .. three .. " | n 11",
+      "gg: 5..12 15..17 " .. three .. " | n 1",
+    },
+    "4=start",
+  })
+
+  -- (the first branch closed and the others open, a fold in one of them
+  -- closed: a match in that fold opens it and nothing of the chain; the
+  -- closed branch is as it was at the end, and the fold is the visit's)
+  chain()
+  session.lua("vim.cmd('2foldopen'); vim.cmd('3foldopen')")
+  session.lua("return Seen()")
+  session.lua("vim.cmd('5foldopen'); vim.cmd('normal! zR'); vim.cmd('3foldclose'); vim.cmd('6foldclose')")
+  local beside = session.lua("return Seen() .. ' ' .. Holders()")
+  check(
+    "a match in a fold inside an open branch, beside a closed one: the fold only, closed when the cursor leaves it",
+    {
+      beside,
+      typed("/deep<CR>", "<F2>", "k", "9G", "gg"),
+      session.lua("return Holders()"),
+    },
+    {
+      "3..4 6..8 | n 1 4=start",
+      {
+        "/deep<CR>: 3..4 | n 7",
+        "<F2>: 3..4 | n 7",
+        "k: 3..4 | n 6",
+        "9G: 3..4 6..8 | n 9",
+        "gg: 3..4 6..8 | n 1",
+      },
+      "4=start",
+    }
+  )
+
+  -- two branches closed as one fold by the plugin's key: a match inside
+  -- opens both, and they are one fold again after
+  chain()
+  session.lua("vim.cmd('normal! zR')")
+  typed("4G", "zc", "9G", "zc", "gg")
+  local joined = { session.lua("return Closed()"), session.lua("return Holders()") }
+  check(
+    "a match in two branches closed as one fold: both open, and one fold again when the cursor has left the chain",
+    {
+      joined,
+      typed("/deep<CR>", "<F2>", "gg"),
+      session.lua("return Holders()"),
+    },
+    {
+      -- (the fold of the two, the first branch closed inside it)
+      { "3..10 3..5", "4=end 9=end" },
+      { "/deep<CR>:  | n 7", "<F2>:  | n 7", "gg: " .. joined[1] .. " | n 1" },
+      joined[2],
+    }
+  )
+
+  -- the visit (nothing highlighted) in a chain: the same folds, closed
+  -- when the cursor has left the chain
+  chain()
+  session.lua("vim.o.hlsearch = false")
+  check("without 'hlsearch', a search landing in a chain: the chain whole for the visit, closed behind the cursor", {
+    typed("/vim<CR>", "n", "n", "gg"),
+    session.lua("return Holders()"),
+  }, {
+    {
+      "/vim<CR>: 6..8 15..17 " .. three .. " | n 4",
+      "n: 6..8 15..17 " .. three .. " | n 11",
+      "n: 2..14 3..12 3..5 6..12 6..10 6..8 11..12 " .. three .. " | n 16",
+      "gg: " .. whole .. " | n 1",
+    },
+    "",
   })
 
   session.typed("<Esc>")

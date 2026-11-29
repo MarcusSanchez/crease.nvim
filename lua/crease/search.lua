@@ -9,13 +9,20 @@
 local M = {}
 
 local config = require("crease.config")
+local expr = require("crease.expr")
 local folds = require("crease.folds")
 local guard = require("crease.guard")
 local state = require("crease.state")
 
+---@class crease.search.Fold a fold a search has open
+---@field start integer
+---@field stop integer
+---@field first integer? the lines it is kept open for, where they are more than its own: its chain's
+---@field last integer?
+
 ---@class crease.search.Visit the folds a search motion opened in a window
 ---@field buf integer
----@field folds { start: integer, stop: integer }[] outermost first, as opened
+---@field folds crease.search.Fold[] outermost first, as opened
 ---@field edited boolean? the text was changed since they were opened: the visit is over
 
 local visits = {} ---@type table<integer, crease.search.Visit>
@@ -141,11 +148,71 @@ local function own(list)
   return list
 end
 
---- After a search motion: the closed folds the cursor landed in, if any,
---- open for the visit, one level at a time, so each is known and can be
---- put back exactly (opening all at once would leave inner folds open
---- behind a re-closed outer one). They join the visit there is, if the
---- text is as it was: a match in another fold inside one already visited.
+--- The chains among the folds of the current window (state.chains), by
+--- the lines of each of their folds ("start:stop").
+---@return table<string, crease.Chain>
+local function linked()
+  local st, of = state.states[vim.api.nvim_get_current_buf()], {}
+  if st and st.ranges and st.levels and expr.folds(vim.api.nvim_get_current_win()) then
+    for _, chain in ipairs(state.chains(st)) do
+      for _, f in ipairs(chain.folds) do
+        of[f.start .. ":" .. f.stop] = chain
+      end
+    end
+  end
+  return of
+end
+
+--- Open the folds that matches on the lines open, in the current window:
+--- the closed folds each line is in, one level at a time, so each is known
+--- and can be put back exactly (opening all at once would leave inner
+--- folds open behind a re-closed outer one). And where one of those is of
+--- a chain (an if, its else ifs and its else, where a server folds them:
+--- folds each of which ends on the line the next begins on), every fold
+--- of that chain, whichever branch the match is in. A branch open beside
+--- a closed one has the line they share handed to the closed one a
+--- moment later, and both folds move; with every one of them open no
+--- line changes hands, and closing them again is all it takes to put
+--- them back. `each` is told of every fold as it is opened: its lines,
+--- and for a chain's the lines of the chain.
+---@param lines integer[]
+---@param each fun(start: integer, stop: integer, first: integer?, last: integer?)
+local function open_for(lines, each)
+  local of = linked()
+  local hit = {} ---@type crease.Chain[] the chains a fold of which was opened
+  local met = {} ---@type table<crease.Chain, true>
+  --- (with `fold`: the closed folds round it, and it; none inside it)
+  local function open(lnum, fold)
+    for _ = 1, 20 do -- one nesting level at a time
+      local start, stop = vim.fn.foldclosed(lnum), vim.fn.foldclosedend(lnum)
+      if start == -1 or (fold and stop < fold.stop) then
+        return
+      end
+      local chain = of[start .. ":" .. stop]
+      if chain and not met[chain] then
+        met[chain], hit[#hit + 1] = true, chain
+      end
+      each(start, stop, chain and chain.first, chain and chain.last)
+      -- (not zo: in Visual mode that ends the selection the search made)
+      vim.cmd(("silent! %dfoldopen"):format(lnum))
+    end
+  end
+  for _, lnum in ipairs(lines) do
+    open(lnum)
+  end
+  local n = 1
+  while hit[n] do
+    for _, fold in ipairs(hit[n].folds) do
+      open(fold.start, fold)
+    end
+    n = n + 1
+  end
+end
+
+--- After a search motion: what a match where the cursor landed opens, if
+--- it landed in a closed fold, open for the visit. The folds join the
+--- visit there is, if the text is as it was: a match in another fold
+--- inside one already visited.
 local function reveal()
   local win, buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
   local lnum = vim.api.nvim_win_get_cursor(win)[1]
@@ -156,22 +223,15 @@ local function reveal()
   if not (v and v.buf == buf and not v.edited) then
     v = { buf = buf, folds = {} }
   end
-  for _ = 1, 20 do -- one nesting level at a time
-    local start = vim.fn.foldclosed(lnum)
-    if start == -1 then
-      break
-    end
-    local stop = vim.fn.foldclosedend(lnum)
+  open_for({ lnum }, function(start, stop, first, last)
     local known = false
     for _, f in ipairs(v.folds) do -- (one of the visit's, closed again with every fold: zM)
       known = known or (f.start == start and f.stop == stop)
     end
     if not known then
-      v.folds[#v.folds + 1] = { start = start, stop = stop }
+      v.folds[#v.folds + 1] = { start = start, stop = stop, first = first, last = last }
     end
-    -- (not zo: in Visual mode that ends the selection the search made)
-    vim.cmd(("silent! %dfoldopen"):format(lnum))
-  end
+  end)
   table.sort(v.folds, function(a, b)
     return a.stop - a.start > b.stop - b.start -- outermost first
   end)
@@ -181,7 +241,8 @@ end
 
 --- On every cursor move: a visited fold the cursor has left closes again,
 --- innermost first, unless the text was edited meanwhile: the visit is
---- over then, and what it opened stays open.
+--- over then, and what it opened stays open. (A chain's fold, when the
+--- cursor has left the chain: its folds are open together.)
 local function leave()
   local win = vim.api.nvim_get_current_win()
   local v = visits[win]
@@ -196,7 +257,7 @@ local function leave()
   local kept = {}
   for i = #v.folds, 1, -1 do
     local f = v.folds[i]
-    if lnum >= f.start and lnum <= f.stop then
+    if lnum >= (f.first or f.start) and lnum <= (f.last or f.stop) then
       table.insert(kept, 1, f)
     else
       folds.close_exact(f.start, f.stop)
@@ -211,12 +272,14 @@ end
 --- When the folds were built anew and what counted as closed was closed
 --- again, a visited fold with it: the visit's folds are opened again,
 --- outermost first, and no other fold. One that is no fold any more, or
---- that the cursor is not in, is no longer of the visit.
+--- that the cursor is not in (nor in its chain), is no longer of the
+--- visit.
 local function settle(win, v)
   local lnum = vim.api.nvim_win_get_cursor(win)[1]
   local kept = {}
   for _, f in ipairs(v.folds) do
-    if lnum >= f.start and lnum <= f.stop and folds.close_exact(f.start, f.stop) then
+    local inside = lnum >= (f.first or f.start) and lnum <= (f.last or f.stop)
+    if inside and folds.close_exact(f.start, f.stop) then
       vim.cmd(("silent! %dfoldopen"):format(f.start))
       kept[#kept + 1] = f
     end
@@ -353,16 +416,23 @@ local function matches(pat)
 end
 
 --- Close again what is noted for the current window, the innermost
---- first; not a fold the cursor is in. Those are returned, outermost
---- first.
+--- first; not a fold the cursor is in, nor one of a chain the cursor is
+--- in (its folds are open together). Those are returned, outermost
+--- first. (A noted fold that is closed is as it was.)
+---@return crease.search.Fold[]
 local function put_back(s)
   local cursor, held = vim.api.nvim_win_get_cursor(0)[1], {}
+  local of = linked()
   local list = noted(s)
   for i = #list, 1, -1 do
     local f = list[i]
-    if cursor >= f.start and cursor <= f.stop then
-      table.insert(held, 1, f)
-    else
+    local chain = of[f.start .. ":" .. f.stop]
+    local first, last = chain and chain.first or f.start, chain and chain.last or f.stop
+    -- (never opened, or closed by hand since)
+    local closed = vim.fn.foldclosed(f.start) == f.start and vim.fn.foldclosedend(f.start) == f.stop
+    if not closed and cursor >= first and cursor <= last then
+      table.insert(held, 1, { start = f.start, stop = f.stop, first = first, last = last })
+    elseif not closed then
       folds.close_exact(f.start, f.stop)
     end
   end
@@ -383,31 +453,6 @@ local function over(win, s)
     end)
   end
   note(s, {})
-end
-
---- Whether two folds of the buffer share a line: the chain of an if and
---- its else, where a server folds them (one range ends on the line the
---- next begins on). Opening one branch of such a chain moves the shared
---- line, and closing it does not move it back: there nothing is unfolded
---- yet, and a search is the visit's.
-local chained = setmetatable({}, { __mode = "k" }) ---@type table<table, boolean>
-local function shares(buf)
-  local st = state.states[buf]
-  local ranges = st and st.ranges
-  if not ranges then
-    return false
-  end
-  if chained[ranges] == nil then
-    local starts, found = {}, false
-    for _, r in ipairs(ranges) do
-      starts[r.s] = true
-    end
-    for _, r in ipairs(ranges) do
-      found = found or (r.e > r.s and starts[r.e] == true)
-    end
-    chained[ranges] = found
-  end
-  return chained[ranges]
 end
 
 --- When Vim is idle: the current window brought to what is highlighted.
@@ -434,7 +479,7 @@ local function unfold()
   if s and s.key == key then
     return
   end
-  if not vim.wo[win].foldenable or shares(buf) then
+  if not vim.wo[win].foldenable then
     return
   end
   -- as it was without the search (but for the folds the cursor is in),
@@ -448,14 +493,7 @@ local function unfold()
   note(s, folds.closed(win, true))
   -- (a fold the visit had open is noted, and the search's from here)
   visits[win] = nil
-  for _, lnum in ipairs(matches(pat)) do
-    for _ = 1, 20 do -- one nesting level at a time
-      if vim.fn.foldclosed(lnum) == -1 then
-        break
-      end
-      vim.cmd(("silent! %dfoldopen"):format(lnum))
-    end
-  end
+  open_for(matches(pat), function() end)
   s.key = key
 end
 

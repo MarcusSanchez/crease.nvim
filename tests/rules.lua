@@ -736,6 +736,24 @@ lib.run(function(t)
     "1..6 1..3 4..6"
   )
   check("resolve keeps a range's kind", ranges.resolve({ { s = 0, e = 2, kind = "imports" } }, {})[1].kind, "imports")
+  -- (each range's rows as a fold, for whoever asks which fold is whose)
+  local function dealt(list, owners)
+    local rows, out = {}, {}
+    ranges.resolve(list, owners, rows)
+    for _, r in ipairs(list) do
+      out[#out + 1] = rows[r] and (rows[r].s + 1 .. ".." .. rows[r].e + 1) or "none"
+    end
+    return table.concat(out, " ")
+  end
+  check(
+    "resolve says which rows each range has as a fold: the one left with one row none, two with the same rows both",
+    {
+      dealt({ { s = 0, e = 1 }, { s = 1, e = 3 } }, { [1] = "start" }),
+      dealt({ { s = 0, e = 5 }, { s = 0, e = 2 }, { s = 2, e = 5 }, { s = 3, e = 5 } }, {}),
+      dealt({ { s = 0, e = 2 }, { s = 2, e = 5 } }, { [2] = "start" }),
+    },
+    { "none 2..4", "1..6 1..3 4..6 4..6", "1..2 3..6" }
+  )
   -- levels: neighbours at one depth need the first one's end marked, or Vim
   -- sees a single fold
   local lv = ranges.levels({ { s = 0, e = 1 }, { s = 2, e = 3 } })

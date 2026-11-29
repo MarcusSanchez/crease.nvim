@@ -70,6 +70,57 @@ local function resolved(st)
   return normalise.resolve(live(st), st.owners)
 end
 
+---@class crease.Chain the folds that share lines with one another, each with the next
+---@field first integer the lines they span, 1-based
+---@field last integer
+---@field folds { start: integer, stop: integer }[] as Vim holds them
+
+--- The chains among the buffer's folds: each set of ranges one of which
+--- ends on the line another begins on (an if, its else ifs and its
+--- else; the two folded together, where the toggle made them one).
+---@return crease.Chain[]
+local function chains(st)
+  local ranges, dealt = live(st), {}
+  normalise.resolve(ranges, st.owners, dealt)
+  local from = {} ---@type table<integer, crease.Range[]> the ranges that begin on a row
+  for _, r in ipairs(ranges) do
+    if r.e > r.s then
+      from[r.s] = from[r.s] or {}
+      table.insert(from[r.s], r)
+    end
+  end
+  -- each range that shares a line is led to one range of its chain
+  local of = {} ---@type table<crease.Range, crease.Range>
+  local function head(r)
+    while of[r] ~= r do
+      of[r] = of[of[r]]
+      r = of[r]
+    end
+    return r
+  end
+  for _, r in ipairs(ranges) do
+    for _, after in ipairs(r.e > r.s and from[r.e] or {}) do
+      of[r], of[after] = of[r] or r, of[after] or after
+      of[head(r)] = head(after)
+    end
+  end
+  local out, by = {}, {} ---@type crease.Chain[], table<crease.Range, crease.Chain>
+  for _, r in ipairs(ranges) do
+    if of[r] then
+      local chain = by[head(r)]
+      if not chain then
+        chain = { first = r.s + 1, last = r.e + 1, folds = {} }
+        by[head(r)], out[#out + 1] = chain, chain
+      end
+      chain.first, chain.last = math.min(chain.first, r.s + 1), math.max(chain.last, r.e + 1)
+      if dealt[r] then
+        chain.folds[#chain.folds + 1] = { start = dealt[r].s + 1, stop = dealt[r].e + 1 }
+      end
+    end
+  end
+  return out
+end
+
 local function relevel(st)
   st.levels, st.moved = normalise.levels(resolved(st)), nil
 end
@@ -88,6 +139,6 @@ local function typing()
 end
 
 M.states, M.of, M.relevel, M.typing = states, state_of, relevel, typing
-M.resolved, M.run = resolved, run
+M.resolved, M.run, M.chains = resolved, run, chains
 
 return M

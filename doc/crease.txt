@@ -744,8 +744,15 @@ it. While they are open these folds count as closed for what is remembered
 of the file, as a visited one does. What is highlighted is what is unfolded:
 the pattern, its case and its magic are Vim's own (after `*` 'smartcase' is
 not used, as Vim does not use it). While a search is typed nothing is
-unfolded yet; nor in a file where two folds share a line (an if and its
-else, as a language server folds them): there a search is the visit's.
+unfolded yet.
+
+Where two folds share a line (an if and its else, as a language server
+folds them: `} else {` ends the one and begins the other), a match in a
+closed one of them opens every fold of that chain: the if, each else if and
+the else, whichever of them the match is in. The folds inside a branch that
+hold no match stay closed. The chain is closed again whole: at the end of
+the search, or when the cursor has left the last of its lines. So for a
+visit too.
 
 Every search that jumps is followed, and no key is mapped for it: `/` and
 `?`, and `n`, `N`, `*`, `#`, `g*`, `g#`, `gn`, `gN`, `gd` and `gD`, typed or
