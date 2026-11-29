@@ -301,10 +301,18 @@ end
 
 local marks = vim.api.nvim_create_namespace("crease_search_unfold")
 
+---@class crease.search.Noted a fold that was closed without the search: the marks on its first and last line
+---@field [1] integer
+---@field [2] integer
+---@field open true? the search has it open
+
 ---@class crease.search.Shown what was done in a window for the search highlighted
 ---@field buf integer
 ---@field key string? the pattern and the text it was done for; none: to be done again
----@field note integer[][] the folds that were closed without the search, each by the marks on its first and last line
+---@field note crease.search.Noted[] the folds that were closed without the search
+---@field by table<string, crease.search.Noted> those by their lines ("start:stop"), as they were when noted
+---@field tick integer? the text they were noted in, by the buffer's count of changes
+---@field opened crease.search.Noted[] those the search has open
 
 local showing = {} ---@type table<integer, crease.search.Shown>
 
@@ -347,7 +355,8 @@ local function noted(s)
   return out
 end
 
---- Note the folds of a list for the window, in place of what was noted.
+--- Note the folds of a list for the window, in place of what was noted:
+--- none of them open for the search yet.
 local function note(s, list)
   if vim.api.nvim_buf_is_valid(s.buf) then
     for _, n in ipairs(s.note) do
@@ -355,12 +364,23 @@ local function note(s, list)
       vim.api.nvim_buf_del_extmark(s.buf, marks, n[2])
     end
   end
-  s.note = {}
+  s.note, s.by, s.opened = {}, {}, {}
+  s.tick = #list > 0 and vim.api.nvim_buf_get_changedtick(s.buf) or nil
   for _, f in ipairs(list) do
-    s.note[#s.note + 1] = {
+    local n = {
       vim.api.nvim_buf_set_extmark(s.buf, marks, f.start - 1, 0, {}),
       vim.api.nvim_buf_set_extmark(s.buf, marks, f.stop - 1, 0, {}),
     }
+    s.note[#s.note + 1], s.by[f.start .. ":" .. f.stop] = n, n
+  end
+end
+
+--- A noted fold is open for the search from here.
+local function opened_for(s, lines)
+  local n = s.by[lines]
+  if n and not n.open then
+    n.open = true
+    s.opened[#s.opened + 1] = n
   end
 end
 
@@ -450,29 +470,45 @@ local function matches_typed(pat)
   return found
 end
 
---- Close again what is noted for the current window, the innermost
---- first; not a fold the cursor is in, nor one of a chain the cursor is
---- in (its folds are open together). Those are returned, outermost
---- first. (A noted fold that is closed is as it was.) Those closed are
---- put into `shut`, where given, by their lines.
+--- Close again the noted folds the search has open in the current
+--- window, the innermost first; not a fold the cursor is in, nor one of a
+--- chain the cursor is in (its folds are open together). Those are
+--- returned, outermost first, and are the search's still. (One that is
+--- closed already is as it was.) Those closed are put into `shut`, where
+--- given, by their lines.
 ---@param shut? table<string, true>
 ---@return crease.search.Fold[]
 local function put_back(s, shut)
-  local cursor, held = vim.api.nvim_win_get_cursor(0)[1], {}
-  local of = linked()
-  local list = noted(s)
+  local cursor, held, kept = vim.api.nvim_win_get_cursor(0)[1], {}, {}
+  local list = {} ---@type { start: integer, stop: integer, noted: crease.search.Noted }[]
+  for _, n in ipairs(vim.api.nvim_buf_is_valid(s.buf) and s.opened or {}) do
+    local start, stop = span(s.buf, n)
+    n.open = nil
+    if start then
+      list[#list + 1] = { start = start, stop = stop, noted = n }
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.start ~= b.start then
+      return a.start < b.start
+    end
+    return a.stop > b.stop
+  end)
+  local of = #list > 0 and linked() or {}
   for i = #list, 1, -1 do
     local f = list[i]
     local chain = of[f.start .. ":" .. f.stop]
     local first, last = chain and chain.first or f.start, chain and chain.last or f.stop
-    -- (never opened, or closed by hand since)
+    -- (closed by hand since)
     local closed = vim.fn.foldclosed(f.start) == f.start and vim.fn.foldclosedend(f.start) == f.stop
     if not closed and cursor >= first and cursor <= last then
       table.insert(held, 1, { start = f.start, stop = f.stop, first = first, last = last })
+      f.noted.open, kept[#kept + 1] = true, f.noted
     elseif not closed and folds.close_exact(f.start, f.stop) and shut then
       shut[f.start .. ":" .. f.stop] = true
     end
   end
+  s.opened = kept
   return held
 end
 
@@ -527,21 +563,28 @@ local function show(key, find, again)
   end
   over_limit[win] = nil
   -- as it was without the search (but for the folds the cursor is in)
-  local shut, opened = {}, false
+  local shut, opened, held = {}, false, {}
   if s then
-    put_back(s, shut)
+    held = put_back(s, shut)
   else
-    s = { buf = buf, note = {} }
+    s = { buf = buf, note = {}, by = {}, opened = {} }
     showing[win] = s
     again = true
   end
-  if again then
+  -- (a fold the visit has open is noted with the closed ones, as one
+  -- that counts as closed, and is the search's from here)
+  local visit = visits[win]
+  local visited = visit and visit.buf == buf and not visit.edited and visit.folds or {}
+  if again or #visited > 0 or s.tick ~= vim.api.nvim_buf_get_changedtick(buf) then
     note(s, folds.closed(win, true))
+    for _, f in ipairs(vim.list_extend(held, visited)) do
+      opened_for(s, f.start .. ":" .. f.stop)
+    end
   end
-  -- (a fold the visit had open is noted, and the search's from here)
   visits[win] = nil
   open_for(found, function(start, stop)
     local was = start .. ":" .. stop
+    opened_for(s, was)
     opened = opened or not shut[was]
     shut[was] = nil
   end)
