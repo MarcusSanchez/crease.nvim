@@ -338,6 +338,18 @@ lib.run(function(t)
     spans(same),
     deep(),
   }, { "2..5 2..3 7..10 7..9 7..8", "2..5 2..3 7..10 7..9 7..8" })
+  -- (the outer one open and counting as closed, the inner one closed on
+  -- its first line: both are found)
+  vim.cmd("normal! zR")
+  folds.close_exact(2, 3)
+  folds.visiting = function()
+    return { { start = 2, stop = 5 } }
+  end
+  check("a fold that counts as closed, a closed one inside it beginning on its line: both are found, the outer first", {
+    spans(folds.closed(0)),
+    deep(),
+  }, { "2..5", "2..5 2..3" })
+  folds.visiting = nil
   -- (and the inner one alone, where the outer one is closed and hides it)
   vim.cmd("normal! zR")
   folds.close_exact(2, 5)

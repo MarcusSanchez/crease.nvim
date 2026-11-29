@@ -127,8 +127,14 @@ function M.closed(win, deep)
     local line = first
     while line <= last do
       local start = vim.fn.foldclosed(line)
-      local v = start == -1 and top and first_at[line] or nil
-      if start ~= -1 then
+      local v = top and first_at[line] or nil
+      -- (a closed fold on the line that is the one that counts, or holds
+      -- it: closed in fact. One inside it, beginning on its line, hides
+      -- nothing of it: it counts, and that one is found inside it)
+      if v and start ~= -1 and vim.fn.foldclosedend(line) >= v.stop then
+        v = nil
+      end
+      if start ~= -1 and not v then
         local stop = vim.fn.foldclosedend(line)
         add(start, stop)
         if deep then
