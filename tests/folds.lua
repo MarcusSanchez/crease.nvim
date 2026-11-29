@@ -322,6 +322,32 @@ lib.run(function(t)
     deep(),
     "2..7 3..6 9..10"
   )
+  -- two folds that begin on one line, one inside the other (a line two
+  -- levels deeper than the one before): the inner one, closed first,
+  -- hides nothing of the outer one
+  indent({ 0, 2, 2, 1, 1, 0, 3, 3, 2, 1, 0 })
+  folds.close_exact(2, 3)
+  folds.close_exact(2, 5)
+  folds.close_exact(7, 8)
+  folds.close_exact(7, 9)
+  folds.close_exact(7, 10)
+  local same = folds.closed(0, true)
+  vim.cmd("normal! zR")
+  folds.close_all(same)
+  check("a list with folds that begin on the line of the fold round them: every one closed", {
+    spans(same),
+    deep(),
+  }, { "2..5 2..3 7..10 7..9 7..8", "2..5 2..3 7..10 7..9 7..8" })
+  -- (and the inner one alone, where the outer one is closed and hides it)
+  vim.cmd("normal! zR")
+  folds.close_exact(2, 5)
+  folds.close_all({ { start = 2, stop = 3 } })
+  check(
+    "a fold a closed one hides, beginning on its line: closed inside it, and that one closed again",
+    deep(),
+    "2..5 2..3"
+  )
+  indent({ 0, 1, 2, 3, 3, 2, 1, 0, 1, 1 })
   vim.cmd("normal! zR")
   folds.close_exact(3, 6)
   folds.close_exact(2, 7)

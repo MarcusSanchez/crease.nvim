@@ -212,7 +212,9 @@ function M.close_all(list)
       local fold = list[index]
       for _ = 1, 20 do
         local s, e = vim.fn.foldclosed(fold.start), vim.fn.foldclosedend(fold.start)
-        if s == -1 or (s == fold.start and e == fold.stop) then
+        -- (none; or the fold itself; or a closed one inside it that begins
+        -- on its line, which hides nothing of it)
+        if s == -1 or (s == fold.start and e <= fold.stop) then
           break
         end
         vim.cmd(("silent! %dfoldopen"):format(s))

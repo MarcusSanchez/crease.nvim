@@ -186,6 +186,36 @@ lib.run(function(t)
     closed(),
   }, { "3..6 4..5 8..11 9..10", "3..6", "4..5" })
 
+  -- a chain closed with its branches closed inside it: the first branch
+  -- begins on the chain's own line, and is closed inside it again. (The
+  -- branches after it begin on a line the branch before holds: they are
+  -- not found again, a known limit.)
+  local chain = {
+    "fn f() {",
+    "  if a {",
+    "    one",
+    "  } else if b {",
+    "    two",
+    "    more",
+    "  } else {",
+    "    three",
+    "  }",
+    "}",
+  }
+  local branches = { { 0, 8 }, { 1, 2 }, { 3, 5 }, { 6, 7 } }
+  open("chain.sfx", chain, branches)
+  vim.cmd("normal! zM")
+  local whole = spans(folds.closed(0, true))
+  reread(with({ "// new" }, chain), moved(1, branches))
+  check(
+    "a chain closed with every branch inside it, read again: closed with its first branch (known limit: not the others)",
+    {
+      whole,
+      spans(folds.closed(0, true)),
+    },
+    { "1..10 2..9 2..4 5..9 5..7 8..9", "2..11 3..10 3..5" }
+  )
+
   -- read again with every fold where it was (a line changed inside a
   -- block, a line more at the end): nothing is opened and closed again
   -- while the server is asked

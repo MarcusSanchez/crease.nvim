@@ -235,6 +235,18 @@ lib.run(function(t)
   folds.restore(buf, kept)
   check("a closed chain comes back from a snapshot", closed(), "2..10 14..16")
   vim.cmd("normal! zR")
+  -- (with its branches closed inside it too: the first branch begins on
+  -- the chain's own line, and the second on the line of the two after it)
+  vim.cmd("normal! zM")
+  local whole = spans(folds.closed(0, true))
+  kept = folds.snapshot(buf)
+  vim.cmd("normal! zR")
+  folds.restore(buf, kept)
+  check("a chain closed with every branch inside it comes back from a snapshot whole", {
+    whole,
+    spans(folds.closed(0, true)),
+  }, { "1..12 2..10 2..4 5..10 5..7 8..10 14..16", "1..12 2..10 2..4 5..10 5..7 8..10 14..16" })
+  vim.cmd("normal! zR")
 
   -- a rebuild that drops it: the function around it goes, and every level
   -- inside changes
