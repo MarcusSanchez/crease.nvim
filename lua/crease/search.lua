@@ -305,6 +305,7 @@ local marks = vim.api.nvim_create_namespace("crease_search_unfold")
 ---@field [1] integer
 ---@field [2] integer
 ---@field open true? the search has it open
+---@field edited true? the text was changed in it while it was: it stays open, and is noted no more
 
 ---@class crease.search.Shown what was done in a window for the search highlighted
 ---@field buf integer
@@ -373,6 +374,40 @@ local function note(s, list)
     }
     s.note[#s.note + 1], s.by[f.start .. ":" .. f.stop] = n, n
   end
+end
+
+--- The buffers whose changes are listened to, for the folds a search has
+--- open in them: one the text is changed in stays open (as a visited one
+--- does: there the work is).
+local heard = {} ---@type table<integer, true>
+
+local function hear(buf)
+  if heard[buf] then
+    return
+  end
+  heard[buf] = vim.api.nvim_buf_attach(buf, false, {
+    on_lines = function(_, _, _, first, _, last)
+      local shown_here = false
+      for _, s in pairs(showing) do
+        shown_here = shown_here or s.buf == buf
+        for _, n in ipairs(s.buf == buf and s.opened or {}) do
+          -- (rows first to last - 1 are the changed ones; where lines
+          -- went and none came, the row they went from)
+          local start, stop = span(buf, n)
+          if start and first <= stop - 1 and math.max(last, first + 1) > start - 1 then
+            n.edited = true
+          end
+        end
+      end
+      if not shown_here then
+        heard[buf] = nil
+        return true
+      end
+    end,
+    on_detach = function()
+      heard[buf] = nil
+    end,
+  }) or nil
 end
 
 --- A noted fold is open for the search from here.
@@ -474,8 +509,9 @@ end
 --- window, the innermost first; not a fold the cursor is in, nor one of a
 --- chain the cursor is in (its folds are open together). Those are
 --- returned, outermost first, and are the search's still. (One that is
---- closed already is as it was.) Those closed are put into `shut`, where
---- given, by their lines.
+--- closed already is as it was; one the text was changed in stays open,
+--- and is noted no more.) Those closed are put into `shut`, where given,
+--- by their lines.
 ---@param shut? table<string, true>
 ---@return crease.search.Fold[]
 local function put_back(s, shut)
@@ -484,7 +520,11 @@ local function put_back(s, shut)
   for _, n in ipairs(vim.api.nvim_buf_is_valid(s.buf) and s.opened or {}) do
     local start, stop = span(s.buf, n)
     n.open = nil
-    if start then
+    if n.edited then
+      -- (noted no more: it is open, and nobody's)
+      vim.api.nvim_buf_del_extmark(s.buf, marks, n[1])
+      vim.api.nvim_buf_del_extmark(s.buf, marks, n[2])
+    elseif start then
       list[#list + 1] = { start = start, stop = stop, noted = n }
     end
   end
@@ -570,6 +610,7 @@ local function show(key, find, again)
     s = { buf = buf, note = {}, by = {}, opened = {} }
     showing[win] = s
     again = true
+    hear(buf)
   end
   -- (a fold the visit has open is noted with the closed ones, as one
   -- that counts as closed, and is the search's from here)

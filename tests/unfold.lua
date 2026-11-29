@@ -294,6 +294,33 @@ lib.run(function(t)
     { "/there<CR>: 3..7 5..6 13..14 | n 10", "G: 3..7 5..6 13..14 | n 15", "<F2>: " .. all .. " | n 15" },
   })
 
+  -- a fold the text was changed in while the search had it open stays
+  -- open: at the end, and when the search no longer has a match in it
+  fresh()
+  check(
+    "a fold edited in while the search has it open stays open at the end; the others are closed",
+    typed("/vim<CR>", "A!<Esc>", "G", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "A!<Esc>: 13..14 | n 5",
+      "G: 13..14 | n 15",
+      "<F2>: 9..11 13..14 | n 15",
+    }
+  )
+  fresh()
+  check(
+    "a match changed away in its fold, and the text changed elsewhere after: that fold stays open, though it has no match now",
+    typed("/vim<CR>", "n", "cwnone<Esc>", "gg", "x", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "n: 13..14 | n 10",
+      "cwnone<Esc>: 13..14 | n 10",
+      "gg: 13..14 | n 1",
+      "x: 13..14 | n 1",
+      "<F2>: 3..7 5..6 13..14 | n 1",
+    }
+  )
+
   -- from Visual mode: the selection stands, from where it began to the match
   fresh()
   check("a search from Visual mode: unfolded, and the selection still from where it began", {
@@ -776,6 +803,26 @@ lib.run(function(t)
     }
   )
 
+  -- (a branch edited in: it stays open, the rest of its chain is closed,
+  -- and the chain is as the plugin shows one with a branch open)
+  chain()
+  check(
+    "a branch of a chain edited in while the search has it open: it stays open at the end, the others closed beside it",
+    {
+      typed("/vim<CR>", "A!<Esc>", "gg", "<F2>"),
+      session.lua("return Holders()"),
+    },
+    {
+      {
+        "/vim<CR>: 6..8 " .. three .. " | n 4",
+        "A!<Esc>: 6..8 " .. three .. " | n 4",
+        "gg: 6..8 " .. three .. " | n 1",
+        "<F2>: 5..12 15..17 " .. three .. " | n 1",
+      },
+      "4=start",
+    }
+  )
+
   -- two branches closed as one fold by the plugin's key: a match inside
   -- opens both, and they are one fold again after
   chain()
@@ -875,6 +922,9 @@ lib.run(function(t)
     { "3..5 6..12", { "/x vim<CR>: 6..12 | n 4", "<F2>: 6..12 | n 4", "gg: 3..5 6..12 | n 1" } }
   )
 
+  -- (In what follows the text is changed on a line in no fold, where it
+  -- is only to have the server answer: a fold the text is changed in
+  -- stays open, which is held further up.)
   -- The server answers again. After a change of the text Vim keeps what
   -- is open and what is closed; the matches are looked for again.
   local function state()
@@ -906,7 +956,7 @@ lib.run(function(t)
   typed("/vim<CR>")
   session.lua([[
     Answered(function()
-      vim.api.nvim_buf_set_lines(0, 12, 13, false, { "  after all" })
+      vim.api.nvim_buf_set_lines(0, 24, 25, false, { "end all" })
     end)
   ]])
   check(
@@ -944,8 +994,12 @@ lib.run(function(t)
       vim.api.nvim_input("onew<Esc>")
     end)
   ]])
+  -- (the branch typed in, and the folds round it, stay open: the text was
+  -- changed in them. The other branches are closed when the cursor has
+  -- left the chain, and the chain is as the plugin shows one with its
+  -- first branch open.)
   check(
-    "a line typed into a branch of a chain a search has open, and the server's answer: open whole still, closed whole after",
+    "a line typed into a branch of a chain a search has open, and the server's answer: open whole still; the branch stays open after",
     {
       state(),
       typed("<F2>", "gg"),
@@ -955,9 +1009,9 @@ lib.run(function(t)
       "7..9 " .. three1 .. " | n 5 ",
       {
         "<F2>: 7..9 16..18 " .. three1 .. " | n 5",
-        "gg: 2..15 3..13 3..6 7..13 7..11 7..9 12..13 16..18 " .. three1 .. " | n 1",
+        "gg: 6..13 16..18 " .. three1 .. " | n 1",
       },
-      "",
+      "5=start",
     }
   )
   -- (an answer that no longer has the chain: what is left of what was
@@ -968,7 +1022,7 @@ lib.run(function(t)
     Server.ranges =
       dofile(Here .. "/server.lua").ranges({ { 1, 12 }, { 2, 3 }, { 5, 6 }, { 14, 15 }, { 17, 22 }, { 18, 19 }, { 20, 21 } })
     Answered(function()
-      vim.api.nvim_buf_set_lines(0, 12, 13, false, { "  after all" })
+      vim.api.nvim_buf_set_lines(0, 24, 25, false, { "end all" })
     end)
   ]])
   check(
