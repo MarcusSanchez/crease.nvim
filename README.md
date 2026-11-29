@@ -95,8 +95,9 @@ require("crease").setup({
   -- the cursor on a fold line; Vim's own hidden while it shows; whether a
   -- word motion crosses over a fold's dots where it would open the fold
   caret = { enabled = true, hide_cursor = true, cross = false },
-  -- a search opens the fold its match is in only while the cursor is in it
-  search = { visit = true },
+  -- while a search's matches are highlighted every fold that hides one
+  -- is open; where none are, the fold it lands in while the cursor is in it
+  search = { visit = true, unfold = true },
   -- the keys mapped, in Normal mode; false for none, or for any one
   keys = {
     toggle = "za",
@@ -133,8 +134,11 @@ Nothing new to learn. After `setup()`:
   closed. `.` repeats.
 - `v` opens the fold to select, and closes it again afterwards. So does
   Insert mode.
-- `n` `N` `*` `#` `/` `?` are not mapped, and are followed: a search opens
-  the fold it lands in for as long as the cursor stays there.
+- `n` `N` `*` `#` `/` `?` are not mapped, and are followed. While a
+  search's matches are highlighted ('hlsearch'), every closed fold that
+  hides one is open, and the window folds as it was at `:nohlsearch`.
+  Where nothing is highlighted, a search opens the fold it lands in for
+  as long as the cursor stays there.
 
 A default key that is mapped already when `setup()` runs is left to what
 holds it.

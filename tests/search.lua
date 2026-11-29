@@ -9,6 +9,10 @@ lib.run(function(t)
   require("crease").setup()
   dofile(here .. "/remapped.lua")()
   vim.o.shiftwidth = 4 -- (the file's indent; Vim's own value is 8, and nothing would fold)
+  -- (the visit is what a search does where its matches are not
+  -- highlighted: with 'hlsearch' on, the folds of every match are open
+  -- while they are, tests/unfold.lua)
+  vim.o.hlsearch = false
   vim.fn.writefile({
     "block one",
     "    one line 1",
@@ -907,7 +911,7 @@ lib.run(function(t)
   -- error stops what was typed ahead.
   local session = lib.child({
     init = [[
-      vim.o.shiftwidth = 4
+      vim.o.shiftwidth, vim.o.hlsearch = 4, false
       require("crease").setup()
       local search = require("crease.search")
       local function follow(modes, keys)
@@ -1188,7 +1192,7 @@ lib.run(function(t)
   vim.api.nvim_win_set_cursor(0, { 4, 0 })
   key("n")
   local visited = #search.visiting(vim.api.nvim_get_current_win())
-  require("crease").setup({ search = { visit = false } })
+  require("crease").setup({ search = { visit = false, unfold = false } })
   check("switched off in the middle of a visit: 'foldopen' has `search` back, nothing listens, no fold is visited", {
     visited,
     has_search(),
@@ -1196,6 +1200,17 @@ lib.run(function(t)
     require("crease.folds").visiting == nil and require("crease.folds").opening == nil,
     #search.visiting(vim.api.nvim_get_current_win()),
   }, { 1, true, 0, true, 0 })
+  -- (the visit off alone: the folds ask the search still, for the folds a
+  -- highlighted search has open)
+  require("crease").setup({ search = { visit = false } })
+  check(
+    "the visit off alone: the folds ask the search for what a highlighted search unfolded, and nobody opens for a visit",
+    {
+      require("crease.folds").visiting == search.visiting,
+      require("crease.folds").opening == nil,
+    },
+    { true, true }
+  )
   fresh()
   vim.fn.setreg("/", "2$")
   vim.api.nvim_win_set_cursor(0, { 4, 0 })
@@ -1227,7 +1242,7 @@ lib.run(function(t)
   -- under `search`, and the keys that take the next one.
   local session = lib.child({
     init = [[
-      vim.o.shiftwidth = 4
+      vim.o.shiftwidth, vim.o.hlsearch = 4, false
       require("crease").setup()
       function Fresh(lnum, col)
         vim.cmd("silent %bwipeout!")

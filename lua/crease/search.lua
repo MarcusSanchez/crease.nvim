@@ -226,16 +226,211 @@ local function settle(win, v)
   end
 end
 
---- The folds a search opened for the current visit in the window, if the
---- text is unchanged since: they count as closed (they are kept that
---- way).
+-- A search's matches unfolded. While Vim highlights the matches of the
+-- last search ('hlsearch', until `:nohlsearch`), every closed fold that
+-- hides one is open, and the folds with none stay closed; when the
+-- highlighting ends the window is folded as it was. Whichever way a
+-- search begins, goes on or ends (typed, `n`, `*`, `:nohlsearch` typed
+-- or in a mapping), Vim is idle after it and then draws: it is done
+-- then, in one step, by holding what is highlighted against what the
+-- step last did.
+
+local marks = vim.api.nvim_create_namespace("crease_search_unfold")
+
+---@class crease.search.Shown what was done in a window for the search highlighted
+---@field buf integer
+---@field key string? the pattern and the text it was done for; none: to be done again
+---@field note integer[][] the folds that were closed without the search, each by the marks on its first and last line
+
+local showing = {} ---@type table<integer, crease.search.Shown>
+
+--- The pattern whose matches Vim highlights, if it highlights any.
+---@return string?
+local function shown()
+  -- (`v:hlsearch` is 0 with 'hlsearch' off too)
+  if vim.v.hlsearch == 1 then
+    local pat = vim.fn.getreg("/")
+    return pat ~= "" and pat or nil
+  end
+end
+
+--- The lines of a noted fold as they are now, where both its marks stand.
+---@return integer?, integer?
+local function span(buf, noted)
+  local first = vim.api.nvim_buf_get_extmark_by_id(buf, marks, noted[1], {})
+  local last = vim.api.nvim_buf_get_extmark_by_id(buf, marks, noted[2], {})
+  if first[1] and last[1] and last[1] > first[1] then
+    return first[1] + 1, last[1] + 1
+  end
+end
+
+--- The noted folds of a window as lines, a fold before those inside it.
+---@return { start: integer, stop: integer }[]
+local function noted(s)
+  local out = {}
+  for _, n in ipairs(vim.api.nvim_buf_is_valid(s.buf) and s.note or {}) do
+    local start, stop = span(s.buf, n)
+    if start then
+      out[#out + 1] = { start = start, stop = stop }
+    end
+  end
+  table.sort(out, function(a, b)
+    if a.start ~= b.start then
+      return a.start < b.start
+    end
+    return a.stop > b.stop
+  end)
+  return out
+end
+
+--- Note the folds of a list for the window, in place of what was noted.
+local function note(s, list)
+  if vim.api.nvim_buf_is_valid(s.buf) then
+    for _, n in ipairs(s.note) do
+      vim.api.nvim_buf_del_extmark(s.buf, marks, n[1])
+      vim.api.nvim_buf_del_extmark(s.buf, marks, n[2])
+    end
+  end
+  s.note = {}
+  for _, f in ipairs(list) do
+    s.note[#s.note + 1] = {
+      vim.api.nvim_buf_set_extmark(s.buf, marks, f.start - 1, 0, {}),
+      vim.api.nvim_buf_set_extmark(s.buf, marks, f.stop - 1, 0, {}),
+    }
+  end
+end
+
+--- The folds that count as closed in the window though they are open:
+--- those of the visit, if the text is unchanged since, and those noted
+--- for the search highlighted (they are kept that way).
 ---@return { start: integer, stop: integer }[]
 function M.visiting(win)
+  local out = {}
   local v = visits[win]
-  if not v or v.edited or vim.api.nvim_win_get_buf(win) ~= v.buf then
-    return {}
+  if v and not v.edited and vim.api.nvim_win_get_buf(win) == v.buf then
+    vim.list_extend(out, v.folds)
   end
-  return v.folds
+  local s = showing[win]
+  if s and vim.api.nvim_win_get_buf(win) == s.buf then
+    vim.list_extend(out, noted(s))
+  end
+  return out
+end
+
+--- The lines the command below is at, one after another.
+local lines ---@type { [integer]: integer, over: string? }?
+
+--- Called by the command that lists a search's lines, on each of them.
+function M.matched()
+  if not lines then
+    return
+  end
+  local lnum = vim.fn.line(".")
+  lines[#lines + 1] = lnum
+  if lines.over then
+    -- (a match that goes on over lines: to its last line)
+    local last = vim.fn.searchpos(lines.over, "cenW")[1]
+    for l = lnum + 1, math.min(last, lnum + 200) do
+      lines[#lines + 1] = l
+    end
+  end
+end
+
+--- The lines of the current window's buffer that hold a match of the
+--- pattern highlighted, as Vim's own search finds them: `:global` with
+--- no pattern is the last one used, with its case and its magic as Vim
+--- has them (after `*` no 'smartcase', after `:s` the substitute's).
+---@return integer[]
+local function matches(pat)
+  local found = { over = (pat:find("\\n") or pat:find("\\_")) and pat or nil }
+  lines = found
+  local view = vim.fn.winsaveview()
+  vim.cmd("silent! keepjumps keeppatterns global//lua require('crease.search').matched()")
+  vim.fn.winrestview(view)
+  lines = nil
+  return found
+end
+
+--- Close again what is noted for the current window, the innermost
+--- first; not a fold the cursor is in. Those are returned, outermost
+--- first.
+local function put_back(s)
+  local cursor, held = vim.api.nvim_win_get_cursor(0)[1], {}
+  local list = noted(s)
+  for i = #list, 1, -1 do
+    local f = list[i]
+    if cursor >= f.start and cursor <= f.stop then
+      table.insert(held, 1, f)
+    else
+      folds.close_exact(f.start, f.stop)
+    end
+  end
+  return held
+end
+
+--- The search is over for a window: it is folded as it was. The folds
+--- the cursor is in are the visit's from here: closed as it leaves them.
+local function over(win, s)
+  showing[win] = nil
+  if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == s.buf then
+    vim.api.nvim_win_call(win, function()
+      local held = put_back(s)
+      if #held > 0 and config.options.search.visit then
+        visits[win] = { buf = s.buf, folds = held }
+        watch(s.buf)
+      end
+    end)
+  end
+  note(s, {})
+end
+
+--- When Vim is idle: the current window brought to what is highlighted.
+local function unfold()
+  local mode = vim.api.nvim_get_mode().mode
+  if (mode ~= "n" and not mode:find("^[vV\22]")) or vim.fn.getcmdwintype() ~= "" then
+    return -- (text is typed, or a command line: Vim's own until it is done)
+  end
+  local pat = shown()
+  if not pat then
+    for win, s in pairs(showing) do
+      over(win, s)
+    end
+    return
+  end
+  local win, buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
+  local s = showing[win]
+  if s and s.buf ~= buf then
+    showing[win] = nil -- (another buffer in the window: what was open there stays)
+    note(s, {})
+    s = nil
+  end
+  local key = pat .. "\n" .. vim.api.nvim_buf_get_changedtick(buf)
+  if s and s.key == key then
+    return
+  end
+  if not vim.wo[win].foldenable then
+    return
+  end
+  -- as it was without the search (but for the folds the cursor is in),
+  -- noted afresh: what was closed by hand since is of the note too
+  if s then
+    put_back(s)
+  else
+    s = { buf = buf, note = {} }
+    showing[win] = s
+  end
+  note(s, folds.closed(win, true))
+  -- (a fold the visit had open is noted, and the search's from here)
+  visits[win] = nil
+  for _, lnum in ipairs(matches(pat)) do
+    for _ = 1, 20 do -- one nesting level at a time
+      if vim.fn.foldclosed(lnum) == -1 then
+        break
+      end
+      vim.cmd(("silent! %dfoldopen"):format(lnum))
+    end
+  end
+  s.key = key
 end
 
 --- Run a search motion (`n`, `N`, `*`, `#` ...) with the count typed, and
@@ -274,10 +469,49 @@ local restoring = {} ---@type table<integer, true>
 
 function M.setup()
   local group = vim.api.nvim_create_augroup("crease_search", { clear = true })
+  -- a search's matches unfolded, by its own switch
+  local unfolding = config.options.search.unfold
+  local shows = vim.api.nvim_create_augroup("crease_search_unfold", { clear = true })
+  if unfolding then
+    vim.api.nvim_create_autocmd("SafeState", {
+      group = shows,
+      callback = function()
+        guard.try("a search's matches unfolded", unfold)
+      end,
+    })
+    -- (the folds built anew, what counted as closed closed again: the
+    -- matches are looked for again)
+    vim.api.nvim_create_autocmd("User", {
+      group = shows,
+      pattern = "CreaseFolded",
+      callback = function(ev)
+        for _, s in pairs(showing) do
+          if s.buf == ev.data.buf then
+            s.key = nil
+          end
+        end
+      end,
+    })
+    vim.api.nvim_create_autocmd("WinClosed", {
+      group = shows,
+      callback = function(ev)
+        local s = showing[tonumber(ev.match)]
+        if s then
+          showing[tonumber(ev.match)] = nil
+          note(s, {})
+        end
+      end,
+    })
+  else
+    -- switched off: every window as it was
+    for win, s in pairs(showing) do
+      over(win, s)
+    end
+  end
   if not config.options.search.visit then
     -- switched off: a search opens folds as 'foldopen' says again, and no
     -- fold counts as visited
-    folds.visiting, folds.opening = nil, nil
+    folds.visiting, folds.opening = unfolding and M.visiting or nil, nil
     for win in pairs(visits) do
       visits[win] = nil
     end

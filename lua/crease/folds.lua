@@ -8,8 +8,8 @@ local M = {}
 ---@field stop integer
 
 --- Folds that are open for the moment but count as closed (a search
---- visiting a match inside one), outermost first. Whoever opens such folds
---- sets this.
+--- visiting a match inside one; the folds a search's matches are shown
+--- in), in any order. Whoever opens such folds sets this.
 ---@type (fun(win: integer): crease.Fold[])?
 M.visiting = nil
 
@@ -100,14 +100,37 @@ local close_exact
 ---@param deep? boolean
 ---@return crease.Fold[]
 function M.closed(win, deep)
-  local folds = {}
-  local function walk(first, last, visiting)
+  local folds, listed = {}, {}
+  local function add(start, stop)
+    local key = start .. ":" .. stop
+    if not listed[key] then
+      listed[key] = true
+      folds[#folds + 1] = { start = start, stop = stop }
+    end
+  end
+  -- the folds that count as closed: a fold before those inside it, and by
+  -- its first line the outermost that begins there
+  local counted, first_at = {}, {}
+  for _, v in ipairs(M.visiting and M.visiting(win) or {}) do
+    counted[#counted + 1] = v
+  end
+  table.sort(counted, function(a, b)
+    if a.start ~= b.start then
+      return a.start < b.start
+    end
+    return a.stop > b.stop
+  end)
+  for _, v in ipairs(counted) do
+    first_at[v.start] = first_at[v.start] or v
+  end
+  local function walk(first, last, top)
     local line = first
     while line <= last do
       local start = vim.fn.foldclosed(line)
+      local v = start == -1 and top and first_at[line] or nil
       if start ~= -1 then
         local stop = vim.fn.foldclosedend(line)
-        folds[#folds + 1] = { start = start, stop = stop }
+        add(start, stop)
         if deep then
           vim.cmd(("silent! %dfoldopen"):format(start))
           -- (unless it would not open)
@@ -117,16 +140,18 @@ function M.closed(win, deep)
           end
         end
         line = stop + 1
-      elseif visiting and visiting[1] and line == visiting[1].start then
-        for _, v in ipairs(visiting) do -- the inner ones opened with it
-          folds[#folds + 1] = { start = v.start, stop = v.stop }
+      elseif v then
+        for _, inner in ipairs(counted) do -- it, and those inside it that count
+          if inner.start >= v.start and inner.stop <= v.stop then
+            add(inner.start, inner.stop)
+          end
         end
         if deep then
-          -- (what is closed inside a visited fold is in plain sight; the
-          -- folds of the visit are open, and not found again)
-          walk(visiting[1].start, visiting[1].stop)
+          -- (what is closed inside a fold that counts is in plain sight;
+          -- the folds that count are open, or listed already)
+          walk(v.start, v.stop)
         end
-        line = visiting[1].stop + 1
+        line = v.stop + 1
       else
         line = line + 1
       end
@@ -134,7 +159,7 @@ function M.closed(win, deep)
   end
   vim.api.nvim_win_call(win, function()
     seeing(function()
-      walk(1, vim.fn.line("$"), M.visiting and M.visiting(win) or {}) -- outermost first
+      walk(1, vim.fn.line("$"), true)
     end)
   end)
   return folds

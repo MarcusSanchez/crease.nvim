@@ -39,6 +39,7 @@ local M = {}
 
 ---@class crease.Search
 ---@field visit boolean a search opens a fold only while the cursor is in it
+---@field unfold boolean while a search's matches are highlighted, every closed fold that hides one is open
 
 ---@class crease.Integrations
 ---@field flash "auto"|boolean
@@ -78,7 +79,7 @@ M.defaults = {
   line = { enabled = true, go_error_check = true },
   languages = {},
   caret = { enabled = true, hide_cursor = true, cross = false },
-  search = { visit = true },
+  search = { visit = true, unfold = true },
   integrations = { flash = "auto" },
   keys = {
     toggle = "za",

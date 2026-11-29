@@ -467,7 +467,8 @@ lib.run(function(t)
   local session = lib.child({
     init = ([[
       Here = %q
-      vim.o.shiftwidth = 2
+      -- (the visit: what a search does where its matches are not highlighted)
+      vim.o.shiftwidth, vim.o.hlsearch = 2, false
       require("crease").setup()
       function Served(foldopen)
         vim.cmd("silent only | silent %%bwipeout!")
