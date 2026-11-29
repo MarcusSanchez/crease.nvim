@@ -405,6 +405,7 @@ end
 --- no pattern is the last one used, with its case and its magic as Vim
 --- has them (after `*` no 'smartcase', after `:s` the substitute's).
 ---@return integer[]
+---@return integer[]? none where they are more than `search.limit`
 local function matches(pat)
   local found = { over = (pat:find("\\n") or pat:find("\\_")) and pat or nil }
   lines = found
@@ -412,15 +413,51 @@ local function matches(pat)
   vim.cmd("silent! keepjumps keeppatterns global//lua require('crease.search').matched()")
   vim.fn.winrestview(view)
   lines = nil
+  local limit = config.options.search.limit
+  return (limit == 0 or #found <= limit) and found or nil
+end
+
+--- The same for a pattern being typed, by Vim's search() from line to
+--- line: a `:global` while a search is typed leaves its matches unlit,
+--- and a pattern that is typed has nothing of its own beside the options
+--- (a pattern of none is the last one, with what it has).
+---@return integer[]? none where they are more than `search.limit`, or take too long
+local function matches_typed(pat)
+  local limit, till = config.options.search.limit, vim.uv.hrtime() + 3e8
+  local over = pat == "" and vim.fn.getreg("/") or pat
+  over = (over:find("\\n") or over:find("\\_")) ~= nil
+  local found, view = {}, vim.fn.winsaveview() ---@type integer[]?, table
+  local lnum, last = 1, vim.api.nvim_buf_line_count(0)
+  while found and lnum <= last do
+    vim.api.nvim_win_set_cursor(0, { lnum, 0 })
+    local ok, at = pcall(vim.fn.search, pat, "cnW", 0, 100)
+    if not ok or at == 0 then
+      break
+    end
+    found[#found + 1] = at
+    if over then
+      vim.api.nvim_win_set_cursor(0, { at, 0 })
+      for l = at + 1, math.min(vim.fn.searchpos(pat, "cenW", 0, 100)[1], at + 200) do
+        found[#found + 1] = l
+      end
+    end
+    lnum = at + 1
+    if (limit > 0 and #found > limit) or vim.uv.hrtime() > till then
+      found = nil
+    end
+  end
+  vim.fn.winrestview(view)
   return found
 end
 
 --- Close again what is noted for the current window, the innermost
 --- first; not a fold the cursor is in, nor one of a chain the cursor is
 --- in (its folds are open together). Those are returned, outermost
---- first. (A noted fold that is closed is as it was.)
+--- first. (A noted fold that is closed is as it was.) Those closed are
+--- put into `shut`, where given, by their lines.
+---@param shut? table<string, true>
 ---@return crease.search.Fold[]
-local function put_back(s)
+local function put_back(s, shut)
   local cursor, held = vim.api.nvim_win_get_cursor(0)[1], {}
   local of = linked()
   local list = noted(s)
@@ -432,8 +469,8 @@ local function put_back(s)
     local closed = vim.fn.foldclosed(f.start) == f.start and vim.fn.foldclosedend(f.start) == f.stop
     if not closed and cursor >= first and cursor <= last then
       table.insert(held, 1, { start = f.start, stop = f.stop, first = first, last = last })
-    elseif not closed then
-      folds.close_exact(f.start, f.stop)
+    elseif not closed and folds.close_exact(f.start, f.stop) and shut then
+      shut[f.start .. ":" .. f.stop] = true
     end
   end
   return held
@@ -455,6 +492,63 @@ local function over(win, s)
   note(s, {})
 end
 
+--- By window: the search that unfolds nothing there, its matches being on
+--- more lines than `search.limit`. It is the visit's.
+local over_limit = {} ---@type table<integer, string>
+
+--- Bring the current window to a search: the folds that hide a match of
+--- it open, the others as they are noted. `key` is what it is done for,
+--- and it is done once for a key; `find` gives the lines of the matches,
+--- or none where they are too many. With `again`, what is closed is noted
+--- afresh: what was closed by hand since is of the note too. Says whether
+--- a fold is other than it was.
+---@param key string
+---@param find fun(): integer[]?
+---@param again boolean
+---@return boolean
+local function show(key, find, again)
+  local win, buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
+  local s = showing[win]
+  if s and s.buf ~= buf then
+    showing[win] = nil -- (another buffer in the window: what was open there stays)
+    note(s, {})
+    s = nil
+  end
+  if (s and s.key == key) or over_limit[win] == buf .. " " .. key or not vim.wo[win].foldenable then
+    return false
+  end
+  local found = find()
+  if not found then
+    over_limit[win] = buf .. " " .. key
+    if s then
+      over(win, s)
+    end
+    return s ~= nil
+  end
+  over_limit[win] = nil
+  -- as it was without the search (but for the folds the cursor is in)
+  local shut, opened = {}, false
+  if s then
+    put_back(s, shut)
+  else
+    s = { buf = buf, note = {} }
+    showing[win] = s
+    again = true
+  end
+  if again then
+    note(s, folds.closed(win, true))
+  end
+  -- (a fold the visit had open is noted, and the search's from here)
+  visits[win] = nil
+  open_for(found, function(start, stop)
+    local was = start .. ":" .. stop
+    opened = opened or not shut[was]
+    shut[was] = nil
+  end)
+  s.key = key
+  return opened or next(shut) ~= nil
+end
+
 --- When Vim is idle: the current window brought to what is highlighted.
 local function unfold()
   local mode = vim.api.nvim_get_mode().mode
@@ -466,36 +560,178 @@ local function unfold()
     for win, s in pairs(showing) do
       over(win, s)
     end
+    over_limit = {}
     return
   end
-  local win, buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
-  local s = showing[win]
-  if s and s.buf ~= buf then
-    showing[win] = nil -- (another buffer in the window: what was open there stays)
-    note(s, {})
-    s = nil
-  end
-  local key = pat .. "\n" .. vim.api.nvim_buf_get_changedtick(buf)
-  if s and s.key == key then
-    return
-  end
-  if not vim.wo[win].foldenable then
-    return
-  end
-  -- as it was without the search (but for the folds the cursor is in),
-  -- noted afresh: what was closed by hand since is of the note too
-  if s then
-    put_back(s)
-  else
-    s = { buf = buf, note = {} }
-    showing[win] = s
-  end
-  note(s, folds.closed(win, true))
-  -- (a fold the visit had open is noted, and the search's from here)
-  visits[win] = nil
-  open_for(matches(pat), function() end)
-  s.key = key
+  show(pat .. "\n" .. vim.api.nvim_buf_get_changedtick(0), function()
+    return matches(pat)
+  end, true)
 end
+
+-- The pattern in a search being typed, as Vim finds it: a line typed
+-- after `/` is a pattern as far as the next `/` that is no part of it,
+-- and what follows says where the cursor goes. These are Vim's own steps
+-- (its skip_regexp), by the byte: none of the bytes looked for is part of
+-- a character of several.
+
+local classes = {} ---@type string[] the names a `[:name:]` may have, with what ends one
+for name in
+  ("alnum alpha backspace blank cntrl digit escape fname graph ident keyword lower print punct return space tab upper xdigit"):gmatch(
+    "%a+"
+  )
+do
+  classes[#classes + 1] = name .. ":]"
+end
+
+--- Past a `[:name:]`, a `[=x=]` or a `[.x.]` inside a `[]`, from its `[`:
+--- the byte after it, or nothing where it is none of them.
+---@return integer?
+local function past_class(text, p)
+  local kind = text:sub(p + 1, p + 1)
+  if kind == ":" then
+    for _, name in ipairs(classes) do
+      if text:sub(p + 2, p + 1 + #name) == name then
+        return p + 2 + #name
+      end
+    end
+  elseif (kind == "=" or kind == ".") and p + 2 <= #text then
+    -- (one character, with what is composed onto it)
+    local len = #vim.fn.strcharpart(text:sub(p + 2), 0, 1, true)
+    if text:sub(p + 2 + len, p + 3 + len) == kind .. "]" then
+      return p + len + 4
+    end
+  end
+end
+
+--- Past the inside of a `[]`, from the byte after its `[`: to the `]`
+--- that ends it, or past the end of the text where none does.
+---@return integer
+local function past_collection(text, p)
+  local function at(i)
+    return text:sub(i, i)
+  end
+  if at(p) == "^" then
+    p = p + 1
+  end
+  if at(p) == "]" or at(p) == "-" then
+    p = p + 1
+  end
+  while p <= #text and at(p) ~= "]" do
+    local c, after = at(p), at(p + 1)
+    if c == "-" then
+      p = p + 1
+      if p <= #text and at(p) ~= "]" then
+        p = p + 1
+      end
+    elseif c == "\\" and after ~= "" and ("]^-n\\"):find(after, 1, true) then
+      -- (the other characters a backslash goes before end nothing either way)
+      p = p + 2
+    elseif c == "[" then
+      p = past_class(text, p) or p + 1
+    else
+      p = p + 1
+    end
+  end
+  return p
+end
+
+--- The pattern a text begins with, up to the separator: the pattern
+--- (in a `?` search a `\?` is a `?`), how magic it is at its end (1 `\V`,
+--- 2 `\M`, 3 `\m`, 4 `\v`), and what follows the separator, if there is
+--- one.
+---@return string pattern, integer level, string? rest
+local function cut(text, delim)
+  local level, p = vim.o.magic and 3 or 2, 1
+  while p <= #text do
+    local c, after = text:sub(p, p), text:sub(p + 1, p + 1)
+    if c == delim then
+      return text:sub(1, p - 1), level, text:sub(p + 1)
+    elseif (c == "[" and level >= 3) or (c == "\\" and after == "[" and level <= 2) then
+      p = past_collection(text, p + 1)
+    elseif c == "\\" and after ~= "" then
+      if delim == "?" and after == "?" then
+        text = text:sub(1, p - 1) .. text:sub(p + 1)
+      else
+        p = p + 1
+      end
+      local now = text:sub(p, p)
+      level = now == "v" and 4 or now == "V" and 1 or level
+    end
+    p = p + 1
+  end
+  return text, level, nil
+end
+
+--- The pattern Vim searches for as a line typed after `/` or `?` stands,
+--- and lights the matches of: the line up to the separator that ends the
+--- pattern. "" is the last pattern (the line begins with the separator).
+--- Nothing where Vim lights nothing: no line yet, or a pattern that ends
+--- in a bar that is a bar, which matches everywhere.
+---@param line string
+---@param delim "/"|"?"
+---@return string?
+function M.pattern(line, delim)
+  local pat, level, rest = cut(line, delim)
+  local len = #line
+  while len >= 2 and line:sub(len - 1, len - 1) == "\\" and ("mMvVcCZ"):find(line:sub(len, len), 1, true) do
+    len = len - 2
+  end
+  local bar = len > 1 and line:sub(len, len) == "|" and (line:sub(len - 1, len - 1) == "\\") == (level == 3)
+  if len == 0 or (bar and level >= 3) then
+    return nil
+  end
+  -- After the separator comes where the cursor is to go, and after that
+  -- a `;` and another search may: it is made from where this one was
+  -- found, and its pattern is the one lit then.
+  while rest do
+    local offset = rest:match("^[esb]?[%+%-]?%d*")
+    local again = rest:sub(#offset + 2, #offset + 2)
+    if rest:sub(#offset + 1, #offset + 1) ~= ";" or (again ~= "/" and again ~= "?") then
+      break
+    end
+    local ok, at = pcall(vim.fn.search, pat, vim.o.wrapscan and "cnw" or "cnW", 0, 100)
+    if not ok or at == 0 then
+      break -- (not found: Vim goes no further)
+    end
+    local after
+    after, level, rest = cut(rest:sub(#offset + 3), again)
+    pat = after ~= "" and after or pat
+  end
+  return pat
+end
+
+--- A moment after a `/` or `?` command line has changed: the current
+--- window brought to what Vim lights for it as it stands, and drawn. (With
+--- 'incsearch' and 'hlsearch' Vim lights every match of what is typed so
+--- far. Not for a search an operator waits for: to an operator a closed
+--- fold is one thing.)
+local function typed()
+  local kind = vim.fn.getcmdtype()
+  if vim.api.nvim_get_mode().mode ~= "c" or (kind ~= "/" and kind ~= "?") then
+    return -- (left meanwhile)
+  elseif not (vim.o.incsearch and vim.o.hlsearch) or vim.fn.state("o") ~= "" then
+    return
+  end
+  local pat = M.pattern(vim.fn.getcmdline(), kind)
+  local last = pat == "" and vim.fn.getreg("/") or pat
+  local changed
+  if not last or last == "" then
+    -- nothing is lit: what a search had open is put back
+    changed = showing[vim.api.nvim_get_current_win()] ~= nil and show("", function()
+      return {}
+    end, false)
+  else
+    changed = show(last .. "\n" .. vim.api.nvim_buf_get_changedtick(0), function()
+      return matches_typed(pat)
+    end, false)
+  end
+  if changed then
+    vim.cmd("redraw") -- (Vim lights the matches again after it)
+  end
+end
+
+--- Whether the step above is due: asked for, and not yet taken.
+local due = false
 
 --- Run a search motion (`n`, `N`, `*`, `#` ...) with the count typed, and
 --- reveal where it lands. The key is Vim's own: `n` and `N` go the way of
@@ -560,9 +796,27 @@ function M.setup()
       group = shows,
       callback = function(ev)
         local s = showing[tonumber(ev.match)]
+        over_limit[tonumber(ev.match)] = nil
         if s then
           showing[tonumber(ev.match)] = nil
           note(s, {})
+        end
+      end,
+    })
+    -- (a moment after the change: when Vim has searched for what is
+    -- typed and drawn it. In the event itself, before or after Vim's own
+    -- draw as the Neovim has it, a fold changed is drawn a key late, or
+    -- the draw asked for leaves the matches unlit)
+    vim.api.nvim_create_autocmd("CmdlineChanged", {
+      group = shows,
+      pattern = { "/", "\\?" },
+      callback = function()
+        if not due then
+          due = true
+          vim.schedule(function()
+            due = false
+            guard.try("a search's matches unfolded as it is typed", typed)
+          end)
         end
       end,
     })

@@ -40,6 +40,7 @@ local M = {}
 ---@class crease.Search
 ---@field visit boolean a search opens a fold only while the cursor is in it
 ---@field unfold boolean while a search's matches are highlighted, every closed fold that hides one is open
+---@field limit integer a pattern on more lines than this unfolds nothing; 0 for no limit
 
 ---@class crease.Integrations
 ---@field flash "auto"|boolean
@@ -79,7 +80,7 @@ M.defaults = {
   line = { enabled = true, go_error_check = true },
   languages = {},
   caret = { enabled = true, hide_cursor = true, cross = false },
-  search = { visit = true, unfold = true },
+  search = { visit = true, unfold = true, limit = 1000 },
   integrations = { flash = "auto" },
   keys = {
     toggle = "za",
@@ -303,6 +304,10 @@ local function validate(opts, defaults, path)
       end
     elseif full == "keys" then
       validate_keys(value)
+    elseif full == "search.limit" then
+      if type(value) ~= "number" or value < 0 or value % 1 ~= 0 then
+        wrong("a whole number, 0 or more", type(value) == "number" and tostring(value) or a(value))
+      end
     elseif full == "integrations.flash" then
       if value ~= "auto" and type(value) ~= "boolean" then
         wrong('"auto", true or false', a(value))

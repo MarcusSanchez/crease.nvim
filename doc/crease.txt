@@ -96,9 +96,9 @@ Every option is optional. The defaults: >lua
       caret = { enabled = true, hide_cursor = true, cross = false },
       -- while a search's matches are highlighted every closed fold that
       -- hides one is open; where none are, a search opens the fold it
-      -- lands in only for as long as the cursor stays in it
-      -- (|crease-search|)
-      search = { visit = true, unfold = true },
+      -- lands in only for as long as the cursor stays in it; a pattern
+      -- on more lines than the limit unfolds nothing (|crease-search|)
+      search = { visit = true, unfold = true, limit = 1000 },
       -- the keys mapped, in Normal mode: Vim's fold keys to the commands
       -- that choose a region, and the caret's keys on a fold line; false
       -- for none, or for any one of them (|crease-keys|)
@@ -743,8 +743,18 @@ closed at the end, and is opened by the next search that has a match in
 it. While they are open these folds count as closed for what is remembered
 of the file, as a visited one does. What is highlighted is what is unfolded:
 the pattern, its case and its magic are Vim's own (after `*` 'smartcase' is
-not used, as Vim does not use it). While a search is typed nothing is
-unfolded yet.
+not used, as Vim does not use it).
+
+While a search is typed, with 'incsearch', Vim lights every match of what is
+typed so far, and the same holds key by key: the folds that hide one are
+open, and the others closed. Given up with <Esc>, the search leaves the
+window folded as it was; carried out, it changes nothing more. What follows
+the pattern is not of it (`/word/e`). Nothing is unfolded for the search an
+operator waits for (`d/word`): to an operator a closed fold is one thing.
+
+A pattern on more lines than `search.limit` (1000) unfolds nothing, typed or
+carried out: the single letter a search begins with, in a long file. Such a
+search opens the fold it lands in, as one that is not highlighted.
 
 Where two folds share a line (an if and its else, as a language server
 folds them: `} else {` ends the one and begins the other), a match in a
@@ -782,6 +792,8 @@ as Vim's own does.
                         `motion` is the key, opening a fold as it would.
 `search.unfold`         Off, a search that is highlighted opens no more
                         than one that is not: the fold it lands in.
+`search.limit`          The most lines a pattern may be on and unfold them;
+                        0 for no limit.
 
 With the visit on, `search` is out of 'foldopen'. It is put back when the
 visit is switched off, if it was there.

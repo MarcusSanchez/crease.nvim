@@ -96,8 +96,9 @@ require("crease").setup({
   -- word motion crosses over a fold's dots where it would open the fold
   caret = { enabled = true, hide_cursor = true, cross = false },
   -- while a search's matches are highlighted every fold that hides one
-  -- is open; where none are, the fold it lands in while the cursor is in it
-  search = { visit = true, unfold = true },
+  -- is open; where none are, the fold it lands in while the cursor is in
+  -- it; a pattern on more lines than the limit unfolds nothing
+  search = { visit = true, unfold = true, limit = 1000 },
   -- the keys mapped, in Normal mode; false for none, or for any one
   keys = {
     toggle = "za",
@@ -136,7 +137,8 @@ Nothing new to learn. After `setup()`:
   Insert mode.
 - `n` `N` `*` `#` `/` `?` are not mapped, and are followed. While a
   search's matches are highlighted ('hlsearch'), every closed fold that
-  hides one is open, and the window folds as it was at `:nohlsearch`.
+  hides one is open, as the search is typed too ('incsearch'), and the
+  window folds as it was at `:nohlsearch`.
   Where nothing is highlighted, a search opens the fold it lands in for
   as long as the cursor stays there.
 

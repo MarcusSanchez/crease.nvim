@@ -426,6 +426,182 @@ lib.run(function(t)
     { "/vim<CR>: 8..11 | n 5", "G: 8..11 | n 12", "<F2>: 2..7 4..6 8..11 | n 12" },
   })
 
+  -- While it is typed: what Vim lights as the command line stands is
+  -- unfolded, at each key; given up, the window is as it was; carried
+  -- out, nothing changes.
+  fresh()
+  check(
+    "a search being typed: the folds that hide a match of what is typed so far are open, at each key; given up: as it was",
+    typed("/i", "n", "<BS>", "<BS>", "g", "<Esc>"),
+    {
+      "/i: 13..14 | c 4",
+      "n: 5..6 9..11 13..14 | c 4",
+      "<BS>: 13..14 | c 4",
+      "<BS>: " .. all .. " | c 1",
+      "g: 3..7 5..6 9..11 | c 14",
+      "<Esc>: " .. all .. " | n 1",
+    }
+  )
+  check("carried out, the folds are as they were typed open; ended, as it was", typed("/vim", "<CR>", "G", "<F2>"), {
+    "/vim: 13..14 | c 5",
+    "<CR>: 13..14 | n 5",
+    "G: 13..14 | n 15",
+    "<F2>: " .. all .. " | n 15",
+  })
+  fresh()
+  check("what follows the pattern is not of it: an offset; and a search backwards", {
+    typed("/vim/e", "<Esc>"),
+    typed("?the", "<Esc>"),
+  }, {
+    { "/vim/e: 13..14 | c 5", "<Esc>: " .. all .. " | n 1" },
+    { "?the: 3..7 5..6 13..14 | c 10", "<Esc>: " .. all .. " | n 1" },
+  })
+  check(
+    "a pattern on no line, one that is none, and one Vim lights nothing for (it ends in a bar): nothing is unfolded",
+    {
+      typed("/zzz", "<Esc>"),
+      typed("/vim\\(", "<Esc>"),
+      typed("/vim\\|", "<Esc>"),
+    },
+    {
+      { "/zzz: " .. all .. " | c 1", "<Esc>: " .. all .. " | n 1" },
+      { "/vim\\(: " .. all .. " | c 1", "<Esc>: " .. all .. " | n 1" },
+      { "/vim\\|: " .. all .. " | c 1", "<Esc>: " .. all .. " | n 1" },
+    }
+  )
+  -- (typed over a search that is highlighted; and with no pattern
+  -- before the separator, which is the last one)
+  check(
+    "typed while another search is highlighted: what is typed; given up, the other search's folds again",
+    typed("/vim<CR>", "/", "in", "<Esc>", "<F2>", "gg"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "/: 13..14 | c 5",
+      "in: 5..6 9..11 13..14 | c 4",
+      "<Esc>: 13..14 | n 5",
+      "<F2>: 9..11 13..14 | n 5",
+      "gg: " .. all .. " | n 1",
+    }
+  )
+  check("no pattern before the separator is the last pattern", typed("//", "<Esc>"), {
+    "//: 13..14 | c 5",
+    "<Esc>: " .. all .. " | n 1",
+  })
+  -- (begun in the middle of the file: the matches above the cursor too;
+  -- and a match that goes on over lines, to its last line)
+  fresh()
+  session.lua("vim.api.nvim_win_set_cursor(0, { 8, 0 })")
+  check(
+    "typed from the middle of the file: the folds above that hide a match are open as those below",
+    typed("/vim", "<Esc>"),
+    {
+      "/vim: 13..14 | c 10",
+      "<Esc>: " .. all .. " | n 8",
+    }
+  )
+  session.lua("vim.api.nvim_win_set_cursor(0, { 1, 0 })")
+  check(
+    "a match over two lines being typed, its second in a closed fold: that fold is open",
+    typed("/fn two\\n    d", "<Esc>"),
+    {
+      -- (the cursor at the match's end, as Vim leaves it meanwhile)
+      "/fn two\\n    d: 3..7 5..6 13..14 | c 9",
+      "<Esc>: " .. all .. " | n 1",
+    }
+  )
+  -- what is not unfolded as it is typed
+  session.lua("vim.o.incsearch = false")
+  check(
+    "without 'incsearch' Vim shows nothing of a search being typed: unfolded when it is carried out",
+    typed("/vim", "<CR>", "<F2>", "gg"),
+    {
+      "/vim: " .. all .. " | c 1",
+      "<CR>: 13..14 | n 5",
+      "<F2>: 9..11 13..14 | n 5",
+      "gg: " .. all .. " | n 1",
+    }
+  )
+  session.lua("vim.o.incsearch = true")
+  fresh()
+  session.lua("vim.o.hlsearch = false")
+  check(
+    "without 'hlsearch' nothing is unfolded as it is typed: the visit when it is carried out",
+    typed("/vim", "<CR>", "gg"),
+    {
+      "/vim: " .. all .. " | c 5",
+      "<CR>: 9..11 13..14 | n 5",
+      "gg: " .. all .. " | n 1",
+    }
+  )
+  fresh()
+  check("the search an operator waits for: nothing is unfolded as it is typed", {
+    typed("d", "/vim", "<Esc>"),
+    session.lua("return vim.api.nvim_buf_line_count(0)"),
+  }, { { "d: " .. all .. " | no 1", "/vim: " .. all .. " | c 5", "<Esc>: " .. all .. " | n 1" }, 15 })
+  check("typed from Visual mode: unfolded, and the selection as the search leaves it", {
+    typed("v", "/vim", "<CR>"),
+    session.lua("return vim.fn.getpos('v')[2] .. ' to ' .. vim.fn.line('.')"),
+    typed("<Esc>", "<F2>", "gg"),
+  }, {
+    { "v: " .. all .. " | v 1", "/vim: 13..14 | c 5", "<CR>: 13..14 | v 5" },
+    "1 to 5",
+    { "<Esc>: 13..14 | n 5", "<F2>: 9..11 13..14 | n 5", "gg: " .. all .. " | n 1" },
+  })
+  -- a pattern on more lines than the limit unfolds nothing, typed or
+  -- carried out: it is the visit's
+  fresh({ search = { limit = 2 } })
+  check(
+    "a pattern on more lines than `search.limit`: nothing unfolded as it is typed, and the visit when it is carried out",
+    typed("/vim", "<CR>", "n", "<F2>", "gg"),
+    {
+      "/vim: " .. all .. " | c 5",
+      "<CR>: 9..11 13..14 | n 5",
+      "n: 3..7 5..6 13..14 | n 10",
+      "<F2>: 3..7 5..6 13..14 | n 10",
+      "gg: " .. all .. " | n 1",
+    }
+  )
+  fresh({ search = { limit = 0 } })
+  check(
+    "a limit of 0 is none: a pattern on most of the lines unfolds them, typed and carried out",
+    typed("/e", "<CR>", "<F2>", "gg"),
+    {
+      "/e: 13..14 | c 2",
+      "<CR>: 13..14 | n 2",
+      "<F2>: " .. all .. " | n 2",
+      "gg: " .. all .. " | n 1",
+    }
+  )
+  fresh({ search = { limit = 2 } })
+  check(
+    "one on no more lines than the limit is unfolded; and typed on to one on more, folded again",
+    typed("/the", "<BS><BS>", "<Esc>"),
+    {
+      "/the: 3..7 5..6 13..14 | c 10",
+      "<BS><BS>: " .. all .. " | c 8",
+      "<Esc>: " .. all .. " | n 1",
+    }
+  )
+  -- (carried out without having been unfolded as it was typed: the limit
+  -- is held to there too, and a limit of 0 is none there too)
+  fresh({ search = { limit = 2 } })
+  session.lua("vim.o.incsearch = false")
+  check(
+    "a pattern on more lines than the limit, carried out with nothing typed under 'incsearch': the visit",
+    typed("/vim<CR>", "gg", "<F2>"),
+    {
+      "/vim<CR>: 9..11 13..14 | n 5",
+      "gg: " .. all .. " | n 1",
+      "<F2>: " .. all .. " | n 1",
+    }
+  )
+  fresh({ search = { limit = 0 } })
+  check("and with a limit of 0, unfolded", typed("/e<CR>", "<F2>"), {
+    "/e<CR>: 13..14 | n 2",
+    "<F2>: " .. all .. " | n 2",
+  })
+  session.lua("vim.o.incsearch = true")
+
   -- a file where two folds share a line (the chain of an if and its
   -- else). A branch open beside a closed one has the line they share
   -- handed to the closed one, and both folds move: so a match in a closed

@@ -133,6 +133,15 @@ lib.run(function(t)
     "crease: `caret.cross` is to be true or false, not a string",
     false,
   })
+  t.check("a limit for a search's lines that is no whole number, 0 or more", {
+    refused({ search = { limit = -1 } })[2],
+    refused({ search = { limit = 1.5 } })[2],
+    refused({ search = { limit = "many" } })[2],
+  }, {
+    "crease: `search.limit` is to be a whole number, 0 or more, not -1",
+    "crease: `search.limit` is to be a whole number, 0 or more, not 1.5",
+    'crease: `search.limit` is to be a whole number, 0 or more, not "many"',
+  })
   t.check("windows to skip that are no function", refused({ persist = { skip_window = true } }), {
     false,
     "crease: `persist.skip_window` is to be a function, not a boolean",
