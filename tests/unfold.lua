@@ -169,6 +169,25 @@ lib.run(function(t)
     { "/there<CR>: 3..7 5..6 13..14 | n 10", "G: 3..7 5..6 13..14 | n 15", "<F2>: " .. all .. " | n 15" },
   })
 
+  -- from Visual mode: the selection stands, from where it began to the match
+  fresh()
+  check("a search from Visual mode: unfolded, and the selection still from where it began", {
+    typed("v", "/vim<CR>"),
+    session.lua("return vim.fn.getpos('v')[2] .. ' to ' .. vim.fn.line('.')"),
+    typed("<Esc>", "<F2>", "gg"),
+  }, {
+    { "v: " .. all .. " | v 1", "/vim<CR>: 13..14 | v 5" },
+    "1 to 5",
+    { "<Esc>: 13..14 | n 5", "<F2>: 9..11 13..14 | n 5", "gg: " .. all .. " | n 1" },
+  })
+  -- (with the visit switched off the cursor's fold has nobody to close it)
+  fresh({ search = { visit = false } })
+  check("ended with the visit switched off: the cursor's fold stays open", typed("/vim<CR>", "<F2>", "gg"), {
+    "/vim<CR>: 13..14 | n 5",
+    "<F2>: 9..11 13..14 | n 5",
+    "gg: 9..11 13..14 | n 1",
+  })
+
   -- what does not unfold
   fresh()
   session.lua("vim.o.hlsearch = false")
