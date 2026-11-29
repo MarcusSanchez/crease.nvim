@@ -750,9 +750,9 @@ Where two folds share a line (an if and its else, as a language server
 folds them: `} else {` ends the one and begins the other), a match in a
 closed one of them opens every fold of that chain: the if, each else if and
 the else, whichever of them the match is in. The folds inside a branch that
-hold no match stay closed. The chain is closed again whole: at the end of
-the search, or when the cursor has left the last of its lines. So for a
-visit too.
+hold no match stay closed. The chain is closed again whole: when the search
+ends, or, if the cursor is in the chain then, when the cursor has left its
+lines. A visit opens and closes a chain the same way.
 
 Every search that jumps is followed, and no key is mapped for it: `/` and
 `?`, and `n`, `N`, `*`, `#`, `g*`, `g#`, `gn`, `gN`, `gd` and `gD`, typed or

@@ -638,6 +638,67 @@ lib.run(function(t)
     "",
   })
 
+  -- a chain in a branch of a chain, beginning on that branch's first line
+  session.typed("<Esc>")
+  session.lua([[
+    Usual = { Chained, Rows }
+    Chained = {
+      "top", --            1
+      "fn f {", --         2
+      "  if a {", --       3  the outer chain 3..12, its first branch 3..5
+      "    one", --        4
+      "  } else {", --     5  its second 6..12
+      "    if b {", --     6  the inner chain 6..10, its first branch 6..8
+      "      two", --      7
+      "    } else {", --   8  its second 9..10
+      "      three", --    9
+      "    }", --         10
+      "    tail", --      11
+      "  }", --           12
+      "}", --             13
+      "end", --           14
+    }
+    Rows = { { 1, 11 }, { 2, 3 }, { 4, 10 }, { 5, 6 }, { 7, 8 } }
+    Chain()
+  ]])
+  local nested = "2..13 3..12 3..5 6..12 6..10 6..8 9..10"
+  check(
+    "a chain inside a branch of a chain: a match in the outer one leaves the inner closed; one in the inner opens both, each closed when the cursor has left it",
+    {
+      session.lua("return Closed()"),
+      typed("/one<CR>", "<F2>", "gg"),
+      typed("/three<CR>", "<F2>", "11G", "gg"),
+      session.lua("return Holders()"),
+    },
+    {
+      nested,
+      { "/one<CR>: 6..10 6..8 9..10 | n 4", "<F2>: 6..10 6..8 9..10 | n 4", "gg: " .. nested .. " | n 1" },
+      { "/three<CR>:  | n 9", "<F2>:  | n 9", "11G: 6..10 6..8 9..10 | n 11", "gg: " .. nested .. " | n 1" },
+      "",
+    }
+  )
+  session.lua("Chained, Rows = Usual[1], Usual[2]")
+
+  -- a window that folds the file another way (by hand here): a fold on a
+  -- chain's lines is a fold like any other there
+  chain()
+  session.lua([[
+    vim.cmd("normal! zR")
+    vim.cmd("setlocal foldmethod=manual")
+    vim.cmd("normal! zE")
+    vim.cmd("3,5fold | 6,12fold")
+    vim.cmd("normal! zM")
+    vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  ]])
+  check(
+    "a window that folds the file by hand, with folds on a chain's lines: the one with the match is opened, and no other",
+    {
+      session.lua("return Closed()"),
+      typed("/x vim<CR>", "<F2>", "gg"),
+    },
+    { "3..5 6..12", { "/x vim<CR>: 6..12 | n 4", "<F2>: 6..12 | n 4", "gg: 3..5 6..12 | n 1" } }
+  )
+
   -- The server answers again. After a change of the text Vim keeps what
   -- is open and what is closed; the matches are looked for again.
   local function state()
