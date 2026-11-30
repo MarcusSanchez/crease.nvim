@@ -1200,7 +1200,8 @@ function M.pattern(line, delim, from)
     if not view then
       view = vim.fn.winsaveview()
       if from then
-        vim.api.nvim_win_set_cursor(0, from)
+        -- (lines may have gone since: then from where the cursor is)
+        pcall(vim.api.nvim_win_set_cursor, 0, from)
       end
     end
     local flags = (delim == "?" and "b" or "") .. (vim.o.wrapscan and "w" or "W")
