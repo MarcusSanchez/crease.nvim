@@ -762,6 +762,101 @@ lib.run(function(t)
     }
   )
   session.lua("vim.cmd('silent only')")
+  -- (another buffer in the window, and the first one back: Vim brings
+  -- its folds back as they were left)
+  fresh()
+  check(
+    "another buffer in the window while a search is highlighted, and back: unfolded still, and as it was at the end",
+    typed("/vim<CR>", "gg", ":enew<CR>", ":buffer #<CR>", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "gg: 13..14 | n 1",
+      ":enew<CR>:  | n 1",
+      ":buffer #<CR>: 13..14 | n 1",
+      "<F2>: " .. all .. " | n 1",
+    }
+  )
+  -- (the cursor in an unfolded fold when the buffer leaves: closed with
+  -- the others then, and the cursor's again at the end when it is back)
+  fresh()
+  check(
+    "the same with the cursor in a fold when the buffer leaves: unfolded when it is back, the cursor's fold the visit's at the end",
+    typed("/vim<CR>", ":enew<CR>", ":buffer #<CR>", "<F2>", "gg"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      ":enew<CR>:  | n 1",
+      ":buffer #<CR>: 13..14 | n 5",
+      "<F2>: 9..11 13..14 | n 5",
+      "gg: " .. all .. " | n 1",
+    }
+  )
+  fresh()
+  check(
+    "the search ended while another buffer is in the window: as it was when the first one is back",
+    typed("/vim<CR>", "gg", ":enew<CR>", "<F2>", ":buffer #<CR>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "gg: 13..14 | n 1",
+      ":enew<CR>:  | n 1",
+      "<F2>:  | n 1",
+      ":buffer #<CR>: " .. all .. " | n 1",
+    }
+  )
+  -- (the cursor gone to a window on another buffer: the buffer left is in
+  -- its window still, and unfolded still)
+  fresh()
+  typed("/vim<CR>", "gg")
+  local searched = session.lua("return vim.api.nvim_get_current_win()")
+  session.lua("vim.cmd('new')")
+  check(
+    "the cursor gone to a window on another buffer while a search is highlighted: the window left is unfolded still; as it was at the end",
+    {
+      typed("<Ignore>")[1],
+      session.lua("return Closed(...)", searched),
+      typed("<C-w>p", "<C-w>p", "<F2>"),
+      session.lua("return Closed(...)", searched),
+    },
+    {
+      "<Ignore>:  | n 1",
+      "13..14",
+      { "<C-w>p: 13..14 | n 1", "<C-w>p:  | n 1", "<F2>:  | n 1" },
+      all,
+    }
+  )
+  session.lua("vim.cmd('silent only')")
+  -- (Two windows on the buffer, and another buffer in one of them. The
+  -- buffer is in a window still, and Vim keeps nothing of its folds for
+  -- the one it left: back in it, every fold is open, with a search or
+  -- with none. The search leaves it no other.)
+  local function away_and_back(search)
+    fresh()
+    if search then
+      typed("/vim<CR>", "gg")
+    end
+    session.lua("vim.cmd('split')")
+    local beside_it = session.lua("return vim.fn.win_getid(vim.fn.winnr('#'))")
+    local seen =
+      { typed("<Ignore>", ":enew<CR>", ":buffer #<CR>", "<F2>"), session.lua("return Closed(...)", beside_it) }
+    session.lua("vim.cmd('silent only')")
+    return seen
+  end
+  local without = away_and_back(false)
+  check(
+    "two windows on the buffer, another buffer in one of them while a search is highlighted, and back: at the end both as with no search",
+    { without, away_and_back(true) },
+    {
+      {
+        {
+          "<Ignore>: " .. all .. " | n 1",
+          ":enew<CR>:  | n 1",
+          ":buffer #<CR>:  | n 1",
+          "<F2>:  | n 1",
+        },
+        all,
+      },
+      { { "<Ignore>: 13..14 | n 1", ":enew<CR>:  | n 1", ":buffer #<CR>:  | n 1", "<F2>:  | n 1" }, all },
+    }
+  )
   -- (an option that says what matches, set while a search is highlighted)
   fresh()
   session.lua("vim.o.ignorecase = false")

@@ -437,6 +437,11 @@ end
 --- has its folds as they are, those a search has open among them.
 local left ---@type integer?
 
+--- A window whose buffer the cursor was leaving, put back for it: what
+--- the search had open there and was closed, a fold before those in it.
+--- Until it is known whether the buffer left the window with the cursor.
+local parted ---@type { win: integer, s: crease.search.Shown, was: { start: integer, noted: crease.search.Noted }[] }?
+
 --- The note of a window for another one made from it: the same folds,
 --- with marks of its own; open for the search, edited in and kept closed
 --- as there. It is brought to the search at the next idle moment.
@@ -669,6 +674,67 @@ local function over(win, s)
   note(s, {})
 end
 
+--- By window and buffer: where the cursor was when the buffer left the
+--- window with a search's folds put back, and in what text. Back in the
+--- window with the folds closed, the cursor is found on the first line
+--- of the fold round that place; it is put where it was when the fold is
+--- open again.
+local away = {} ---@type table<integer, table<integer, { tick: integer, at: integer[] }>>
+
+--- The cursor is leaving the buffer of the current window: every fold
+--- the search has open there is closed again, the cursor's too, and the
+--- window is the search's no more for now.
+local function part(win, s)
+  if parted then
+    note(parted.s, {})
+  end
+  local had, shut = vim.list_slice(s.opened), {} ---@type crease.search.Noted[], table<string, true>
+  local at = {} ---@type table<crease.search.Noted, integer>
+  for _, n in ipairs(had) do
+    local start, stop = span(s.buf, n)
+    at[n] = start and shut[start .. ":" .. stop] == nil and start or nil
+    if start then
+      shut[start .. ":" .. stop] = false
+    end
+  end
+  showing[win] = nil
+  s.given_up = true
+  local closed = {} ---@type table<string, true>
+  away[win] = away[win] or {}
+  away[win][s.buf] = { tick = vim.api.nvim_buf_get_changedtick(s.buf), at = vim.api.nvim_win_get_cursor(win) }
+  put_back(s, closed)
+  local was = {}
+  for _, n in ipairs(had) do
+    local start, stop = span(s.buf, n)
+    if start and at[n] and closed[start .. ":" .. stop] then
+      was[#was + 1] = { start = start, stop = stop, noted = n }
+    end
+  end
+  table.sort(was, function(a, b)
+    if a.start ~= b.start then
+      return a.start < b.start
+    end
+    return a.stop > b.stop
+  end)
+  parted = { win = win, s = s, was = was }
+end
+
+--- It was the window that was left, with its buffer in it: the folds
+--- closed for the leaving are open again, and the search's as they were.
+local function stay()
+  local p = assert(parted)
+  parted = nil
+  if away[p.win] then
+    away[p.win][p.s.buf] = nil
+  end
+  for _, f in ipairs(p.was) do
+    vim.cmd(("silent! %dfoldopen"):format(f.start))
+    f.noted.open = true
+    p.s.opened[#p.s.opened + 1] = f.noted
+  end
+  showing[p.win] = p.s
+end
+
 --- By window: the search that unfolds nothing there, its matches being on
 --- more lines than `search.limit`. It is the visit's.
 local over_limit = {} ---@type table<integer, string>
@@ -708,6 +774,20 @@ local function show(pat, key, find, again, holds)
   if (s and s.key == key) or over_limit[win] == buf .. " " .. key or not vim.wo[win].foldenable then
     return false
   end
+  -- (the buffer back in the window it had left: see `away`)
+  local was = away[win] and away[win][buf]
+  local place ---@type integer[]?
+  if was then
+    away[win][buf] = nil
+    local first = vim.fn.foldclosed(was.at[1])
+    if
+      was.tick == vim.api.nvim_buf_get_changedtick(buf)
+      and first ~= -1
+      and first == vim.api.nvim_win_get_cursor(win)[1]
+    then
+      place = was.at
+    end
+  end
   local found = find()
   if not found then
     over_limit[win] = buf .. " " .. key
@@ -745,6 +825,9 @@ local function show(pat, key, find, again, holds)
     shut[was] = nil
   end, s.pat == pat and s.kept or nil)
   s.key = key
+  if place and vim.fn.foldclosed(place[1]) == -1 then
+    vim.api.nvim_win_set_cursor(win, place)
+  end
   return opened or next(shut) ~= nil
 end
 
@@ -860,6 +943,11 @@ end
 
 --- When Vim is idle: the current window brought to what is highlighted.
 local function unfold()
+  if parted then
+    -- (the buffer left its window with the cursor: its note is over)
+    note(parted.s, {})
+    parted = nil
+  end
   local mode = vim.api.nvim_get_mode().mode
   if (mode ~= "n" and not mode:find("^[vV\22]")) or vim.fn.getcmdwintype() ~= "" then
     return -- (text is typed, or a command line: Vim's own until it is done)
@@ -869,7 +957,7 @@ local function unfold()
     for win, s in pairs(showing) do
       over(win, s)
     end
-    over_limit = {}
+    over_limit, away = {}, {}
     return
   end
   local win = vim.api.nvim_get_current_win()
@@ -1163,6 +1251,9 @@ function M.setup()
       group = shows,
       callback = function()
         left = vim.api.nvim_get_current_win()
+        if parted and parted.win == left then
+          guard.try("a search's folds opened again in a window that is left", stay)
+        end
       end,
     })
     vim.api.nvim_create_autocmd("WinNew", {
@@ -1176,11 +1267,26 @@ function M.setup()
         end
       end,
     })
+    -- (The cursor is about to leave a buffer. Where the buffer leaves its
+    -- window with it, Vim keeps the folds as they are now and brings
+    -- them back with the buffer: so they are put back first, all of
+    -- them. Where it is only the window that is left, which is said next,
+    -- they are opened again as they were.)
+    vim.api.nvim_create_autocmd("BufLeave", {
+      group = shows,
+      callback = function(ev)
+        local win = vim.api.nvim_get_current_win()
+        local s = showing[win]
+        if s and s.buf == ev.buf and vim.api.nvim_win_get_buf(win) == ev.buf then
+          guard.try("a search's folds put back as the cursor leaves their buffer", part, win, s)
+        end
+      end,
+    })
     vim.api.nvim_create_autocmd("WinClosed", {
       group = shows,
       callback = function(ev)
         local s = showing[tonumber(ev.match)]
-        over_limit[tonumber(ev.match)] = nil
+        over_limit[tonumber(ev.match)], away[tonumber(ev.match)] = nil, nil
         if s then
           showing[tonumber(ev.match)] = nil
           note(s, {})
