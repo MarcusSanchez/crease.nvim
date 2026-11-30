@@ -1040,6 +1040,22 @@ lib.run(function(t)
       "gg: " .. all .. " | n 1",
     }
   )
+  -- (typed and given up where the visit had a fold open for the cursor
+  -- before the search was begun: as it was is with that fold open, and
+  -- the visit's)
+  fresh()
+  check(
+    "a search typed and given up where the visit had a fold open for the cursor: open again, and the visit's",
+    typed("/vim<CR>", "<F2>", "/th", "e", "<Esc>", "gg"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "<F2>: 9..11 13..14 | n 5",
+      "/th: 13..14 | c 10",
+      "e: 3..7 5..6 13..14 | c 10",
+      "<Esc>: 9..11 13..14 | n 5",
+      "gg: " .. all .. " | n 1",
+    }
+  )
   fresh()
   -- (typed over a search that is highlighted; and with no pattern
   -- before the separator, which is the last one)

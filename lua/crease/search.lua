@@ -327,6 +327,7 @@ local marks = vim.api.nvim_create_namespace("crease_search_unfold")
 ---@field open true? the search has it open
 ---@field edited true? the text was changed in it while it was: it stays open, and is noted no more
 ---@field kept true? closed by a fold key while the search had it open, or had nothing to do with it: left closed by this search
+---@field visit true? the visit had it open when a search was begun to be typed: it is the visit's again if that search is given up
 
 ---@class crease.search.Shown what was done in a window for the search highlighted
 ---@field buf integer
@@ -416,13 +417,17 @@ local function hear(buf)
   }) or nil
 end
 
---- Note the folds of a list afresh, those kept closed by hand kept so.
+--- Note the folds of a list afresh, those kept closed by hand kept so,
+--- and those that were the visit's known still.
 local function renote(s, list)
-  local kept = {}
+  local kept, visit = {}, {}
   for _, n in ipairs(s.note) do
     local start, stop = span(s.buf, n)
     if n.kept and start then
       kept[start .. ":" .. stop] = true
+    end
+    if n.visit and start then
+      visit[start .. ":" .. stop] = true
     end
   end
   note(s, list)
@@ -430,6 +435,11 @@ local function renote(s, list)
   for lines in pairs(kept) do
     if s.by[lines] then
       s.by[lines].kept, s.kept[lines] = true, true
+    end
+  end
+  for lines in pairs(visit) do
+    if s.by[lines] then
+      s.by[lines].visit = true
     end
   end
 end
@@ -648,7 +658,7 @@ local function put_back(s, shut)
     end
     return a.stop > b.stop
   end)
-  local of = #list > 0 and linked() or {}
+  local of = (#list > 0 or s.given_up) and linked() or {}
   for i = #list, 1, -1 do
     local f = list[i]
     local chain = of[f.start .. ":" .. f.stop]
@@ -677,6 +687,35 @@ local function put_back(s, shut)
       -- (a fold no more: noted no more)
       vim.api.nvim_buf_del_extmark(s.buf, marks, f.noted[1])
       vim.api.nvim_buf_del_extmark(s.buf, marks, f.noted[2])
+    end
+  end
+  if s.given_up then
+    -- A search typed and given up: the cursor is back where it was, and
+    -- the folds the visit had open for it there are the visit's again,
+    -- a fold before those in it.
+    local back = {} ---@type crease.search.Fold[]
+    for _, n in ipairs(s.note) do
+      local start, stop = span(s.buf, n)
+      local chain = start and of[start .. ":" .. stop]
+      local first, last = chain and chain.first or start, chain and chain.last or stop
+      if n.visit and start and cursor >= first and cursor <= last then
+        back[#back + 1] = { start = start, stop = stop, first = first, last = last, noted = n }
+      end
+    end
+    table.sort(back, function(a, b)
+      if a.start ~= b.start then
+        return a.start < b.start
+      end
+      return a.stop > b.stop
+    end)
+    for _, f in ipairs(back) do
+      if vim.fn.foldclosed(f.start) == f.start and vim.fn.foldclosedend(f.start) == f.stop then
+        vim.cmd(("silent! %dfoldopen"):format(f.start))
+      end
+      if vim.fn.foldclosed(f.start) ~= f.start then
+        held[#held + 1] = { start = f.start, stop = f.stop, first = f.first, last = f.last }
+        f.noted.open, kept[#kept + 1] = true, f.noted
+      end
     end
   end
   s.opened, s.given_up = kept, nil
@@ -845,6 +884,13 @@ local function show(pat, key, find, again, holds)
     renote(s, folds.closed(win, true))
     for _, f in ipairs(vim.list_extend(held, visited)) do
       opened_for(s, f.start .. ":" .. f.stop)
+    end
+    -- (taken over for a search that is only being typed: see `visit`)
+    for _, f in ipairs(holds and {} or visited) do
+      local n = s.by[f.start .. ":" .. f.stop]
+      if n then
+        n.visit = true
+      end
     end
   end
   visits[win] = nil
@@ -1019,6 +1065,9 @@ local function unfold()
   s = showing[win]
   if s then
     s.given_up = nil
+    for _, n in ipairs(s.note) do
+      n.visit = nil
+    end
   end
 end
 
