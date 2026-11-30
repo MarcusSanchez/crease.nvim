@@ -440,7 +440,7 @@ local left ---@type integer?
 --- A window whose buffer the cursor was leaving, put back for it: what
 --- the search had open there and was closed, a fold before those in it.
 --- Until it is known whether the buffer left the window with the cursor.
-local parted ---@type { win: integer, s: crease.search.Shown, was: { start: integer, noted: crease.search.Noted }[] }?
+local parted ---@type { win: integer, s: crease.search.Shown, was: { start: integer, noted: crease.search.Noted }[], key: string? }?
 
 --- The note of a window for another one made from it: the same folds,
 --- with marks of its own; open for the search, edited in and kept closed
@@ -712,12 +712,14 @@ local function part(win, s)
       shut[start .. ":" .. stop] = false
     end
   end
-  showing[win] = nil
   s.given_up = true
   local closed = {} ---@type table<string, true>
   away[win] = away[win] or {}
   away[win][s.buf] = { tick = vim.api.nvim_buf_get_changedtick(s.buf), at = vim.api.nvim_win_get_cursor(win) }
+  local key = s.key
+  s.key = nil -- (should the closing fail part-way, the next step puts the window right)
   put_back(s, closed)
+  showing[win] = nil
   local was = {}
   for _, n in ipairs(had) do
     local start, stop = span(s.buf, n)
@@ -731,7 +733,7 @@ local function part(win, s)
     end
     return a.stop > b.stop
   end)
-  parted = { win = win, s = s, was = was }
+  parted = { win = win, s = s, was = was, key = key }
 end
 
 --- It was the window that was left, with its buffer in it: the folds
@@ -742,12 +744,15 @@ local function stay()
   if away[p.win] then
     away[p.win][p.s.buf] = nil
   end
+  -- (the window's again first: whatever goes wrong after, the next step
+  -- has a note to put right)
+  showing[p.win], p.s.key = p.s, nil
   for _, f in ipairs(p.was) do
     vim.cmd(("silent! %dfoldopen"):format(f.start))
     f.noted.open = true
     p.s.opened[#p.s.opened + 1] = f.noted
   end
-  showing[p.win] = p.s
+  p.s.key = p.key
 end
 
 --- By window: the search that unfolds nothing there, its matches being on
@@ -1261,7 +1266,14 @@ function M.setup()
       callback = function()
         left = vim.api.nvim_get_current_win()
         if parted and parted.win == left then
-          guard.try("a search's folds opened again in a window that is left", stay)
+          if vim.api.nvim_win_get_buf(left) == parted.s.buf then
+            guard.try("a search's folds opened again in a window that is left", stay)
+          else
+            -- (the buffer left the window first, in the same command: no
+            -- idle moment came between, and its note is over)
+            note(parted.s, {})
+            parted = nil
+          end
         end
       end,
     })

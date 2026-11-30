@@ -637,6 +637,50 @@ lib.run(function(t)
     }
   )
   session.lua("vim.cmd('silent only')")
+  -- (the window left for another and read from there: its folds are
+  -- closed as the cursor leaves the buffer, and opened again at once)
+  fresh()
+  typed("/vim<CR>", "gg")
+  searched = session.lua("return vim.api.nvim_get_current_win()")
+  session.lua("vim.cmd('new')")
+  check(
+    "the window gone back to and left again: unfolded still, seen from the other",
+    { typed("<C-w>p", "<C-w>p"), session.lua("return Closed(...)", searched) },
+    { { "<C-w>p: 13..14 | n 1", "<C-w>p:  | n 1" }, "13..14" }
+  )
+  -- (another buffer in the window and the window left, in one command:
+  -- no idle moment comes between the two)
+  check(
+    "another buffer in the window and the window left in one command: the first buffer is unfolded when it is back, and as it was at the end",
+    typed("<C-w>p", ":bnext | wincmd p<CR>", ":wincmd p | buffer #<CR>", "<F2>"),
+    {
+      "<C-w>p: 13..14 | n 1",
+      ":bnext | wincmd p<CR>:  | n 1",
+      ":wincmd p | buffer #<CR>: 13..14 | n 1",
+      "<F2>: " .. all .. " | n 1",
+    }
+  )
+  session.lua("vim.cmd('silent only')")
+  -- (A window closed while a search has its folds open, and its buffer
+  -- shown afterwards in a window that never showed it. Beside it the
+  -- same with no search.)
+  local function closed_and_shown(search)
+    fresh()
+    session.lua("vim.cmd('new')")
+    local seen = typed("<C-w>p", search and "/vim<CR>" or "5G", ":quit<CR>", "<F2>", ":buffer unfold.txt<CR>")
+    session.lua("vim.cmd('silent only')")
+    return { seen[1], seen[3], seen[5] }
+  end
+  check(
+    "a window closed while a search is highlighted, its buffer shown afterwards in a window new to it: as with no search",
+    { closed_and_shown(false), closed_and_shown(true) },
+    {
+      -- (every fold open in a window new to the buffer, with no search
+      -- too: it is no window of the search's, and has nothing of it)
+      { "<C-w>p: " .. all .. " | n 1", ":quit<CR>:  | n 1", ":buffer unfold.txt<CR>:  | n 3" },
+      { "<C-w>p: " .. all .. " | n 1", ":quit<CR>:  | n 1", ":buffer unfold.txt<CR>:  | n 5" },
+    }
+  )
   -- (Two windows on the buffer, and another buffer in one of them. The
   -- buffer is in a window still, and Vim keeps nothing of its folds for
   -- the one it left: back in it, every fold is open, with a search or
