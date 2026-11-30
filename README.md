@@ -134,7 +134,7 @@ Nothing new to learn. After `setup()`:
 - `x` `X` `r` change the character the cursor shows on, with the fold
   closed. `.` repeats.
 - `v` opens the fold to select, and closes it again afterwards. So does
-  Insert mode.
+  Insert mode. The line you are on stays where it is on the screen.
 - `n` `N` `*` `#` `/` `?` are not mapped, and are followed. While a
   search's matches are highlighted ('hlsearch'), every closed fold that
   hides one is open, as the search is typed too ('incsearch'), and the

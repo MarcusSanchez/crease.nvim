@@ -667,7 +667,10 @@ nothing.
 
 Insert mode on a caret opens the fold, as in Vim, and the fold is closed
 again afterwards; `require("crease.caret").visual()` opens it to select
-from the caret, and it is closed again afterwards too.
+from the caret, and it is closed again afterwards too. Both times the
+window is scrolled so that the cursor's line stays on its row of the
+screen, or the nearest row the start of the file and 'scrolloff'
+allow: the text looked at does not move down as the fold opens.
 (In a file folded by indentation, a line opened above the fold at its
 indentation joins the fold: there is no fold of the old lines to close
 again, and the longer one is left open.)
@@ -1062,7 +1065,8 @@ require("crease.caret").edit({key})
 require("crease.caret").visual()
     Start Visual mode. On a closed fold that has the caret the fold is
     opened first, the selection starts on the caret's character, and the
-    fold is closed again when Visual mode ends.
+    fold is closed again when Visual mode ends. The cursor's line stays
+    on its row of the screen.
 
                                                      *crease.search.motion()*
 require("crease.search").motion({key})

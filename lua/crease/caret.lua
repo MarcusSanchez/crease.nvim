@@ -1040,6 +1040,60 @@ local function close_again(win, buf, r, again)
   end)
 end
 
+--- The row of the window the cursor's line is drawn on.
+---@return integer
+local function row_of(win)
+  return api.nvim_win_call(win, vim.fn.winline)
+end
+
+--- Scroll the window, the cursor where it is, until the cursor's line is
+--- on `row` of it: folds opened over the cursor bring lines into view
+--- above it, and closed again they take them out. Or on the nearest row
+--- to it that can be had: the file's first line is the highest the
+--- window starts at, 'scrolloff' keeps its lines above the cursor, and a
+--- wrapped line goes out of view whole.
+---@param row integer
+local function to_row(win, row)
+  api.nvim_win_call(win, function()
+    for _ = 1, vim.fn.winheight(0) do
+      local at, top = vim.fn.winline(), vim.fn.line("w0")
+      if at == row then
+        return
+      end
+      local down = at > row
+      -- (a closed fold at the top goes out of view as its one row)
+      local to = down and math.max(top, vim.fn.foldclosedend(top)) + 1 or top - 1
+      if to < 1 or to > vim.fn.line("$") then
+        return
+      end
+      vim.fn.winrestview({ topline = to })
+      if vim.fn.line("w0") == top then
+        return
+      end
+      local now = vim.fn.winline()
+      if (now < row) == down and now ~= row then
+        -- (past it: back, unless this side is the nearer)
+        if math.abs(at - row) <= math.abs(now - row) then
+          vim.fn.winrestview({ topline = top })
+        end
+        return
+      end
+    end
+  end)
+end
+
+--- reveal(), with the cursor's line left on the row of the window the
+--- fold line was on.
+---@return crease.caret.Reclose?
+local function reveal_in_place(win, buf)
+  local row = row_of(win)
+  local r = reveal(win, buf)
+  if r then
+    to_row(win, row)
+  end
+  return r
+end
+
 -- editing -------------------------------------------------------------------------
 
 --- Whether what was typed after r is no character to put into a line: a
@@ -1273,7 +1327,9 @@ end
 -- it), and v opens them to show the selection; what the caret was on
 -- closes again when that mode ends, with the caret back where the
 -- cursor is. The folds are opened one level at a time so each is known
--- and can be put back exactly, innermost first.
+-- and can be put back exactly, innermost first. The cursor's line stays
+-- on its row of the window both times, the window scrolled for it: the
+-- text under the eye does not move down as the fold opens.
 local reclose = {} ---@type table<integer, crease.caret.Reclose> after insert mode
 local reclose_visual = {} ---@type table<integer, crease.caret.Reclose> after visual mode
 
@@ -1306,8 +1362,10 @@ local function reclose_later(win, buf, r)
         return unmark(r)
       end
       local again = ranges.has(buf) and api.nvim_buf_get_changedtick(buf) ~= r.tick
+      local row = row_of(win)
       close_again(win, buf, r, again)
       caret_at_cursor(win, buf)
+      to_row(win, row)
       if not again then
         return
       end
@@ -1317,6 +1375,7 @@ local function reclose_later(win, buf, r)
           if ev.data.buf ~= buf then
             return
           end
+          -- (nothing is scrolled here: the fold line is where it was put)
           if here() then
             close_again(win, buf, r)
             caret_at_cursor(win, buf)
@@ -1341,7 +1400,7 @@ end
 function M.visual()
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   if active(win) then
-    reclose_visual[win] = reveal(win, buf)
+    reclose_visual[win] = reveal_in_place(win, buf)
   end
   vim.cmd("normal! v")
 end
@@ -1369,7 +1428,7 @@ end
 local function insert_enter()
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   if active(win) then
-    reclose[win] = reveal(win, buf) or reclose[win]
+    reclose[win] = reveal_in_place(win, buf) or reclose[win]
   end
 end
 

@@ -531,6 +531,157 @@ lib.run(function(t)
     vim.fn.foldclosed(1) .. ".." .. vim.fn.foldclosedend(1),
     line4(),
   }, { "1..4", ") (int, Z) {" })
+  -- The folds opened for Insert and Visual mode bring lines into view
+  -- above the cursor's line: the window is scrolled so that the line is
+  -- on the row of the screen the fold line was on, and when they close
+  -- again the fold line is on the row the cursor's line has then. A
+  -- signature of eight lines with `above` lines over it, the caret on
+  -- its last line's brace; with `top`, the file's first three lines are a
+  -- closed fold.
+  local function tall(above, top)
+    local lines = {}
+    for i = 1, above do
+      lines[i] = "// " .. i
+    end
+    vim.list_extend(lines, { "func h(", "\ta int,", "\tb int,", "\tc int,", "\td int,", "\te int,", "\tf int," })
+    vim.list_extend(lines, { ") (int, error) {", "\treturn a", "}" })
+    for i = 1, 60 do
+      lines[#lines + 1] = "// below " .. i
+    end
+    vim.fn.writefile(lines, "tall.sfx")
+    server.ranges = standin.ranges({ { above, above + 6 }, { above + 7, above + 8 }, top and { 0, 2 } or nil })
+    vim.cmd("silent bwipeout!")
+    vim.cmd.edit("tall.sfx")
+    vim.wait(2000, function()
+      return require("crease.ranges").has(0)
+    end, 5)
+    t.wait(30)
+    vim.cmd("normal! zR")
+    assert(require("crease.folds").close_exact(above + 1, above + 8), "no fold of the signature")
+    assert(not top or require("crease.folds").close_exact(1, 3), "no fold of the first three lines")
+  end
+  --- The caret on the brace of the signature's last line, the screen drawn.
+  local function on_brace(above)
+    vim.api.nvim_win_set_cursor(0, { above + 8, 15 })
+    caret.refresh()
+    settled()
+  end
+  local rows = {} ---@type integer[][] the cursor's row and the window's first line, as noted
+  local function note()
+    rows[#rows + 1] = { vim.fn.winline(), vim.fn.line("w0") }
+  end
+  _G.crease_test_note = note
+  local noted = "<Cmd>lua crease_test_note()<CR>"
+  --- The row and the first line: before `keys`, where they say, and once
+  --- the mode has ended and Vim is idle.
+  local function through(keys)
+    rows = {}
+    note()
+    press(keys)
+    settled()
+    note()
+    return rows
+  end
+  tall(10)
+  on_brace(10)
+  check(
+    "v on a caret of the fold's last line: that line on the fold line's row, and the fold line there again after",
+    through("v" .. noted .. "<Esc>"),
+    { { 11, 1 }, { 11, 8 }, { 11, 1 } }
+  )
+  tall(10)
+  on_brace(10)
+  check(
+    "i there: the same",
+    { through("i" .. noted .. "<Esc>"), vim.fn.foldclosed(11) .. ".." .. vim.fn.foldclosedend(11) },
+    { { { 11, 1 }, { 11, 8 }, { 11, 1 } }, "11..18" }
+  )
+  tall(10)
+  on_brace(10)
+  local typed = through("iZ" .. noted .. "<Esc>")
+  vim.cmd("normal! \5") -- (CTRL-E: a line up, before the server has answered)
+  t.wait(300) -- (the server's answer for the new text: the fold is closed once more)
+  note()
+  check(
+    "an insert that changes the text: the same, and nothing is scrolled when the server has answered for it",
+    { typed, vim.fn.foldclosed(11) .. ".." .. vim.fn.foldclosedend(11), vim.fn.getline(18) },
+    { { { 11, 1 }, { 11, 8 }, { 11, 1 }, { 10, 2 } }, "11..18", ") (int, error) Z{" }
+  )
+  tall(10)
+  vim.cmd("normal! 5Gzt")
+  on_brace(10)
+  typed = through("A<CR>x" .. noted .. "<Esc>")
+  t.wait(300)
+  note()
+  check(
+    "a line typed after the fold's last: on the row it was typed on, the fold line above it, then and after the answer",
+    { typed, vim.fn.foldclosed(11) .. ".." .. vim.fn.foldclosedend(11), vim.fn.getline(19) },
+    { { { 7, 5 }, { 8, 12 }, { 8, 5 }, { 8, 5 } }, "11..18", "x" }
+  )
+  tall(10)
+  vim.api.nvim_win_set_cursor(0, { 11, 5 })
+  caret.refresh()
+  settled()
+  check(
+    "v on a caret of the fold's first line: nothing comes into view above it, and nothing is scrolled",
+    through("v" .. noted .. "<Esc>"),
+    { { 11, 1 }, { 11, 1 }, { 11, 1 } }
+  )
+  tall(10)
+  vim.cmd("normal! 5Gzt")
+  on_brace(10)
+  -- (not the first line the window had when the fold opened: line 5)
+  check(
+    "the window scrolled two lines while the fold was open: the fold line is on the row the cursor's line had last",
+    through("v" .. noted .. "<C-e><C-e>" .. noted .. "<Esc>"),
+    { { 7, 5 }, { 7, 12 }, { 5, 14 }, { 5, 7 } }
+  )
+  tall(2)
+  vim.wo.scrolloff = 5
+  on_brace(2)
+  -- (five lines are kept in view above the cursor once the window's first
+  -- line is not the file's: the sixth row is the nearest to the third)
+  check(
+    "with 'scrolloff' 5 and the fold line on the third row: the nearest row that leaves, and the third again after",
+    through("v" .. noted .. "<Esc>"),
+    { { 3, 1 }, { 6, 5 }, { 3, 1 } }
+  )
+  vim.wo.scrolloff = 0
+  tall(10)
+  vim.api.nvim_buf_set_lines(0, 5, 6, false, { "// " .. ("w"):rep(vim.fn.winwidth(0) * 2) })
+  vim.wait(2000, function()
+    return require("crease.folds").close_exact(11, 18)
+  end, 10)
+  on_brace(10)
+  -- (the sixth line takes three rows: with it in view the line is two rows
+  -- low, without it one row high)
+  check(
+    "a wrapped line goes out of view whole: the nearest row to the fold line's, and that row kept after",
+    through("v" .. noted .. "<Esc>"),
+    { { 13, 1 }, { 12, 7 }, { 12, 2 } }
+  )
+  tall(10)
+  local two_rows = "// " .. ("w"):rep(vim.fn.winwidth(0))
+  vim.api.nvim_buf_set_lines(0, 4, 6, false, { two_rows, two_rows })
+  vim.wait(2000, function()
+    return require("crease.folds").close_exact(11, 18)
+  end, 10)
+  on_brace(10)
+  -- (the fifth and sixth lines take two rows each: a row low with the
+  -- sixth in view, a row high without it)
+  check(
+    "two rows as near, one of them past the fold line's: the window is scrolled no further than the nearer side",
+    through("v" .. noted .. "<Esc>"),
+    { { 13, 1 }, { 14, 6 }, { 13, 1 } }
+  )
+  tall(10, true)
+  on_brace(10)
+  check(
+    "a closed fold at the top of the window goes out of view as its one row, and comes back as it",
+    { through("v" .. noted .. "<Esc>"), vim.fn.foldclosed(1) .. ".." .. vim.fn.foldclosedend(1) },
+    { { { 9, 1 }, { 9, 10 }, { 9, 1 } }, "1..3" }
+  )
+  _G.crease_test_note = nil
   vim.keymap.del("n", "v")
   vim.cmd("silent bwipeout!")
   -- a count stops at the end of the caret's own line, also where the fold
