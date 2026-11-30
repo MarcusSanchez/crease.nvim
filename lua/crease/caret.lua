@@ -385,10 +385,16 @@ local function open_segment(win, buf, start, stop, cells, target, dir)
   homes[win] = nil
   api.nvim_win_call(win, function()
     vim.cmd("normal! zo")
-    -- the fold hiding this run, if still closed inside (not deeper ones)
+    -- the folds hiding this run, if still closed inside, and no deeper
+    -- ones. A fold that begins with the run's first line is one inside
+    -- it, unless it reaches the line the fold line shows after the run:
+    -- then it is the run's own fold a line short (closed by level, a
+    -- fold whose first line the fold before it has is closed without it)
+    local shown_after = cells[mine.to + 1] ~= nil
     for _ = 1, 10 do
       local closed = vim.fn.foldclosed(mine.first)
-      if closed == -1 or closed > mine.fold_s then
+      local short = shown_after and closed ~= -1 and vim.fn.foldclosedend(mine.first) >= mine.fold_e
+      if closed == -1 or (closed > mine.fold_s and not short) then
         break
       end
       vim.cmd(("silent! %dfoldopen"):format(mine.first))
