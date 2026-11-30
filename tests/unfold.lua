@@ -832,6 +832,23 @@ lib.run(function(t)
       "gg: " .. all .. " | n 1",
     }
   )
+  -- (the same text as a search typed before it, and another search:
+  -- Vim holds the typed one to 'smartcase' and this one not)
+  fresh()
+  session.lua("vim.o.smartcase = true")
+  check(
+    "* on a word after a typed search of the very same text: a search made anew, unfolded for what is lit now",
+    typed("/\\<lt>Vim\\><CR>", "*", "/\\<lt>Vim\\><CR>", "<F2>", "gg"),
+    {
+      "/\\<lt>Vim\\><CR>: 3..7 5..6 13..14 | n 10",
+      "*: 13..14 | n 15",
+      -- (and typed again: held to 'smartcase' again)
+      "/\\<lt>Vim\\><CR>: 3..7 5..6 13..14 | n 10",
+      "<F2>: 3..7 5..6 13..14 | n 10",
+      "gg: " .. all .. " | n 1",
+    }
+  )
+  fresh()
   check("gd and gD on a word: the same", typed("G$", "gd", "<F2>", "gg", "G$", "gD", "<F2>", "gg"), {
     "G$: " .. all .. " | n 15",
     "gd: 13..14 | n 5",

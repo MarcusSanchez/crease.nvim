@@ -93,6 +93,10 @@ end
 --- folds a highlighted search has to do with there. Set further down.
 local stir ---@type fun(win: integer, key: string)?
 
+--- Told of a key read in a window that makes a search of the word under
+--- the cursor (`*`, `#`, `gd` and their like). Set further down.
+local made ---@type fun(win: integer)?
+
 --- Every key as it is read, before it is run.
 ---@param key string the key as it will be carried out
 ---@param typed string what was typed for it, where a mapping stands between
@@ -110,6 +114,9 @@ local function read(key, typed)
   end
   if was == "g" then
     pending = after_g[k] and win or pending
+    if made and after_g[k] and k ~= "n" and k ~= "N" then
+      made(win)
+    end
   elseif was == "z" then
     if folds.fold_key and mode == "n" then
       -- (a watcher that raises is taken away by Neovim, for good)
@@ -130,6 +137,9 @@ local function read(key, typed)
     return -- (what the key before acts on)
   elseif jumps[k] then
     pending = win
+    if made and k ~= "n" and k ~= "N" then
+      made(win)
+    end
   elseif k == "g" or k == "z" or takes[k] or (visual and (k == "i" or k == "a")) then
     before = k
   elseif takes[vim.fn.keytrans(typed or "")] then
@@ -955,6 +965,16 @@ stir = function(win, key)
   end
 end
 
+--- A search is made in the window: it is another search though its
+--- pattern reads as the one before it (after `*` Vim does not hold a
+--- pattern to 'smartcase', and a typed one it does), and the window is
+--- brought to it anew.
+made = function(win)
+  if showing[win] then
+    showing[win].key = nil
+  end
+end
+
 --- When Vim is idle: the current window brought to what is highlighted.
 local function unfold()
   if parted then
@@ -1341,6 +1361,8 @@ function M.setup()
         local s = showing[vim.api.nvim_get_current_win()]
         if s and vim.v.event.abort then
           s.given_up = true
+        elseif s then
+          made(vim.api.nvim_get_current_win())
         end
       end,
     })
