@@ -1785,13 +1785,39 @@ lib.run(function(t)
     "the server's answer no longer has the chain a search has open: the folds there are, with a match, open; those left, closed at the end",
     {
       state(),
+      -- (what counts as closed meanwhile: the folds there are)
+      session.lua("return Counted()"),
       typed("<F2>"),
     },
     {
       "6..8 " .. three .. " | n 1 ",
+      "2..14 3..5 6..8 15..17 " .. three,
       { "<F2>: 2..14 3..5 6..8 15..17 " .. three .. " | n 1" },
     }
   )
+  -- (the same with the cursor where the chain was: its folds are held
+  -- for the cursor while they are folds, and no longer)
+  chain()
+  typed("/vim<CR>")
+  session.lua([[
+    Server.ranges =
+      dofile(Here .. "/server.lua").ranges({ { 1, 12 }, { 2, 3 }, { 5, 6 }, { 14, 15 }, { 17, 22 }, { 18, 19 }, { 20, 21 } })
+    Answered(function()
+      vim.api.nvim_buf_set_lines(0, 24, 25, false, { "end all" })
+    end)
+  ]])
+  check("the same with the cursor in the chain that is no more: what counts as closed is the folds there are", {
+    state(),
+    session.lua("return Counted()"),
+    typed("<F2>", "gg"),
+  }, {
+    "6..8 " .. three .. " | n 4 ",
+    "2..14 3..5 6..8 15..17 " .. three,
+    {
+      "<F2>: 6..8 15..17 " .. three .. " | n 4",
+      "gg: 2..14 3..5 6..8 15..17 " .. three .. " | n 1",
+    },
+  })
   -- (during a visit the change ends the visit: what it opened stays open,
   -- the chain whole)
   chain()

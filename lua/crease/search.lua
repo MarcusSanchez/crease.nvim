@@ -352,25 +352,6 @@ local function span(buf, noted)
   end
 end
 
---- The noted folds of a window as lines, a fold before those inside it.
----@return { start: integer, stop: integer }[]
-local function noted(s)
-  local out = {}
-  for _, n in ipairs(vim.api.nvim_buf_is_valid(s.buf) and s.note or {}) do
-    local start, stop = span(s.buf, n)
-    if start then
-      out[#out + 1] = { start = start, stop = stop }
-    end
-  end
-  table.sort(out, function(a, b)
-    if a.start ~= b.start then
-      return a.start < b.start
-    end
-    return a.stop > b.stop
-  end)
-  return out
-end
-
 --- Note the folds of a list for the window, in place of what was noted:
 --- none of them open for the search yet.
 local function note(s, list)
@@ -453,8 +434,9 @@ local function opened_for(s, lines)
 end
 
 --- The folds that count as closed in the window though they are open:
---- those of the visit, if the text is unchanged since, and those noted
---- for the search highlighted (they are kept that way).
+--- those of the visit, if the text is unchanged since, and those the
+--- search highlighted has open (they are kept that way). A noted fold
+--- that is closed counts by being closed.
 ---@return { start: integer, stop: integer }[]
 function M.visiting(win)
   local out = {}
@@ -464,7 +446,12 @@ function M.visiting(win)
   end
   local s = showing[win]
   if s and vim.api.nvim_win_get_buf(win) == s.buf then
-    vim.list_extend(out, noted(s))
+    for _, n in ipairs(s.opened) do
+      local start, stop = span(s.buf, n)
+      if start then
+        out[#out + 1] = { start = start, stop = stop }
+      end
+    end
   end
   return out
 end
@@ -612,10 +599,23 @@ local function put_back(s, shut)
       -- (in a fold closed by hand since: closed inside it, as it was)
       folds.close_all({ { start = f.start, stop = f.stop } })
     elseif cursor >= first and cursor <= last and not s.given_up then
-      table.insert(held, 1, { start = f.start, stop = f.stop, first = first, last = last })
-      f.noted.open, kept[#kept + 1] = true, f.noted
-    elseif folds.close_exact(f.start, f.stop) and shut then
-      shut[f.start .. ":" .. f.stop] = true
+      if folds.close_exact(f.start, f.stop) then
+        vim.cmd(("silent! %dfoldopen"):format(f.start))
+        table.insert(held, 1, { start = f.start, stop = f.stop, first = first, last = last })
+        f.noted.open, kept[#kept + 1] = true, f.noted
+      else
+        -- (a fold no more, the folds having been built anew: noted no more)
+        vim.api.nvim_buf_del_extmark(s.buf, marks, f.noted[1])
+        vim.api.nvim_buf_del_extmark(s.buf, marks, f.noted[2])
+      end
+    elseif folds.close_exact(f.start, f.stop) then
+      if shut then
+        shut[f.start .. ":" .. f.stop] = true
+      end
+    else
+      -- (a fold no more: noted no more)
+      vim.api.nvim_buf_del_extmark(s.buf, marks, f.noted[1])
+      vim.api.nvim_buf_del_extmark(s.buf, marks, f.noted[2])
     end
   end
   s.opened, s.given_up = kept, nil
