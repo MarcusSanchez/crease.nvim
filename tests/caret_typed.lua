@@ -28,25 +28,30 @@ lib.run(function(t)
     function Line(l)
       return (vim.fn.foldtextresult(l):gsub("%s+$", ""))
     end
-    -- a function whose signature is wrapped, with a block in its body:
-    -- the signature 1..4, the body 4..9, the block 5..7
-    function Signature()
+    -- a file the server folds by the rows given (a line short of each
+    -- closer, as it sends them), every fold closed by `zM`
+    function Served(lines, rows, name)
       vim.cmd("silent only | silent %bwipeout!")
       require("crease").setup({ persist = { enabled = false } })
       local standin = dofile(Here .. "/server.lua")
       Server = Server or standin.new()
-      Server.ranges = standin.ranges({ { 0, 2 }, { 3, 7 }, { 4, 5 } })
+      Server.ranges = standin.ranges(rows)
       Server.held = false
-      local lines = { "func h(", "\ta int,", "\tb int,", ") (int, error) {", "\tif a > 0 {", "\t\treturn a", "\t}" }
-      vim.list_extend(lines, { "\treturn b", "}", "last" })
-      vim.fn.writefile(lines, "signature.txt")
-      vim.cmd.edit("signature.txt")
+      vim.fn.writefile(lines, name)
+      vim.cmd.edit(name)
       Server.attach(vim.api.nvim_get_current_buf())
       vim.wait(2000, function()
         return require("crease.ranges").has(0)
       end, 5)
       vim.cmd("normal! zM")
       vim.api.nvim_win_set_cursor(0, { 1, 0 })
+    end
+    -- a function whose signature is wrapped, with a block in its body:
+    -- the signature 1..4, the body 4..9, the block 5..7
+    function Signature()
+      local lines = { "func h(", "\ta int,", "\tb int,", ") (int, error) {", "\tif a > 0 {", "\t\treturn a", "\t}" }
+      vim.list_extend(lines, { "\treturn b", "}", "last" })
+      Served(lines, { { 0, 2 }, { 3, 7 }, { 4, 5 } }, "signature.txt")
     end
   ]])
   local function chain()
@@ -112,6 +117,38 @@ lib.run(function(t)
     { "23:2 19..21 19..21 open open", "  if q { ... } else {" }
   )
 
+  -- a chain in a branch of a chain: an if and an else, 3..7, in the if of
+  -- another, 2..10
+  session.typed("<Esc>")
+  session.lua([[
+    local lines = { "fn f {", "  if a {", "    if b {", "      x", "    } else {", "      y", "    }" }
+    vim.list_extend(lines, { "  } else {", "    z", "  }", "}", "end" })
+    Served(lines, { { 0, 9 }, { 1, 6 }, { 2, 3 }, { 4, 5 }, { 7, 8 } }, "nested.txt")
+  ]])
+  check(
+    "a chain in a branch of a chain, closed by zM",
+    session.lua("return Closed()"),
+    "1..11 2..10 2..8 3..7 3..5 6..7 9..10"
+  )
+  typed("zM", "12G", "h", "h")
+  check(
+    "h from the line under the outer chain: its else is open, its if one fold line with the chain inside it",
+    { at(2, 8, 9, 10), session.lua("return Line(2)") },
+    { "10:2 2..8 2..8 open open", "  if a { ... } else {" }
+  )
+  session.lua("vim.cmd('normal! zM')")
+  typed("zM", "1G", "zo", "j", "^", "6l")
+  check(
+    "l onto the outer chain's first dots: its if is open, the cursor on the chain inside, which is one line still",
+    { at(2, 3, 7, 8, 10), session.lua("return Line(3)"), session.lua("return Line(8)") },
+    { "3:4 open 3..7 3..7 8..10 8..10", "    if b { ... } else { ... }", "  } else { ... }" }
+  )
+  typed("$")
+  check(
+    "$ on the chain inside: its else is open, its if closed",
+    { at(3, 5, 6, 7), session.lua("return Line(3)") },
+    { "6:6 3..5 3..5 open open", "    if b { ... } else {" }
+  )
   -- a function whose signature is wrapped: its one line is the signature
   -- and the body, the body closed a line short inside it
   session.typed("<Esc>")
@@ -137,7 +174,7 @@ lib.run(function(t)
   -- a file folded by indentation: the fold line ends in its dots, and a
   -- fold inside begins on the first line they hide and runs to the end
   session.typed("<Esc>")
-  with.fresh({}, { "top", "one", "    two", "        three", "        four", "end" }, "nested.txt")
+  with.fresh({}, { "top", "one", "    two", "        three", "        four", "end" }, "indented.txt")
   check(
     "a fold by indentation with one inside it to its end, closed by zM",
     session.lua("return Closed()"),
