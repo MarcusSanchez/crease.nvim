@@ -537,19 +537,23 @@ lib.run(function(t)
   -- again the fold line is on the row the cursor's line has then. A
   -- signature of eight lines with `above` lines over it, the caret on
   -- its last line's brace; with `top`, the file's first three lines are a
-  -- closed fold.
-  local function tall(above, top)
+  -- closed fold; with `more`, the signature is that many lines longer.
+  local function tall(above, top, more)
     local lines = {}
     for i = 1, above do
       lines[i] = "// " .. i
     end
     vim.list_extend(lines, { "func h(", "\ta int,", "\tb int,", "\tc int,", "\td int,", "\te int,", "\tf int," })
+    for _ = 1, more or 0 do
+      lines[#lines + 1] = "\tg int,"
+    end
     vim.list_extend(lines, { ") (int, error) {", "\treturn a", "}" })
+    local last = above + 8 + (more or 0) -- (the signature's last line)
     for i = 1, 60 do
       lines[#lines + 1] = "// below " .. i
     end
     vim.fn.writefile(lines, "tall.sfx")
-    server.ranges = standin.ranges({ { above, above + 6 }, { above + 7, above + 8 }, top and { 0, 2 } or nil })
+    server.ranges = standin.ranges({ { above, last - 2 }, { last - 1, last }, top and { 0, 2 } or nil })
     vim.cmd("silent bwipeout!")
     vim.cmd.edit("tall.sfx")
     vim.wait(2000, function()
@@ -557,7 +561,7 @@ lib.run(function(t)
     end, 5)
     t.wait(30)
     vim.cmd("normal! zR")
-    assert(require("crease.folds").close_exact(above + 1, above + 8), "no fold of the signature")
+    assert(require("crease.folds").close_exact(above + 1, last), "no fold of the signature")
     assert(not top or require("crease.folds").close_exact(1, 3), "no fold of the first three lines")
   end
   --- The caret on the brace of the signature's last line, the screen drawn.
@@ -681,6 +685,14 @@ lib.run(function(t)
     { through("v" .. noted .. "<Esc>"), vim.fn.foldclosed(1) .. ".." .. vim.fn.foldclosedend(1) },
     { { { 9, 1 }, { 9, 10 }, { 9, 1 } }, "1..3" }
   )
+  tall(10, false, 50)
+  on_brace(60) -- (its last line is the 68th)
+  -- (Vim brings the cursor's line into view as the fold opens; from there)
+  check("a fold taller than the window: its last line on the fold line's row all the same, and back", {
+    vim.fn.winheight(0) < 50,
+    through("v" .. noted .. "<Esc>"),
+    vim.fn.foldclosed(11) .. ".." .. vim.fn.foldclosedend(11),
+  }, { true, { { 11, 1 }, { 11, 58 }, { 11, 1 } }, "11..68" })
   _G.crease_test_note = nil
   vim.keymap.del("n", "v")
   vim.cmd("silent bwipeout!")
