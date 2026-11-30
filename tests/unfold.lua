@@ -1032,6 +1032,21 @@ lib.run(function(t)
       "<Esc>: " .. all .. " | n 1",
     }
   )
+  -- (a pattern Vim cannot search for in the time a key may take: the
+  -- lines found before it gave up are not all of them, and nothing is
+  -- unfolded for a part)
+  -- (with the engine that tries every way: a run of letters that is to
+  -- end the line, on a line where another letter follows it)
+  fresh({}, { "top", "fn one", "    aa", "    c", "fn two", "    " .. ("a"):rep(34) .. "b", "    d" })
+  check(
+    "a pattern that takes too long on a later line: nothing is unfolded for the lines found before it",
+    typed("/\\%#=1\\(a\\+\\)\\+$", "<Esc>"),
+    {
+      "/\\%#=1\\(a\\+\\)\\+$: 3..4 6..7 | c 3",
+      "<Esc>: 3..4 6..7 | n 1",
+    }
+  )
+  fresh()
   -- what is not unfolded as it is typed
   session.lua("vim.o.incsearch = false")
   check(

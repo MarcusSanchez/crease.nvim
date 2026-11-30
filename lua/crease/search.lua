@@ -518,8 +518,15 @@ local function matches_typed(pat)
   local lnum, last = 1, vim.api.nvim_buf_line_count(0)
   while found and lnum <= last do
     vim.api.nvim_win_set_cursor(0, { lnum, 0 })
+    local asked = vim.uv.hrtime()
     local ok, at = pcall(vim.fn.search, pat, "cnW", 0, 100)
     if not ok or at == 0 then
+      -- (none further on; or Vim gave the search up, its time being over
+      -- or the pattern too much for it: the lines so far are not all of
+      -- them then)
+      if (ok and vim.uv.hrtime() - asked >= 9e7) or (not ok and #found > 0) then
+        found = nil
+      end
       break
     end
     found[#found + 1] = at
