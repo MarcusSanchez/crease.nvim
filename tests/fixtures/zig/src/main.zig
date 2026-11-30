@@ -88,8 +88,8 @@ fn extras(allocator: Allocator, n: usize) !void {
     if (n > p.x) {
         std.debug.print("big\n", .{});
     }
-    const v = n orelse_block: {
-        break :orelse_block 0;
+    const v = n orelse block: {
+        break :block 0;
     };
     _ = v;
     std.debug.print(
