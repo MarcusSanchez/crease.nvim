@@ -1280,8 +1280,19 @@ function M.setup()
     vim.api.nvim_create_autocmd("WinNew", {
       group = shows,
       callback = function()
-        local win, s = vim.api.nvim_get_current_win(), left and showing[left]
-        if s and not showing[win] and vim.api.nvim_win_get_buf(win) == s.buf then
+        -- (the window it is made from: the one before it, or the one left
+        -- last, or, a call having made it and said so before either, any
+        -- on its buffer that has a note)
+        local win = vim.api.nvim_get_current_win()
+        local buf = vim.api.nvim_win_get_buf(win)
+        local s ---@type crease.search.Shown?
+        for _, from in ipairs({ vim.fn.win_getid(vim.fn.winnr("#")), left or 0 }) do
+          s = s or (from ~= win and showing[from] and showing[from].buf == buf and showing[from] or nil)
+        end
+        for from, other in pairs(s and {} or showing) do
+          s = s or (from ~= win and other.buf == buf and other or nil)
+        end
+        if s and not showing[win] then
           guard.try("a search's matches unfolded, in a window split off", function()
             showing[win] = noted_for(s)
           end)

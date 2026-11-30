@@ -681,6 +681,31 @@ lib.run(function(t)
       { "<C-w>p: " .. all .. " | n 1", ":quit<CR>:  | n 1", ":buffer unfold.txt<CR>:  | n 5" },
     }
   )
+  -- (a window split off by a call, which says so before the window it
+  -- is made from is left; and one split off after a fold key)
+  fresh()
+  typed("/vim<CR>", "gg")
+  searched = session.lua("return vim.api.nvim_get_current_win()")
+  session.lua("vim.api.nvim_open_win(0, true, { split = 'below' })")
+  check(
+    "a window split off by a call, not a command: unfolded as the one it came from, both as they were at the end",
+    { typed("<Ignore>", "<F2>"), session.lua("return Closed(...)", searched) },
+    { { "<Ignore>: 13..14 | n 1", "<F2>: " .. all .. " | n 1" }, all }
+  )
+  session.lua("vim.cmd('silent only')")
+  fresh()
+  typed("/vim<CR>", "n", "zc", "gg")
+  session.lua("vim.cmd('split')")
+  check(
+    "a window split off after a fold key closed a fold of the search: closed there too when the text changes",
+    typed("<Ignore>", "x", "<F2>"),
+    {
+      "<Ignore>: 9..11 13..14 | n 1",
+      "x: 9..11 13..14 | n 1",
+      "<F2>: " .. all .. " | n 1",
+    }
+  )
+  session.lua("vim.cmd('silent only')")
   -- (Two windows on the buffer, and another buffer in one of them. The
   -- buffer is in a window still, and Vim keeps nothing of its folds for
   -- the one it left: back in it, every fold is open, with a search or
