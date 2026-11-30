@@ -762,7 +762,9 @@ operator waits for (`d/word`): to an operator a closed fold is one thing.
 
 A pattern on more lines than `search.limit` (1000) unfolds nothing, typed or
 carried out: the single letter a search begins with, in a long file. Such a
-search opens the fold it lands in, as one that is not highlighted.
+search opens the fold it lands in, as one that is not highlighted. So does
+a pattern Vim could not search for in the time a key may take as it was
+typed: it is not looked for again when it is carried out.
 
 Where two folds share a line (an if and its else, as a language server
 folds them: `} else {` ends the one and begins the other), a match in a

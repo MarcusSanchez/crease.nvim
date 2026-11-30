@@ -1100,17 +1100,27 @@ lib.run(function(t)
   -- (a pattern Vim cannot search for in the time a key may take: the
   -- lines found before it gave up are not all of them, and nothing is
   -- unfolded for a part)
-  -- (with the engine that tries every way: a run of letters that is to
-  -- end the line, on a line where another letter follows it)
+  -- (With the engine that tries every way: a run of letters that is to
+  -- end the line, on a line where another letter follows it. Typed
+  -- without the line's end first, which is found at once. Carried out,
+  -- it is not looked for again: the command that lists a search's lines
+  -- has no time to keep to, and would hold the editor. As Vim's own count
+  -- of the matches does, which is switched off for this.)
   fresh({}, { "top", "fn one", "    aa", "    c", "fn two", "    " .. ("a"):rep(34) .. "b", "    d" })
+  session.lua("vim.opt.shortmess:append('S')")
   check(
-    "a pattern that takes too long on a later line: nothing is unfolded for the lines found before it",
-    typed("/\\%#=1\\(a\\+\\)\\+$", "<Esc>"),
+    "a pattern that takes too long on a later line: nothing is unfolded for the lines found before it, nor when it is carried out",
+    typed("/\\%#=1\\(a\\+\\)\\+", "$", "<CR>", "<F2>", "gg"),
     {
-      "/\\%#=1\\(a\\+\\)\\+$: 3..4 6..7 | c 3",
-      "<Esc>: 3..4 6..7 | n 1",
+      "/\\%#=1\\(a\\+\\)\\+:  | c 3",
+      "$: 3..4 6..7 | c 3",
+      -- (the fold landed in, for the visit)
+      "<CR>: 6..7 | n 3",
+      "<F2>: 6..7 | n 3",
+      "gg: 3..4 6..7 | n 1",
     }
   )
+  session.lua("vim.opt.shortmess:remove('S')")
   fresh()
   -- what is not unfolded as it is typed
   session.lua("vim.o.incsearch = false")
