@@ -138,7 +138,9 @@ function M.child(opts)
       vim.rpcrequest(job, "nvim_input", "<C-c>")
       error(("typed %q: Neovim waits for more"):format(keys), 0)
     end
-    child.lua("return 1") -- (what was put off has run by now)
+    -- (a step the keys put off has run by now; one that such a step puts
+    -- off in turn may not have: a suite that needs it waits for it)
+    child.lua("return 1")
   end
   --- Forget what the child has said so far, where all of it is expected.
   --- A line that reads as an error and matches none of `errors` (Lua
