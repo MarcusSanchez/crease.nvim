@@ -1146,6 +1146,43 @@ lib.run(function(t)
     { "=hit:  | n 1", 750 }
   )
   session.lua("require('crease.search').matched = Matched")
+  -- (the command that lists the lines ended from outside, as an interrupt
+  -- ends it: said once, and nothing left as the command had it)
+  fresh()
+  session.lua([[
+    Cmd = vim.cmd
+    vim.cmd = setmetatable({}, {
+      __call = function(_, c)
+        if type(c) == "string" and c:find("global//", 1, true) then
+          error("Keyboard interrupt", 0)
+        end
+        return Cmd(c)
+      end,
+      __index = Cmd,
+    })
+  ]])
+  local cut_short = sought("vim")
+  local left_as = session.lua([[
+    vim.cmd = Cmd
+    local guard = require("crease.guard")
+    local caught = vim.tbl_keys(guard.errors)
+    guard.errors, guard.counts = {}, {}
+    return { vim.wo.foldenable, caught }
+  ]])
+  -- (all the session has said so far, in the whole of this suite)
+  local said = session.messages()
+  session.lua("vim.cmd('messages clear')")
+  check(
+    "the command that lists a search's lines interrupted: said, folding on still, and the window unfolded at the next idle moment",
+    { cut_short, left_as, said, typed("<Ignore>", "<F2>") },
+    {
+      "=vim: " .. all .. " | n 1",
+      { true, { "a search's matches unfolded" } },
+      -- (the first line is Vim's, of the search an operator was given)
+      "7 lines yanked\ncrease: a search's matches unfolded failed, and will not say so again: Keyboard interrupt",
+      { "<Ignore>: 13..14 | n 1", "<F2>: " .. all .. " | n 1" },
+    }
+  )
 
   -- a file its syntax tree folds, changed while a search is highlighted:
   -- its regions are read again

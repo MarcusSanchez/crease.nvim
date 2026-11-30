@@ -536,20 +536,27 @@ local function matches(pat)
   if folding then
     vim.cmd("noautocmd setlocal nofoldenable")
   end
-  while first <= last and (limit == 0 or #found <= limit) do
-    vim.cmd(
-      ("silent! keepjumps keeppatterns %d,%dglobal//lua require('crease.search').matched()"):format(
-        first,
-        math.min(first + stretch - 1, last)
+  -- (whatever becomes of the command, an interrupt too: folding is on
+  -- again after it, and the window where it was)
+  local ok, err = pcall(function()
+    while first <= last and (limit == 0 or #found <= limit) do
+      vim.cmd(
+        ("silent! keepjumps keeppatterns %d,%dglobal//lua require('crease.search').matched()"):format(
+          first,
+          math.min(first + stretch - 1, last)
+        )
       )
-    )
-    first = first + stretch
-  end
+      first = first + stretch
+    end
+  end)
   if folding then
     vim.cmd("noautocmd setlocal foldenable")
   end
   vim.fn.winrestview(view)
   lines = nil
+  if not ok then
+    error(err, 0)
+  end
   return (limit == 0 or #found <= limit) and found or nil
 end
 
