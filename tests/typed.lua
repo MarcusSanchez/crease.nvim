@@ -393,10 +393,15 @@ lib.run(function(t)
       end
       table.sort(caught)
       -- (an error in an exit autocommand stops the ones after it: the
-      -- last one leaves a mark)
+      -- last one leaves a mark, and with it what the plugin caught as
+      -- that Neovim left: it says so later, and by then there is no later)
       vim.api.nvim_create_autocmd("VimLeave", {
         callback = function()
-          vim.fn.writefile({ "left" }, "left")
+          local lines = { "left" }
+          for what in pairs(require("crease.guard").errors) do
+            lines[#lines + 1] = what
+          end
+          vim.fn.writefile(lines, "left")
         end,
       })
       return { table.concat(lines, " / "), table.concat(caught, " / ") }
@@ -405,10 +410,11 @@ lib.run(function(t)
   )
   pcall(vim.rpcnotify, screen, "nvim_command", "qa!")
   local status = vim.fn.jobwait({ terminal }, 3000)[1]
-  check(
-    "the Neovim on that screen said nothing, caught no error, and left cleanly",
-    { said[1], said[2], status, vim.fn.filereadable(dir .. "/left") },
-    { "", "", 0, 1 }
-  )
+  check("the Neovim on that screen said nothing, caught no error, and left cleanly", {
+    said[1],
+    said[2],
+    status,
+    vim.fn.filereadable(dir .. "/left") == 1 and vim.fn.readfile(dir .. "/left") or "no mark",
+  }, { "", "", 0, { "left" } })
   pcall(vim.fn.jobstop, terminal)
 end)
