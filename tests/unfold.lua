@@ -568,22 +568,43 @@ lib.run(function(t)
       "<F2>: 9..11 13..14 | n 1",
     }
   )
-  -- (known limit: a fold closed with the one round it, by one key, is
-  -- not seen to be closed: opened again by hand before the text changes,
-  -- it is closed at the end as one the search has open. To be: 9..11
-  -- 13..14 at the end.)
+  -- (closed with the one round it by one key, and opened again at once:
+  -- it was closed by hand and opened by hand, and is open at the end)
   fresh()
   check(
-    "known limit: a fold closed with the one round it and opened again at once is closed at the end",
+    "a fold closed with the one round it by one key and opened again at once: open at the end",
     typed("/vim<CR>", "zC", "zO", "gg", "<F2>"),
     {
       "/vim<CR>: 13..14 | n 5",
       "zC: 3..7 5..6 13..14 | n 3",
       "zO: 13..14 | n 5",
       "gg: 13..14 | n 1",
-      "<F2>: 5..6 9..11 13..14 | n 1",
+      "<F2>: 9..11 13..14 | n 1",
     }
   )
+  -- A key after `z` that is no fold command leaves the folds alone; and
+  -- a fold a fold key closed, open for a visit, was not opened by hand:
+  -- closed again behind the cursor, it is closed still when the text
+  -- changes.
+  for _, key in ipairs({ "zz", "zv" }) do
+    fresh()
+    check(
+      key
+        .. " while a visit has open a fold that a fold key closed: closed still behind the cursor and when the text changes",
+      typed("/vim<CR>", "n", "zc", "gg", "n", "n", key, "gg", "x"),
+      {
+        "/vim<CR>: 13..14 | n 5",
+        "n: 13..14 | n 10",
+        "zc: 9..11 13..14 | n 9",
+        "gg: 9..11 13..14 | n 1",
+        "n: 9..11 13..14 | n 5",
+        "n: 13..14 | n 10",
+        key .. ": 13..14 | n 10",
+        "gg: 9..11 13..14 | n 1",
+        "x: 9..11 13..14 | n 1",
+      }
+    )
+  end
   fresh()
   check(
     "zv on a closed fold with no match opens it, and it stays open",

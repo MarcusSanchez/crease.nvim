@@ -734,6 +734,23 @@ local function by_hand(win, s)
   local of = linked()
   local was, kept = {}, {} ---@type table<string, true>, table<string, true>
   local open = {} ---@type table<string, crease.search.Fold> what the search has open still
+  -- (the folds closed in fact, those hidden in a closed one too: a key
+  -- that closes a fold with the one round it leaves the inner one where
+  -- Vim does not say it is closed)
+  local shut = {} ---@type table<string, true>
+  local asked = folds.visiting
+  folds.visiting = nil
+  local ok, really = pcall(folds.closed, win, true)
+  folds.visiting = asked
+  for _, f in ipairs(ok and really or {}) do
+    shut[f.start .. ":" .. f.stop] = true
+  end
+  -- (a fold the visit has open was not opened by hand: one a fold key
+  -- had closed is closed still when the visit is over)
+  local visit, visited = visits[win], {} ---@type crease.search.Visit?, table<string, true>
+  for _, f in ipairs(visit and visit.buf == s.buf and not visit.edited and visit.folds or {}) do
+    visited[f.start .. ":" .. f.stop] = true
+  end
   for _, n in ipairs(s.note) do
     local start, stop = span(s.buf, n)
     -- A branch of a chain closed by the plugin's key takes the line it
@@ -760,11 +777,11 @@ local function by_hand(win, s)
     if start then
       local lines, at = start .. ":" .. stop, vim.fn.foldclosed(start)
       was[lines] = true
-      if n.open and at == start and vim.fn.foldclosedend(start) == stop then
+      if n.open and shut[lines] then
         kept[lines] = true
       elseif n.open then
         open[lines] = { start = start, stop = stop }
-      elseif at == -1 then
+      elseif at == -1 and not visited[lines] then
         vim.api.nvim_buf_del_extmark(s.buf, marks, n[1])
         vim.api.nvim_buf_del_extmark(s.buf, marks, n[2])
       elseif n.kept then
@@ -797,8 +814,15 @@ local function by_hand(win, s)
   end
 end
 
+--- The keys after `z` that open or close a fold, or make or take away
+--- one: the others (`zz`, `zt` ...) leave the folds as they are.
+local fold_keys = {} ---@type table<string, true>
+for key in ("oOcCaAvxXmMrRnNifFdDE"):gmatch(".") do
+  fold_keys[key] = true
+end
+
 stir = function(win, key)
-  if showing[win] then
+  if showing[win] and fold_keys[key] then
     showing[win].stirred = key
   end
 end
