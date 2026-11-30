@@ -1120,6 +1120,21 @@ lib.run(function(t)
       "gg: 3..4 6..7 | n 1",
     }
   )
+  -- (nor at any step after: the text changed with the pattern highlighted
+  -- still, and the highlighting ended and brought back by `n`)
+  check(
+    "such a pattern highlighted, and the text changed; ended, and brought back by n: never looked for by the command that has no time to keep to",
+    typed("/<CR>", "gg", "x", "<F2>", "n", "gg", "<F2>"),
+    {
+      "/<CR>: 6..7 | n 3",
+      "gg: 3..4 6..7 | n 1",
+      "x: 3..4 6..7 | n 1",
+      "<F2>: 3..4 6..7 | n 1",
+      "n: 6..7 | n 3",
+      "gg: 3..4 6..7 | n 1",
+      "<F2>: 3..4 6..7 | n 1",
+    }
+  )
   session.lua("vim.opt.shortmess:remove('S')")
   fresh()
   -- what is not unfolded as it is typed
@@ -1253,10 +1268,14 @@ lib.run(function(t)
     { within, sought("hit") },
     { "=hit:  | n 1", "=hit: 2..1002 | n 1" }
   )
-  -- (a pattern on far more lines than the limit: its lines are not all
-  -- asked for. They are asked for a stretch of the file at a time, the
-  -- limit and one line long: 1000 of them in the first, the file's first
-  -- line having none, and the second is the last.)
+  -- (A pattern on far more lines than the limit is told so by search()
+  -- before the command is run at all: none of its lines is asked for.
+  -- Where search() and Vim differ, the command tells: after `*` Vim does
+  -- not hold a pattern to 'smartcase', and search() does. The file's
+  -- first line has the word with a capital, the others without: for
+  -- search() it is on one line, for Vim on all. The command is given
+  -- the file a stretch at a time, the limit and one line long, and the
+  -- first stretch is the last.)
   for _ = 1, 2000 do
     table.insert(many, 2, "    hit")
   end
@@ -1270,10 +1289,20 @@ lib.run(function(t)
     end
   ]])
   check(
-    "a pattern on three times the limit: nothing unfolded, and its lines asked for no further than past the limit",
+    "a pattern on three times the limit: nothing unfolded, and none of its lines asked for",
     { sought("hit"), session.lua("return Asked") },
-    { "=hit: 2..3002 | n 1", 2001 }
+    { "=hit: 2..3002 | n 1", 0 }
   )
+  many[1] = "Hit"
+  fresh({}, many)
+  session.lua("vim.o.smartcase, Asked = true, 0")
+  check(
+    "and where only Vim finds it on that many (after *): its lines asked for no further than past the limit",
+    { typed("*", "<F2>", "gg"), session.lua("return Asked") },
+    -- (the fold landed in, for the visit)
+    { { "*:  | n 2", "<F2>:  | n 2", "gg: 2..3002 | n 1" }, 1001 }
+  )
+  many[1] = "top"
   -- (and none is asked for twice: a pattern on fewer lines than the
   -- limit, in a closed fold longer than a stretch, is unfolded)
   for l = 2, 3002 do
@@ -1329,9 +1358,15 @@ lib.run(function(t)
   )
   -- (an error at one of the lines: the command says nothing of it)
   fresh()
+  -- (as the command asks: where a search is asked for with a time to
+  -- keep to, it is another's)
   session.lua([[
-    vim.fn.searchpos = function()
-      error("no place", 0)
+    local real = vim.fn.searchpos
+    vim.fn.searchpos = function(...)
+      if select("#", ...) == 2 then
+        error("no place", 0)
+      end
+      return real(...)
     end
   ]])
   local at_a_line = sought("fn two\\n    d")
