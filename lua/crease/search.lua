@@ -610,6 +610,18 @@ end
 --- more lines than `search.limit`. It is the visit's.
 local over_limit = {} ---@type table<integer, string>
 
+--- What a window is brought to a pattern for, once: the pattern, the text
+--- it is looked for in, and the options that say what matches it.
+---@return string
+local function keyed(pat)
+  return table.concat({
+    pat,
+    vim.api.nvim_buf_get_changedtick(0),
+    tostring(vim.o.ignorecase),
+    tostring(vim.o.smartcase),
+  }, "\n")
+end
+
 --- Bring the current window to a search: the folds that hide a match of
 --- it open, the others as they are noted. `key` is what it is done for,
 --- and it is done once for a key; `find` gives the lines of the matches,
@@ -787,7 +799,7 @@ local function unfold()
       by_hand(win, s)
     end
   end
-  show(pat, pat .. "\n" .. vim.api.nvim_buf_get_changedtick(0), function()
+  show(pat, keyed(pat), function()
     return matches(pat)
   end, true)
 end
@@ -950,7 +962,7 @@ local function typed()
       return {}
     end, false)
   else
-    changed = show(last, last .. "\n" .. vim.api.nvim_buf_get_changedtick(0), function()
+    changed = show(last, keyed(last), function()
       return matches_typed(pat)
     end, begun)
     begun = false
@@ -1002,6 +1014,12 @@ function M.setup()
   -- a search's matches unfolded, by its own switch
   local unfolding = config.options.search.unfold
   folds.handled = unfolding and stir or nil
+  -- (the limit may be another now: every window is brought to its search
+  -- again)
+  over_limit = {}
+  for _, s in pairs(showing) do
+    s.key = nil
+  end
   local shows = vim.api.nvim_create_augroup("crease_search_unfold", { clear = true })
   if unfolding then
     vim.api.nvim_create_autocmd("SafeState", {

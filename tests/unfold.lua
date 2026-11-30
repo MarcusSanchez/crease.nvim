@@ -720,6 +720,32 @@ lib.run(function(t)
     }
   )
   session.lua("vim.cmd('silent only')")
+  -- (an option that says what matches, set while a search is highlighted)
+  fresh()
+  session.lua("vim.o.ignorecase = false")
+  check(
+    "'ignorecase' set while a search is highlighted: the folds of the matches there are then",
+    typed("/vim<CR>", ":set ignorecase<CR>", ":set noignorecase<CR>", "<F2>", "gg"),
+    {
+      "/vim<CR>: 9..11 13..14 | n 5",
+      ":set ignorecase<CR>: 13..14 | n 5",
+      ":set noignorecase<CR>: 9..11 13..14 | n 5",
+      "<F2>: 9..11 13..14 | n 5",
+      "gg: " .. all .. " | n 1",
+    }
+  )
+  fresh()
+  check(
+    "'smartcase' set while a search with a capital is highlighted: the same",
+    typed("/Vim<CR>", "gg", ":set smartcase<CR>", ":set nosmartcase<CR>", "<F2>"),
+    {
+      "/Vim<CR>: 13..14 | n 5",
+      "gg: 13..14 | n 1",
+      ":set smartcase<CR>: 3..7 5..6 13..14 | n 1",
+      ":set nosmartcase<CR>: 13..14 | n 1",
+      "<F2>: " .. all .. " | n 1",
+    }
+  )
 
   -- Other ways a search is made. From the command-line window: unfolded
   -- when it is carried out, nothing while its line is edited there.
@@ -1063,6 +1089,15 @@ lib.run(function(t)
       "<BS><BS>: " .. all .. " | c 8",
       "<Esc>: " .. all .. " | n 1",
     }
+  )
+  -- (the limit given anew while a pattern over it is highlighted)
+  fresh({ search = { limit = 2 } })
+  local over_it = sought("vim")
+  session.lua("require('crease').setup({ persist = { enabled = false }, search = { limit = 0 } })")
+  check(
+    "the limit taken away while a pattern over it is highlighted: unfolded at the next idle moment",
+    { over_it, typed("<Ignore>")[1], typed("<F2>")[1] },
+    { "=vim: " .. all .. " | n 1", "<Ignore>: 13..14 | n 1", "<F2>: " .. all .. " | n 1" }
   )
   -- (carried out without having been unfolded as it was typed: the limit
   -- is held to there too, and a limit of 0 is none there too)
