@@ -616,7 +616,7 @@ local over_limit = {} ---@type table<integer, string>
 --- or none where they are too many. With `again`, what is closed is noted
 --- afresh: what was closed by hand since is of the note too. Says whether
 --- a fold is other than it was.
----@param pat string the search's pattern: what a fold key closed is left closed for as long as it is the same
+---@param pat string the pattern: what a fold key closed is left closed where it is that of the search carried out
 ---@param key string
 ---@param find fun(): integer[]?
 ---@param again boolean
@@ -648,17 +648,7 @@ local function show(pat, key, find, again)
   else
     s = { buf = buf, note = {}, by = {}, opened = {}, kept = {} }
     showing[win] = s
-    again = true
     hear(buf)
-  end
-  if again and s.pat ~= pat then
-    -- (another search carried out: what was closed by hand is as any
-    -- closed fold to it. One that is only being typed opens it too, and
-    -- given up leaves it to the search there was.)
-    for _, n in ipairs(s.note) do
-      n.kept = nil
-    end
-    s.pat, s.kept = pat, {}
   end
   -- (a fold the visit has open is noted with the closed ones, as one
   -- that counts as closed, and is the search's from here)
@@ -783,8 +773,19 @@ local function unfold()
   end
   local win = vim.api.nvim_get_current_win()
   local s = showing[win]
-  if s and s.stirred and s.buf == vim.api.nvim_get_current_buf() then
-    by_hand(win, s)
+  if s and s.buf == vim.api.nvim_get_current_buf() then
+    if s.pat ~= pat then
+      -- (another search carried out: what was closed by hand is as any
+      -- closed fold to it. One that is only being typed opens it too,
+      -- and given up leaves it to the search there was.)
+      for _, n in ipairs(s.note) do
+        n.kept = nil
+      end
+      s.pat, s.kept = pat, {}
+    end
+    if s.stirred then
+      by_hand(win, s)
+    end
   end
   show(pat, pat .. "\n" .. vim.api.nvim_buf_get_changedtick(0), function()
     return matches(pat)
@@ -923,6 +924,11 @@ function M.pattern(line, delim)
   return pat
 end
 
+--- Whether a `/` or `?` command line was begun and nothing typed into it
+--- yet: at its first key what is closed is noted afresh, as for a search
+--- carried out (a fold may have been closed since the last one).
+local begun = false
+
 --- A moment after a `/` or `?` command line has changed: the current
 --- window brought to what Vim lights for it as it stands, and drawn. (With
 --- 'incsearch' and 'hlsearch' Vim lights every match of what is typed so
@@ -946,7 +952,8 @@ local function typed()
   else
     changed = show(last, last .. "\n" .. vim.api.nvim_buf_get_changedtick(0), function()
       return matches_typed(pat)
-    end, false)
+    end, begun)
+    begun = false
   end
   if changed then
     vim.cmd("redraw") -- (Vim lights the matches again after it)
@@ -1025,6 +1032,13 @@ function M.setup()
           showing[tonumber(ev.match)] = nil
           note(s, {})
         end
+      end,
+    })
+    vim.api.nvim_create_autocmd("CmdlineEnter", {
+      group = shows,
+      pattern = { "/", "\\?" },
+      callback = function()
+        begun = true
       end,
     })
     -- (a search given up: the window is to be as it was, the fold the

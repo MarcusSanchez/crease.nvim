@@ -458,6 +458,54 @@ lib.run(function(t)
     }
   )
 
+  -- (the same for a search that is not typed at all: * on a word)
+  fresh()
+  session.lua("vim.cmd('9foldopen')")
+  typed("/inner<CR>")
+  session.lua("vim.cmd('9foldclose')")
+  check(
+    "a fold closed by a command while one search is highlighted, then * on a word with a match in it: closed at the end",
+    typed("G", "w", "*", "<F2>"),
+    {
+      "G: 5..6 9..11 13..14 | n 15",
+      "w: 5..6 9..11 13..14 | n 15",
+      "*: 13..14 | n 5",
+      "<F2>: 9..11 13..14 | n 5",
+    }
+  )
+  -- (Typed key by key, as a hand types: the search is unfolded as it is
+  -- typed, and carrying it out changes nothing. What holds for a search
+  -- carried out holds then too.)
+  fresh()
+  session.lua("vim.cmd('9foldopen')")
+  typed("/vim<CR>")
+  session.lua("vim.cmd('9foldclose')")
+  check(
+    "a fold closed by a command while one search is highlighted, another typed key by key: closed at the end, as it was when that one began",
+    typed("/the", "re", "<CR>", "G", "<F2>"),
+    {
+      "/the: 3..7 5..6 13..14 | c 10",
+      "re: 3..7 5..6 13..14 | c 10",
+      "<CR>: 3..7 5..6 13..14 | n 10",
+      "G: 3..7 5..6 13..14 | n 15",
+      "<F2>: " .. all .. " | n 15",
+    }
+  )
+  fresh()
+  check(
+    "a search typed key by key over another, then a fold closed by a fold key: closed still when the text changes",
+    typed("/vim<CR>", "/th", "e", "<CR>", "zc", "gg", "x"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "/th: 3..7 5..6 13..14 | c 10",
+      "e: 3..7 5..6 13..14 | c 10",
+      "<CR>: 3..7 5..6 13..14 | n 10",
+      "zc: " .. all .. " | n 9",
+      "gg: " .. all .. " | n 1",
+      "x: " .. all .. " | n 1",
+    }
+  )
+
   -- from Visual mode: the selection stands, from where it began to the match
   fresh()
   check("a search from Visual mode: unfolded, and the selection still from where it began", {
