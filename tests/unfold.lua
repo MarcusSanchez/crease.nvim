@@ -426,6 +426,38 @@ lib.run(function(t)
     }
   )
 
+  -- (another search typed and given up leaves it closed: it was closed
+  -- for the search that is highlighted again)
+  fresh()
+  check(
+    "a fold closed by a fold key, then another search typed and given up: closed still",
+    typed("/vim<CR>", "n", "zc", "gg", "/the", "<Esc>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "n: 13..14 | n 10",
+      "zc: 9..11 13..14 | n 9",
+      "gg: 9..11 13..14 | n 1",
+      "/the: 3..7 5..6 13..14 | c 10",
+      "<Esc>: 9..11 13..14 | n 1",
+    }
+  )
+  -- (a fold closed by hand round one the search has open: that one is
+  -- closed inside it at the end, as it was)
+  fresh()
+  check(
+    "a fold closed by a fold key round one the search has open: at the end that one is closed inside it again",
+    typed("/vim<CR>", "4G", "zc", "gg", "<F2>", "3G", "zo"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "4G: 13..14 | n 4",
+      "zc: 3..7 13..14 | n 3",
+      "gg: 3..7 13..14 | n 1",
+      "<F2>: " .. all .. " | n 1",
+      "3G: " .. all .. " | n 3",
+      "zo: 5..6 9..11 13..14 | n 3",
+    }
+  )
+
   -- from Visual mode: the selection stands, from where it began to the match
   fresh()
   check("a search from Visual mode: unfolded, and the selection still from where it began", {
@@ -650,6 +682,20 @@ lib.run(function(t)
       { "/vim\\|: " .. all .. " | c 1", "<Esc>: " .. all .. " | n 1" },
     }
   )
+  -- (begun with the cursor on a closed fold's line and given up: that
+  -- fold is closed again too. The cursor is back where it was, on no
+  -- match: its fold is no fold to keep open.)
+  fresh()
+  check(
+    "a search typed from a closed fold's line and given up: that fold is closed again",
+    typed("3G", "/one", "<Esc>"),
+    {
+      "3G: " .. all .. " | n 3",
+      "/one: 5..6 9..11 13..14 | c 3",
+      "<Esc>: " .. all .. " | n 3",
+    }
+  )
+  fresh()
   -- (typed over a search that is highlighted; and with no pattern
   -- before the separator, which is the last one)
   check(
