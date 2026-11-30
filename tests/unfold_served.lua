@@ -126,14 +126,16 @@ lib.run(function(t)
   local function through(make)
     local after = {}
     for _, patterns in ipairs(sequences) do
-      local unfolded = false
+      local unfolded = true
       for _, pattern in ipairs(patterns) do
-        unfolded = make(pattern):find(": " .. whole .. " |", 1, true) == nil
+        -- (read with the cursor in no fold: what is open then, the search
+        -- has open, and no visit)
+        unfolded = make(pattern):find(": " .. whole .. " |", 1, true) == nil and unfolded
       end
-      typed("<F2>")
+      typed("n", "<F2>")
       local last = typed("gg")[1] .. " " .. session.lua("return Holders()")
       after[#after + 1] = (unfolded and last == "gg: " .. whole .. " | n 1 ") and "as it was"
-        or (table.concat(patterns, ", ") .. ": " .. (unfolded and "" or "nothing unfolded, ") .. last)
+        or (table.concat(patterns, ", ") .. ": " .. (unfolded and "" or "not unfolded each time, ") .. last)
     end
     return after
   end
@@ -142,19 +144,16 @@ lib.run(function(t)
     as_it_was[#as_it_was + 1] = "as it was"
   end
   check(
-    "one search after another through the chains, typed and carried out, then ended: as it was each time",
+    "one search after another through the chains, typed and carried out, then ended: unfolded each time, and as it was after",
     through(function(pattern)
-      return typed("/" .. pattern .. "<CR>")[1]
+      typed("/" .. pattern .. "<CR>")
+      return typed("gg")[1]
     end),
     as_it_was
   )
   check(
     "the same by no search motion, and a jump to a match before the end: unfolded each time, and as it was after",
-    through(function(pattern)
-      local seen = sought(pattern)
-      typed("n")
-      return seen
-    end),
+    through(sought),
     as_it_was
   )
 
@@ -447,8 +446,13 @@ lib.run(function(t)
   local three1 = "19..25 20..24 20..22 23..24"
   chain()
   typed("/vim<CR>", "gg")
+  -- (the answer is seen to be in: it has the second chain no more)
   session.lua([[
-    Server.ranges = Moved(1)
+    local rows = {}
+    for i = 1, #Rows - 2 do
+      rows[i] = { Rows[i][1] + 1, Rows[i][2] + 1 }
+    end
+    Server.ranges = dofile(Here .. "/server.lua").ranges(rows)
     Answered(function()
       vim.api.nvim_buf_set_lines(0, 0, 0, false, { "new" })
     end)
@@ -461,8 +465,8 @@ lib.run(function(t)
       session.lua("return Holders()"),
     },
     {
-      "7..9 " .. three1 .. " | n 2 ",
-      { "<F2>: 3..15 4..13 4..6 7..13 7..11 7..9 12..13 16..18 " .. three1 .. " | n 2" },
+      "7..9 19..25 | n 2 ",
+      { "<F2>: 3..15 4..13 4..6 7..13 7..11 7..9 12..13 16..18 19..25 | n 2" },
       "",
     }
   )
@@ -506,8 +510,6 @@ lib.run(function(t)
       { 10, 11 },
       { 15, 16 },
       { 18, 23 },
-      { 19, 20 },
-      { 21, 22 },
     })
   ]])
   local asked = session.lua("return #Server.asked()")
@@ -525,10 +527,11 @@ lib.run(function(t)
       session.lua("return Holders()"),
     },
     {
-      "7..9 " .. three1 .. " | n 5 ",
+      -- (the answer in: the second chain is gone from it)
+      "7..9 19..25 | n 5 ",
       {
-        "<F2>: 7..9 16..18 " .. three1 .. " | n 5",
-        "gg: 6..13 16..18 " .. three1 .. " | n 1",
+        "<F2>: 7..9 16..18 19..25 | n 5",
+        "gg: 6..13 16..18 19..25 | n 1",
       },
       "5=start",
     }
