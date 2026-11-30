@@ -458,19 +458,19 @@ lib.run(function(t)
     }
   )
 
-  -- (the same for a search that is not typed at all: * on a word)
+  -- (the same for a search that is not typed at all, and that lands in
+  -- no fold: nothing but the search's own step has to do with it)
   fresh()
   session.lua("vim.cmd('9foldopen')")
-  typed("/inner<CR>")
+  typed("/inner<CR>", "G")
   session.lua("vim.cmd('9foldclose')")
+  session.lua("vim.fn.setreg('/', 'there')")
   check(
-    "a fold closed by a command while one search is highlighted, then * on a word with a match in it: closed at the end",
-    typed("G", "w", "*", "<F2>"),
+    "a fold closed by a command while one search is highlighted, then another pattern with a match in it: closed at the end",
+    typed("l", "<F2>"),
     {
-      "G: 5..6 9..11 13..14 | n 15",
-      "w: 5..6 9..11 13..14 | n 15",
-      "*: 13..14 | n 5",
-      "<F2>: 9..11 13..14 | n 5",
+      "l: 3..7 5..6 13..14 | n 15",
+      "<F2>: " .. all .. " | n 15",
     }
   )
   -- (Typed key by key, as a hand types: the search is unfolded as it is
