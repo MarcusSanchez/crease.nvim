@@ -632,8 +632,9 @@ end
 ---@param key string
 ---@param find fun(): integer[]?
 ---@param again boolean
+---@param holds boolean a search carried out: where it unfolds nothing, the folds the cursor is in are held for the visit. (The cursor of one being typed is only shown there.)
 ---@return boolean
-local function show(pat, key, find, again)
+local function show(pat, key, find, again, holds)
   local win, buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
   local s = showing[win]
   if s and s.buf ~= buf then
@@ -648,6 +649,7 @@ local function show(pat, key, find, again)
   if not found then
     over_limit[win] = buf .. " " .. key
     if s then
+      s.given_up = not holds or s.given_up
       over(win, s)
     end
     return s ~= nil
@@ -801,7 +803,14 @@ local function unfold()
   end
   show(pat, keyed(pat), function()
     return matches(pat)
-  end, true)
+  end, true, true)
+  -- (given up was for this step: a search given up with nothing typed
+  -- left nothing to put back, and the end of the search that is
+  -- highlighted still is as any end)
+  s = showing[win]
+  if s then
+    s.given_up = nil
+  end
 end
 
 -- The pattern in a search being typed, as Vim finds it: a line typed
@@ -958,13 +967,14 @@ local function typed()
   local changed
   if not last or last == "" then
     -- nothing is lit: what a search had open is put back
-    changed = showing[vim.api.nvim_get_current_win()] ~= nil and show("", "", function()
-      return {}
-    end, false)
+    changed = showing[vim.api.nvim_get_current_win()] ~= nil
+      and show("", "", function()
+        return {}
+      end, false, false)
   else
     changed = show(last, keyed(last), function()
       return matches_typed(pat)
-    end, begun)
+    end, begun, false)
     begun = false
   end
   if changed then

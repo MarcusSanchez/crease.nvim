@@ -976,6 +976,21 @@ lib.run(function(t)
       "<Esc>: " .. all .. " | n 3",
     }
   )
+  -- (begun over a search that is highlighted and given up with nothing
+  -- typed: nothing was put back for it, and the end of the search that
+  -- is highlighted still is as any end)
+  fresh()
+  check(
+    "a search begun over a highlighted one and given up with nothing typed: at the end the cursor's fold is the visit's all the same",
+    typed("/vim<CR>", "/", "<Esc>", "<F2>", "gg"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "/: 13..14 | c 5",
+      "<Esc>: 13..14 | n 5",
+      "<F2>: 9..11 13..14 | n 5",
+      "gg: " .. all .. " | n 1",
+    }
+  )
   fresh()
   -- (typed over a search that is highlighted; and with no pattern
   -- before the separator, which is the last one)
@@ -1088,6 +1103,21 @@ lib.run(function(t)
       "/the: 3..7 5..6 13..14 | c 10",
       "<BS><BS>: " .. all .. " | c 8",
       "<Esc>: " .. all .. " | n 1",
+    }
+  )
+  -- (typed on to one on more lines while the cursor is shown in a fold,
+  -- and no visit to have that fold: it is closed with the others)
+  fresh({ search = { limit = 2, visit = false } })
+  check(
+    "typed on to a pattern on more lines than the limit, the cursor shown in a fold, the visit off: folded again at that key; given up, as it was",
+    typed("9G", "/the", "<BS><BS>", "<Esc>"),
+    {
+      "9G: " .. all .. " | n 9",
+      "/the: 3..7 5..6 13..14 | c 10",
+      -- (Vim looks again when the fold is closed, and from a closed fold
+      -- a search goes on past its end)
+      "<BS><BS>: " .. all .. " | c 12",
+      "<Esc>: " .. all .. " | n 9",
     }
   )
   -- (the limit given anew while a pattern over it is highlighted)
