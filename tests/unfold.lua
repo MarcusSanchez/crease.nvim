@@ -943,6 +943,19 @@ lib.run(function(t)
     "<F2>: " .. all .. " | n 15",
   })
   fresh()
+  -- (a search after a `;` is looked for from where the one before it is
+  -- found, and that one from where the search began: not from where the
+  -- cursor is shown meanwhile, which is at the last one's match)
+  session.lua("vim.o.wrapscan = false")
+  check(
+    "a search after a ;, the first found only above where the cursor is shown: what is unfolded is the second's",
+    typed("/a one/;/Vim t", "<Esc>"),
+    {
+      "/a one/;/Vim t: 3..7 5..6 13..14 | c 10",
+      "<Esc>: " .. all .. " | n 1",
+    }
+  )
+  session.lua("vim.o.wrapscan = true")
   check("what follows the pattern is not of it: an offset; and a search backwards", {
     typed("/vim/e", "<Esc>"),
     typed("?the", "<Esc>"),

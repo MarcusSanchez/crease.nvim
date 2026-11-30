@@ -946,8 +946,9 @@ end
 --- in a bar that is a bar, which matches everywhere.
 ---@param line string
 ---@param delim "/"|"?"
+---@param from? integer[] where the search begins, line and column as a cursor's: where the cursor is, if not given
 ---@return string?
-function M.pattern(line, delim)
+function M.pattern(line, delim, from)
   local pat, level, rest = cut(line, delim)
   local len = #line
   while len >= 2 and line:sub(len - 1, len - 1) == "\\" and ("mMvVcCZ"):find(line:sub(len, len), 1, true) do
@@ -959,20 +960,34 @@ function M.pattern(line, delim)
   end
   -- After the separator comes where the cursor is to go, and after that
   -- a `;` and another search may: it is made from where this one was
-  -- found, and its pattern is the one lit then.
+  -- found, and its pattern is the one lit then. So this one is looked
+  -- for as Vim looks for it: from where the search began, its own way
+  -- (`?` is backwards), a match the search begins on not being the next,
+  -- and round the end of the file only with 'wrapscan'.
+  local view ---@type table? the window as it was, where the cursor was moved to look
   while rest do
     local offset = rest:match("^[esb]?[%+%-]?%d*")
     local again = rest:sub(#offset + 2, #offset + 2)
     if rest:sub(#offset + 1, #offset + 1) ~= ";" or (again ~= "/" and again ~= "?") then
       break
     end
-    local ok, at = pcall(vim.fn.search, pat, vim.o.wrapscan and "cnw" or "cnW", 0, 100)
+    if not view then
+      view = vim.fn.winsaveview()
+      if from then
+        vim.api.nvim_win_set_cursor(0, from)
+      end
+    end
+    local flags = (delim == "?" and "b" or "") .. (vim.o.wrapscan and "w" or "W")
+    local ok, at = pcall(vim.fn.search, pat, flags, 0, 100)
     if not ok or at == 0 then
       break -- (not found: Vim goes no further)
     end
     local after
     after, level, rest = cut(rest:sub(#offset + 3), again)
-    pat = after ~= "" and after or pat
+    pat, delim = after ~= "" and after or pat, again
+  end
+  if view then
+    vim.fn.winrestview(view)
   end
   return pat
 end
@@ -981,6 +996,10 @@ end
 --- yet: at its first key what is closed is noted afresh, as for a search
 --- carried out (a fold may have been closed since the last one).
 local begun = false
+
+--- Where the cursor was when that command line was begun: the search is
+--- made from there, whatever match the cursor is shown at meanwhile.
+local began ---@type integer[]?
 
 --- A moment after a `/` or `?` command line has changed: the current
 --- window brought to what Vim lights for it as it stands, and drawn. (With
@@ -994,7 +1013,7 @@ local function typed()
   elseif not (vim.o.incsearch and vim.o.hlsearch) or vim.fn.state("o") ~= "" then
     return
   end
-  local pat = M.pattern(vim.fn.getcmdline(), kind)
+  local pat = M.pattern(vim.fn.getcmdline(), kind, began)
   local last = pat == "" and vim.fn.getreg("/") or pat
   local changed
   if not last or last == "" then
@@ -1098,7 +1117,7 @@ function M.setup()
       group = shows,
       pattern = { "/", "\\?" },
       callback = function()
-        begun = true
+        begun, began = true, vim.api.nvim_win_get_cursor(0)
       end,
     })
     -- (a search given up: the window is to be as it was, the fold the

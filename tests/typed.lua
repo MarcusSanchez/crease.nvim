@@ -99,6 +99,28 @@ lib.run(function(t)
   vim.o.wrapscan = false
   local stopping = { held("/", below, 3) }
   vim.o.wrapscan = true
+  -- (the first pattern's only match where the search begins is not the
+  -- next one; and a search backwards finds what is above)
+  local back = { "foo?;/bar", "bar?;?foo", "zzz?;/bar", "foo?;/bar/;/a]b", "foo?;/a]b/;?bar" }
+  local on_it, backwards = {}, {}
+  for _, wrap in ipairs({ true, false }) do
+    vim.o.wrapscan = wrap
+    local ours, theirs = held("/", { "a]b/;/foo" }, 3)
+    on_it[#on_it + 1] = { ours, theirs }
+    ours, theirs = held("?", back, 3)
+    backwards[#backwards + 1] = { ours, theirs }
+  end
+  vim.o.wrapscan = true
+  check(
+    "a search after a ;, the one before it begun on its only match: gone on to with 'wrapscan', and not without",
+    { on_it[1][1], on_it[2][1] },
+    { on_it[1][2], on_it[2][2] }
+  )
+  check(
+    "a search after a ; in a search backwards: gone on to where the one before it is found above",
+    { backwards[1][1], backwards[2][1] },
+    { backwards[1][2], backwards[2][2] }
+  )
   check(
     "a search after a ;, the one before it found only above the cursor: gone on to with 'wrapscan', and not without",
     { wrapping[1], stopping[1] },
