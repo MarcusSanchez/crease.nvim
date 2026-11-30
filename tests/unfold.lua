@@ -1274,8 +1274,8 @@ lib.run(function(t)
   -- not hold a pattern to 'smartcase', and search() does. The file's
   -- first line has the word with a capital, the others without: for
   -- search() it is on one line, for Vim on all. The command is given
-  -- the file a stretch at a time, the limit and one line long, and the
-  -- first stretch is the last.)
+  -- the file a stretch at a time, the limit and one line long, and no
+  -- more of it once the lines are too many.)
   for _ = 1, 2000 do
     table.insert(many, 2, "    hit")
   end
@@ -1293,16 +1293,19 @@ lib.run(function(t)
     { sought("hit"), session.lua("return Asked") },
     { "=hit: 2..3002 | n 1", 0 }
   )
-  many[1] = "Hit"
+  -- (Two folds now, the second begun inside the first stretch: the
+  -- cursor lands in the first, which is opened for the visit; the second
+  -- hides matches too, and stays closed, the pattern being on more lines
+  -- than may be unfolded.)
+  many[1], many[302] = "Hit", "mid"
   fresh({}, many)
   session.lua("vim.o.smartcase, Asked = true, 0")
   check(
-    "and where only Vim finds it on that many (after *): its lines asked for no further than past the limit",
+    "and where only Vim finds it on that many (after *): asked for no further than past the limit, and nothing unfolded",
     { typed("*", "<F2>", "gg"), session.lua("return Asked") },
-    -- (the fold landed in, for the visit)
-    { { "*:  | n 2", "<F2>:  | n 2", "gg: 2..3002 | n 1" }, 1001 }
+    { { "*: 303..3002 | n 2", "<F2>: 303..3002 | n 2", "gg: 2..301 303..3002 | n 1" }, 2001 }
   )
-  many[1] = "top"
+  many[1], many[302] = "top", "    hit"
   -- (and none is asked for twice: a pattern on fewer lines than the
   -- limit, in a closed fold longer than a stretch, is unfolded)
   for l = 2, 3002 do
