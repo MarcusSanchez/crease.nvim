@@ -433,6 +433,37 @@ local function opened_for(s, lines)
   end
 end
 
+--- The window left last: one made from it (a split) on the same buffer
+--- has its folds as they are, those a search has open among them.
+local left ---@type integer?
+
+--- The note of a window for another one made from it: the same folds,
+--- with marks of its own; open for the search, edited in and kept closed
+--- as there. It is brought to the search at the next idle moment.
+---@return crease.search.Shown
+local function noted_for(s)
+  local copy = { buf = s.buf, note = {}, by = {}, opened = {}, kept = {}, pat = s.pat }
+  local list, as = {}, {} ---@type { start: integer, stop: integer }[], table<string, crease.search.Noted>
+  for _, n in ipairs(s.note) do
+    local start, stop = span(s.buf, n)
+    if start then
+      list[#list + 1], as[start .. ":" .. stop] = { start = start, stop = stop }, n
+    end
+  end
+  note(copy, list)
+  for lines, n in pairs(as) do
+    local c = copy.by[lines]
+    c.edited = n.edited
+    if n.open then
+      opened_for(copy, lines)
+    end
+    if n.kept then
+      c.kept, copy.kept[lines] = true, true
+    end
+  end
+  return copy
+end
+
 --- The folds that count as closed in the window though they are open:
 --- those of the visit, if the text is unchanged since, and those the
 --- search highlighted has open (they are kept that way). A noted fold
@@ -1123,6 +1154,25 @@ function M.setup()
           if s.buf == ev.data.buf then
             s.key = nil
           end
+        end
+      end,
+    })
+    -- (a window made from another on the buffer has its folds, open as
+    -- they are: the note of that one is its own too)
+    vim.api.nvim_create_autocmd("WinLeave", {
+      group = shows,
+      callback = function()
+        left = vim.api.nvim_get_current_win()
+      end,
+    })
+    vim.api.nvim_create_autocmd("WinNew", {
+      group = shows,
+      callback = function()
+        local win, s = vim.api.nvim_get_current_win(), left and showing[left]
+        if s and not showing[win] and vim.api.nvim_win_get_buf(win) == s.buf then
+          guard.try("a search's matches unfolded, in a window split off", function()
+            showing[win] = noted_for(s)
+          end)
         end
       end,
     })

@@ -741,6 +741,27 @@ lib.run(function(t)
     }
   )
   session.lua("vim.cmd('silent only')")
+  -- (a window split off while a search is highlighted has the folds of
+  -- the one it came from, open as they are: they are the search's there
+  -- too)
+  fresh()
+  typed("/vim<CR>")
+  session.lua("vim.cmd('split')")
+  local came_from = session.lua("return vim.fn.win_getid(vim.fn.winnr('#'))")
+  check(
+    "a window split off while a search is highlighted: unfolded as the one it came from; each as it was at the end, the cursor's fold the visit's",
+    {
+      typed("<Ignore>", "<F2>"),
+      session.lua("return Closed(...)", came_from),
+      typed("gg", "<C-w>p", "gg"),
+    },
+    {
+      { "<Ignore>: 13..14 | n 5", "<F2>: 9..11 13..14 | n 5" },
+      "9..11 13..14",
+      { "gg: " .. all .. " | n 1", "<C-w>p: 9..11 13..14 | n 5", "gg: " .. all .. " | n 1" },
+    }
+  )
+  session.lua("vim.cmd('silent only')")
   -- (an option that says what matches, set while a search is highlighted)
   fresh()
   session.lua("vim.o.ignorecase = false")
