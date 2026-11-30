@@ -874,12 +874,7 @@ local function by_hand(win, s)
   for _, f in ipairs(ok and really or {}) do
     shut[f.start .. ":" .. f.stop] = true
   end
-  -- (a fold the visit has open was not opened by hand: one a fold key
-  -- had closed is closed still when the visit is over)
-  local visit, visited = visits[win], {} ---@type crease.search.Visit?, table<string, true>
-  for _, f in ipairs(visit and visit.buf == s.buf and not visit.edited and visit.folds or {}) do
-    visited[f.start .. ":" .. f.stop] = true
-  end
+
   for _, n in ipairs(s.note) do
     local start, stop = span(s.buf, n)
     -- A branch of a chain closed by the plugin's key takes the line it
@@ -904,16 +899,15 @@ local function by_hand(win, s)
       end
     end
     if start then
-      local lines, at = start .. ":" .. stop, vim.fn.foldclosed(start)
+      local lines = start .. ":" .. stop
       was[lines] = true
       if n.open and shut[lines] then
         kept[lines] = true
       elseif n.open then
         open[lines] = { start = start, stop = stop }
-      elseif at == -1 and not visited[lines] then
-        vim.api.nvim_buf_del_extmark(s.buf, marks, n[1])
-        vim.api.nvim_buf_del_extmark(s.buf, marks, n[2])
       elseif n.kept then
+        -- (kept closed, if it is of the folds noted below: closed still,
+        -- or open for a visit. One opened by hand is not of them.)
         kept[lines] = true
       end
     end

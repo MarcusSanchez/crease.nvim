@@ -370,6 +370,35 @@ lib.run(function(t)
   -- a fold a fold key closed, open for a visit, was not opened by hand:
   -- closed again behind the cursor, it is closed still when the text
   -- changes.
+  -- (and no fold a command closed is taken for closed by hand at such a
+  -- key: it is opened for its match when the text changes, as before)
+  fresh()
+  typed("/vim<CR>", "gg")
+  session.lua("vim.cmd('9foldclose')")
+  check(
+    "zz after a command closed a fold of the search: not closed by hand, and opened again when the text changes",
+    typed("zz", "x"),
+    { "zz: 9..11 13..14 | n 1", "x: 13..14 | n 1" }
+  )
+  -- (a mapping of `n` that ends in `zv`, as some have it: into a fold a
+  -- fold key closed it is the visit's all the same)
+  fresh()
+  session.lua("vim.keymap.set('n', 'n', \"'Nn'[v:searchforward].'zv'\", { expr = true })")
+  check(
+    "n mapped to end in zv, into a fold that a fold key closed: open while the cursor is there, closed behind it and when the text changes",
+    typed("/vim<CR>", "n", "zc", "gg", "n", "n", "gg", "x"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "n: 13..14 | n 10",
+      "zc: 9..11 13..14 | n 9",
+      "gg: 9..11 13..14 | n 1",
+      "n: 9..11 13..14 | n 5",
+      "n: 13..14 | n 10",
+      "gg: 9..11 13..14 | n 1",
+      "x: 9..11 13..14 | n 1",
+    }
+  )
+  session.lua("vim.keymap.del('n', 'n')")
   for _, key in ipairs({ "zz", "zv" }) do
     fresh()
     check(
