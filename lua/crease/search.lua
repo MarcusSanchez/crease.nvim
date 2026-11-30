@@ -495,13 +495,38 @@ end
 ---@return integer[]
 ---@return integer[]? none where they are more than `search.limit`
 local function matches(pat)
+  local limit = config.options.search.limit
   local found = { over = (pat:find("\\n") or pat:find("\\_")) and pat or nil }
   lines = found
   local view = vim.fn.winsaveview()
-  vim.cmd("silent! keepjumps keeppatterns global//lua require('crease.search').matched()")
+  -- (The command makes a call for every line it finds, and a letter is
+  -- on most lines of a long file: so it is given the file a stretch of
+  -- lines at a time, and no more of it once the lines are more than may
+  -- be unfolded. With folding switched off meanwhile: a stretch that
+  -- ends in a closed fold is taken to that fold's end, and one that
+  -- begins in it from its beginning. Switched on again, every fold is as
+  -- it was.)
+  local last = vim.api.nvim_buf_line_count(0)
+  local stretch = limit > 0 and limit + 1 or last
+  local first = 1
+  local folding = vim.wo.foldenable
+  if folding then
+    vim.cmd("noautocmd setlocal nofoldenable")
+  end
+  while first <= last and (limit == 0 or #found <= limit) do
+    vim.cmd(
+      ("silent! keepjumps keeppatterns %d,%dglobal//lua require('crease.search').matched()"):format(
+        first,
+        math.min(first + stretch - 1, last)
+      )
+    )
+    first = first + stretch
+  end
+  if folding then
+    vim.cmd("noautocmd setlocal foldenable")
+  end
   vim.fn.winrestview(view)
   lines = nil
-  local limit = config.options.search.limit
   return (limit == 0 or #found <= limit) and found or nil
 end
 

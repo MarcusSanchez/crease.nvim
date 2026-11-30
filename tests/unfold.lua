@@ -1178,6 +1178,40 @@ lib.run(function(t)
     { within, sought("hit") },
     { "=hit:  | n 1", "=hit: 2..1002 | n 1" }
   )
+  -- (a pattern on far more lines than the limit: its lines are not all
+  -- asked for. They are asked for a stretch of the file at a time, the
+  -- limit and one line long: 1000 of them in the first, the file's first
+  -- line having none, and the second is the last.)
+  for _ = 1, 2000 do
+    table.insert(many, 2, "    hit")
+  end
+  fresh({}, many)
+  session.lua([[
+    local search = require("crease.search")
+    Asked, Matched = 0, search.matched
+    search.matched = function()
+      Asked = Asked + 1
+      return Matched()
+    end
+  ]])
+  check(
+    "a pattern on three times the limit: nothing unfolded, and its lines asked for no further than past the limit",
+    { sought("hit"), session.lua("return Asked") },
+    { "=hit: 2..3002 | n 1", 2001 }
+  )
+  -- (and none is asked for twice: a pattern on fewer lines than the
+  -- limit, in a closed fold longer than a stretch, is unfolded)
+  for l = 2, 3002 do
+    many[l] = l % 4 == 0 and "    hit" or "    x"
+  end
+  fresh({}, many)
+  session.lua("Asked = 0")
+  check(
+    "a pattern on fewer lines than the limit, all in one closed fold longer than the limit: unfolded, each line asked for once",
+    { sought("hit"), session.lua("return Asked") },
+    { "=hit:  | n 1", 750 }
+  )
+  session.lua("require('crease.search').matched = Matched")
 
   -- a file where two folds share a line (the chain of an if and its
   -- else). A branch open beside a closed one has the line they share
