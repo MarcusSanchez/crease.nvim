@@ -129,13 +129,18 @@ lib.run(function(t)
         return dofile(Here .. "/server.lua").ranges(rows)
       end
       -- Change the text and wait until the server has been asked about
-      -- it and its answer is in.
-      function Answered(change)
-        local before = #Server.asked()
-        change()
+      -- it and its answer is in. (Keys are typed before this is called,
+      -- with how often the server had been asked before them: none is
+      -- run while this waits.)
+      function Answered(change, before)
+        before = before or #Server.asked()
+        if change then
+          change()
+        end
         vim.wait(3000, function()
           return #Server.asked() > before
         end, 5)
+        assert(#Server.asked() > before, "the server was not asked about the change")
         vim.wait(120, function()
           return false
         end)
@@ -209,6 +214,17 @@ lib.run(function(t)
   local function fresh(opts, lines, name)
     session.typed("<Esc>")
     session.lua("Fresh(...)", opts, lines, name)
+  end
+  -- A search made by no search motion: its pattern is given to Vim and
+  -- its matches are lit, the cursor staying where it is. No fold is
+  -- landed in and none is visited: what is open after it was opened for
+  -- what is highlighted, and by nothing else. (A search typed and carried
+  -- out lands in a fold, which is opened for the visit before the matches
+  -- are looked for: a chain landed in is open whole by then.)
+  local function sought(pattern)
+    session.lua("vim.fn.setreg('/', ...); vim.v.hlsearch = 1", pattern)
+    session.typed("<Ignore>")
+    return "=" .. pattern .. ": " .. session.lua("return Seen()")
   end
   local all = "3..7 5..6 9..11 13..14"
 
@@ -506,6 +522,121 @@ lib.run(function(t)
     }
   )
 
+  -- The other fold keys, Vim's own: each leaves a fold as it puts it.
+  fresh()
+  check(
+    "za on a fold the search has open closes it, and it stays closed; on a closed fold with no match it opens it, and it stays open",
+    typed("/vim<CR>", "n", "za", "13G", "za", "gg", "x", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "n: 13..14 | n 10",
+      "za: 9..11 13..14 | n 9",
+      "13G: 9..11 13..14 | n 13",
+      "za: 9..11 | n 13",
+      "gg: 9..11 | n 1",
+      "x: 9..11 | n 1",
+      "<F2>: 3..7 5..6 9..11 | n 1",
+    }
+  )
+  fresh()
+  check(
+    "zC in a fold inside a fold, both open for the search: both closed, and closed still when the text changes; zO on them: open, at the end too",
+    typed("/vim<CR>", "zC", "gg", "x", "3G", "zO", "gg", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "zC: 3..7 5..6 13..14 | n 3",
+      "gg: 3..7 5..6 13..14 | n 1",
+      "x: 3..7 5..6 13..14 | n 1",
+      "3G: 3..7 5..6 13..14 | n 3",
+      "zO: 13..14 | n 3",
+      "gg: 13..14 | n 1",
+      "<F2>: 9..11 13..14 | n 1",
+    }
+  )
+  fresh()
+  check(
+    "zA the same: every fold round the cursor closed, then open",
+    typed("/vim<CR>", "zA", "gg", "x", "3G", "zA", "gg", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "zA: 3..7 5..6 13..14 | n 3",
+      "gg: 3..7 5..6 13..14 | n 1",
+      "x: 3..7 5..6 13..14 | n 1",
+      "3G: 3..7 5..6 13..14 | n 3",
+      "zA: 13..14 | n 3",
+      "gg: 13..14 | n 1",
+      "<F2>: 9..11 13..14 | n 1",
+    }
+  )
+  -- (known limit: a fold closed with the one round it, by one key, is
+  -- not seen to be closed: opened again by hand before the text changes,
+  -- it is closed at the end as one the search has open. To be: 9..11
+  -- 13..14 at the end.)
+  fresh()
+  check(
+    "known limit: a fold closed with the one round it and opened again at once is closed at the end",
+    typed("/vim<CR>", "zC", "zO", "gg", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "zC: 3..7 5..6 13..14 | n 3",
+      "zO: 13..14 | n 5",
+      "gg: 13..14 | n 1",
+      "<F2>: 5..6 9..11 13..14 | n 1",
+    }
+  )
+  fresh()
+  check(
+    "zv on a closed fold with no match opens it, and it stays open",
+    typed("/vim<CR>", "13G", "zv", "gg", "x", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "13G: 13..14 | n 13",
+      "zv:  | n 13",
+      "gg:  | n 1",
+      "x:  | n 1",
+      "<F2>: 3..7 5..6 9..11 | n 1",
+    }
+  )
+  fresh()
+  check(
+    "zx closes every fold but the cursor's: those the search had open stay closed, and all are closed at the end",
+    typed("/vim<CR>", "zx", "gg", "x", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "zx: 9..11 13..14 | n 5",
+      "gg: 9..11 13..14 | n 1",
+      "x: 9..11 13..14 | n 1",
+      "<F2>: " .. all .. " | n 1",
+    }
+  )
+  fresh()
+  check(
+    "zi, folding switched off and on again while a search is highlighted: unfolded as before, and as it was at the end",
+    typed("/vim<CR>", "zi", "zi", "<F2>", "gg"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      -- (the folds as they are kept, to show again: none is touched)
+      "zi: 13..14 | n 5",
+      "zi: 13..14 | n 5",
+      "<F2>: 9..11 13..14 | n 5",
+      "gg: " .. all .. " | n 1",
+    }
+  )
+  fresh({ keys = { close = false } })
+  check(
+    "zc where it is Vim's own, the plugin's key not mapped: closed still when the text changes; closed at the end",
+    typed("/vim<CR>", "n", "zc", "gg", "x", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "n: 13..14 | n 10",
+      -- (Vim's key leaves the cursor on its line in the closed fold)
+      "zc: 9..11 13..14 | n 10",
+      "gg: 9..11 13..14 | n 1",
+      "x: 9..11 13..14 | n 1",
+      "<F2>: " .. all .. " | n 1",
+    }
+  )
+
   -- from Visual mode: the selection stands, from where it began to the match
   fresh()
   check("a search from Visual mode: unfolded, and the selection still from where it began", {
@@ -537,6 +668,18 @@ lib.run(function(t)
       "gg: " .. all .. " | n 1",
     }
   )
+  fresh()
+  check(
+    "'hlsearch' switched off while a search is highlighted: as at its end; switched on again: unfolded again",
+    typed("/vim<CR>", ":set nohlsearch<CR>", "gg", ":set hlsearch<CR>", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      ":set nohlsearch<CR>: 9..11 13..14 | n 5",
+      "gg: " .. all .. " | n 1",
+      ":set hlsearch<CR>: 13..14 | n 1",
+      "<F2>: " .. all .. " | n 1",
+    }
+  )
   fresh({ search = { unfold = false } })
   check("switched off: the fold landed in only, for the visit", typed("/vim<CR>", "n", "<F2>", "gg"), {
     "/vim<CR>: 9..11 13..14 | n 5",
@@ -545,12 +688,13 @@ lib.run(function(t)
     "gg: " .. all .. " | n 1",
   })
   fresh()
-  typed("/vim<CR>")
+  local before_off = typed("/vim<CR>")
   session.lua("require('crease').setup({ persist = { enabled = false }, search = { unfold = false } })")
   check("switched off while a search is highlighted: folded as it was, the cursor's fold the visit's", {
+    before_off,
     session.lua("return Closed()"),
     typed("gg"),
-  }, { "9..11 13..14", { "gg: " .. all .. " | n 1" } })
+  }, { { "/vim<CR>: 13..14 | n 5" }, "9..11 13..14", { "gg: " .. all .. " | n 1" } })
 
   -- two windows: the one searched in; the other when it is gone to
   fresh()
@@ -625,6 +769,65 @@ lib.run(function(t)
       "gg: " .. all .. " | n 1",
     }
   )
+  -- (the keys that search for the word under the cursor, and those that
+  -- go to where it is declared: Vim's own, none mapped)
+  fresh()
+  check(
+    "# on a word, g* and g#: unfolded as for a search typed",
+    typed("G$", "#", "<F2>", "gg", "G$", "g*", "g#", "<F2>", "gg"),
+    {
+      "G$: " .. all .. " | n 15",
+      "#: 13..14 | n 10",
+      "<F2>: 3..7 5..6 13..14 | n 10",
+      "gg: " .. all .. " | n 1",
+      "G$: " .. all .. " | n 15",
+      "g*: 13..14 | n 5",
+      "g#: 13..14 | n 15",
+      "<F2>: " .. all .. " | n 15",
+      "gg: " .. all .. " | n 1",
+    }
+  )
+  check("gd and gD on a word: the same", typed("G$", "gd", "<F2>", "gg", "G$", "gD", "<F2>", "gg"), {
+    "G$: " .. all .. " | n 15",
+    "gd: 13..14 | n 5",
+    "<F2>: 9..11 13..14 | n 5",
+    "gg: " .. all .. " | n 1",
+    "G$: " .. all .. " | n 15",
+    "gD: 13..14 | n 5",
+    "<F2>: 9..11 13..14 | n 5",
+    "gg: " .. all .. " | n 1",
+  })
+  -- (to a match in a fold a fold key closed, by a key that selects it;
+  -- and to a misspelled word in a fold with no match: each fold open
+  -- while the cursor is in it, as for a visit)
+  fresh()
+  check(
+    "gn to a match in a fold closed by a fold key: open while the selection is in it, closed behind the cursor",
+    typed("/vim<CR>", "zc", "gg", "gn", "<Esc>", "gg"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "zc: 5..6 13..14 | n 5",
+      "gg: 5..6 13..14 | n 1",
+      "gn: 13..14 | v 5",
+      "<Esc>: 13..14 | n 5",
+      "gg: 5..6 13..14 | n 1",
+    }
+  )
+  local misspelt = session.lua("return vim.deepcopy(Lines)")
+  misspelt[13] = "    wrold"
+  fresh({}, misspelt)
+  session.lua("vim.wo.spell, vim.bo.spelllang = true, 'en'")
+  check(
+    "]s to a misspelled word in a closed fold with no match, a search highlighted: open while the cursor is there",
+    typed("/vim<CR>", "12G$", "]s", "gg"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "12G$: 13..14 | n 12",
+      "]s:  | n 13",
+      "gg: 13..14 | n 1",
+    }
+  )
+  session.lua("vim.wo.spell = false")
 
   -- what counts as closed while it is highlighted: for what is kept of the file
   session.typed("<Esc>")
@@ -703,6 +906,10 @@ lib.run(function(t)
       "<Esc>: " .. all .. " | n 1",
     }
   )
+  check("given up with CTRL-C: as it was", typed("/vim", "<C-c>"), {
+    "/vim: 13..14 | c 5",
+    "<C-c>: " .. all .. " | n 1",
+  })
   check("carried out, the folds are as they were typed open; ended, as it was", typed("/vim", "<CR>", "G", "<F2>"), {
     "/vim: 13..14 | c 5",
     "<CR>: 13..14 | n 5",
@@ -876,6 +1083,21 @@ lib.run(function(t)
     "<F2>: " .. all .. " | n 2",
   })
   session.lua("vim.o.incsearch = true")
+  -- (the limit as it is where none is given: 1000 lines)
+  local many = { "top" }
+  for _ = 1, 1000 do
+    many[#many + 1] = "    hit"
+  end
+  many[#many + 1] = "end"
+  fresh({}, many)
+  local within = sought("hit")
+  table.insert(many, 2, "    hit")
+  fresh({}, many)
+  check(
+    "no limit given: a pattern on 1000 lines is unfolded, one on 1001 is not",
+    { within, sought("hit") },
+    { "=hit:  | n 1", "=hit: 2..1002 | n 1" }
+  )
 
   -- a file where two folds share a line (the chain of an if and its
   -- else). A branch open beside a closed one has the line they share
@@ -890,7 +1112,20 @@ lib.run(function(t)
   local whole = "2..14 3..12 3..5 6..12 6..10 6..8 11..12 15..17 " .. three
   chain()
   check("the file with two chains, every fold closed", session.lua("return Closed()"), whole)
-  check("a match in a branch of a chain: every branch of that chain is open, and no fold inside one that has none", {
+  check(
+    "a match in a branch of a chain, the cursor in no fold: every branch of that chain is open, and no fold inside one that has none",
+    {
+      sought("vim"),
+      typed("<F2>"),
+      session.lua("return Holders()"),
+    },
+    {
+      "=vim: 6..8 " .. three .. " | n 1",
+      { "<F2>: " .. whole .. " | n 1" },
+      "",
+    }
+  )
+  check("the same typed and carried out, which lands in the chain; n and N change none", {
     typed("/vim<CR>", "n", "n", "<F2>", "gg"),
     session.lua("return Holders()"),
   }, {
@@ -916,23 +1151,29 @@ lib.run(function(t)
     },
     "",
   })
+  -- (each of these by no search motion first, the cursor in no fold; then
+  -- `n` goes to the match, which changes nothing)
   check("a match on a line two branches share: in sight, and the chain as it was after", {
-    typed("/name<CR>", "<F2>", "gg"),
+    sought("name"),
+    typed("n", "<F2>", "gg"),
     session.lua("return Holders()"),
   }, {
+    "=name: 6..8 15..17 " .. three .. " | n 1",
     {
-      "/name<CR>: 6..8 15..17 " .. three .. " | n 5",
+      "n: 6..8 15..17 " .. three .. " | n 5",
       "<F2>: 6..8 15..17 " .. three .. " | n 5",
       "gg: " .. whole .. " | n 1",
     },
     "",
   })
   check("a match in a fold inside a branch: that fold too, closed when the cursor leaves it", {
-    typed("/deep<CR>", "<F2>", "9G", "gg"),
+    sought("deep"),
+    typed("n", "<F2>", "9G", "gg"),
     session.lua("return Holders()"),
   }, {
+    "=deep: 15..17 " .. three .. " | n 1",
     {
-      "/deep<CR>: 15..17 " .. three .. " | n 7",
+      "n: 15..17 " .. three .. " | n 7",
       "<F2>: 15..17 " .. three .. " | n 7",
       "9G: 6..8 15..17 " .. three .. " | n 9",
       "gg: " .. whole .. " | n 1",
@@ -940,24 +1181,25 @@ lib.run(function(t)
     "",
   })
   check("a match beside a chain, in the fold round it: the chain stays closed, whole", {
-    typed("/after<CR>", "<F2>", "gg"),
+    sought("after"),
+    typed("<F2>"),
     session.lua("return Holders()"),
   }, {
-    {
-      "/after<CR>: 3..12 3..5 6..12 6..10 6..8 11..12 15..17 " .. three .. " | n 13",
-      "<F2>: 3..12 3..5 6..12 6..10 6..8 11..12 15..17 " .. three .. " | n 13",
-      "gg: " .. whole .. " | n 1",
-    },
+    "=after: 3..12 3..5 6..12 6..10 6..8 11..12 15..17 " .. three .. " | n 1",
+    { "<F2>: " .. whole .. " | n 1" },
     "",
   })
-  check("a match in one chain of two: the other is not touched", typed("/second<CR>", "<F2>", "gg"), {
-    "/second<CR>: 2..14 3..12 3..5 6..12 6..10 6..8 11..12 15..17 | n 22",
-    "<F2>: 2..14 3..12 3..5 6..12 6..10 6..8 11..12 15..17 | n 22",
-    "gg: " .. whole .. " | n 1",
+  check("a match in one chain of two: the other is not touched", { sought("second"), typed("<F2>") }, {
+    "=second: 2..14 3..12 3..5 6..12 6..10 6..8 11..12 15..17 | n 1",
+    { "<F2>: " .. whole .. " | n 1" },
   })
-  -- one search after another, then ended away from every fold: as it was
-  local after = {}
-  for _, patterns in ipairs({
+  -- One search after another, then ended away from every fold: as it
+  -- was. Made both ways: typed and carried out, each landing in a fold;
+  -- and by no search motion, with a jump to a match after the last, so
+  -- that it ends with the cursor where the search has been. That something
+  -- was unfolded is held with it: a search that did nothing leaves the
+  -- file as it was too.
+  local sequences = {
     { "vim" },
     { "name" },
     { "deep" },
@@ -969,28 +1211,77 @@ lib.run(function(t)
     { "second", "name", "after" },
     { "e", "second", "e" },
     { "z vim", "first", "name", "x vim" },
-  }) do
-    for _, pattern in ipairs(patterns) do
-      typed("/" .. pattern .. "<CR>")
+  }
+  local function through(make)
+    local after = {}
+    for _, patterns in ipairs(sequences) do
+      local unfolded = false
+      for _, pattern in ipairs(patterns) do
+        unfolded = make(pattern):find(": " .. whole .. " |", 1, true) == nil
+      end
+      typed("<F2>")
+      local last = typed("gg")[1] .. " " .. session.lua("return Holders()")
+      after[#after + 1] = (unfolded and last == "gg: " .. whole .. " | n 1 ") and "as it was"
+        or (table.concat(patterns, ", ") .. ": " .. (unfolded and "" or "nothing unfolded, ") .. last)
     end
-    typed("<F2>")
-    local last = typed("gg")[1] .. " " .. session.lua("return Holders()")
-    after[#after + 1] = last == "gg: " .. whole .. " | n 1 " and "as it was"
-      or (table.concat(patterns, ", ") .. ": " .. last)
+    return after
   end
-  check("one search after another through the chains, then ended: as it was each time", after, {
-    "as it was",
-    "as it was",
-    "as it was",
-    "as it was",
-    "as it was",
-    "as it was",
-    "as it was",
-    "as it was",
-    "as it was",
-    "as it was",
-    "as it was",
-  })
+  local as_it_was = {}
+  for _ = 1, #sequences do
+    as_it_was[#as_it_was + 1] = "as it was"
+  end
+  check(
+    "one search after another through the chains, typed and carried out, then ended: as it was each time",
+    through(function(pattern)
+      return typed("/" .. pattern .. "<CR>")[1]
+    end),
+    as_it_was
+  )
+  check(
+    "the same by no search motion, and a jump to a match before the end: unfolded each time, and as it was after",
+    through(function(pattern)
+      local seen = sought(pattern)
+      typed("n")
+      return seen
+    end),
+    as_it_was
+  )
+
+  -- typed key by key: the chain whole at the key that has a match in it
+  chain()
+  check(
+    "a search typed key by key, its match in a branch of a chain: the chain whole at that key; given up, as it was",
+    {
+      typed("/z", " vim", "<Esc>"),
+      session.lua("return Holders()"),
+    },
+    {
+      {
+        "/z: 6..8 15..17 " .. three .. " | c 11",
+        " vim: 6..8 15..17 " .. three .. " | c 11",
+        "<Esc>: " .. whole .. " | n 1",
+      },
+      "",
+    }
+  )
+  check(
+    "one pattern typed after another, each with its match in another chain: the one closed whole again, the other open; carried out and ended, as it was",
+    {
+      typed("/sec", "<C-u>dee", "p", "<CR>", "<F2>", "gg"),
+      session.lua("return Holders()"),
+    },
+    {
+      {
+        "/sec: 2..14 3..12 3..5 6..12 6..10 6..8 11..12 15..17 | c 22",
+        "<C-u>dee: 15..17 " .. three .. " | c 7",
+        "p: 15..17 " .. three .. " | c 7",
+        "<CR>: 15..17 " .. three .. " | n 7",
+        "<F2>: 15..17 " .. three .. " | n 7",
+        "gg: " .. whole .. " | n 1",
+      },
+      "",
+    }
+  )
 
   -- a chain as it is left by hand: the first branch open, the others
   -- closed as one fold that has the line they share
@@ -1012,11 +1303,13 @@ lib.run(function(t)
     "4=start",
   })
   check("a match in its closed branches: all open, and as they were left by hand after", {
-    typed("/z vim<CR>", "<F2>", "gg"),
+    sought("z vim"),
+    typed("n", "<F2>", "gg"),
     session.lua("return Holders()"),
   }, {
+    "=z vim: 15..17 " .. three .. " | n 1",
     {
-      "/z vim<CR>: 15..17 " .. three .. " | n 11",
+      "n: 15..17 " .. three .. " | n 11",
       "<F2>: 15..17 " .. three .. " | n 11",
       "gg: 5..12 15..17 " .. three .. " | n 1",
     },
@@ -1035,13 +1328,15 @@ lib.run(function(t)
     "a match in a fold inside an open branch, beside a closed one: the fold only, closed when the cursor leaves it",
     {
       beside,
-      typed("/deep<CR>", "<F2>", "k", "9G", "gg"),
+      sought("deep"),
+      typed("n", "<F2>", "k", "9G", "gg"),
       session.lua("return Holders()"),
     },
     {
       "3..4 6..8 | n 1 4=start",
+      "=deep: 3..4 | n 1",
       {
-        "/deep<CR>: 3..4 | n 7",
+        "n: 3..4 | n 7",
         "<F2>: 3..4 | n 7",
         "k: 3..4 | n 6",
         "9G: 3..4 6..8 | n 9",
@@ -1134,13 +1429,15 @@ lib.run(function(t)
     "a match in two branches closed as one fold: both open, and one fold again when the cursor has left the chain",
     {
       joined,
-      typed("/deep<CR>", "<F2>", "gg"),
+      sought("deep"),
+      typed("n", "<F2>", "gg"),
       session.lua("return Holders()"),
     },
     {
       -- (the fold of the two, the first branch closed inside it)
       { "3..10 3..5", "4=end 9=end" },
-      { "/deep<CR>:  | n 7", "<F2>:  | n 7", "gg: " .. joined[1] .. " | n 1" },
+      "=deep:  | n 1",
+      { "n:  | n 7", "<F2>:  | n 7", "gg: " .. joined[1] .. " | n 1" },
       joined[2],
     }
   )
@@ -1190,14 +1487,18 @@ lib.run(function(t)
     "a chain inside a branch of a chain: a match in the outer one leaves the inner closed; one in the inner opens both, each closed when the cursor has left it",
     {
       session.lua("return Closed()"),
-      typed("/one<CR>", "<F2>", "gg"),
-      typed("/three<CR>", "<F2>", "11G", "gg"),
+      sought("one"),
+      typed("<F2>"),
+      sought("three"),
+      typed("n", "<F2>", "11G", "gg"),
       session.lua("return Holders()"),
     },
     {
       nested,
-      { "/one<CR>: 6..10 6..8 9..10 | n 4", "<F2>: 6..10 6..8 9..10 | n 4", "gg: " .. nested .. " | n 1" },
-      { "/three<CR>:  | n 9", "<F2>:  | n 9", "11G: 6..10 6..8 9..10 | n 11", "gg: " .. nested .. " | n 1" },
+      "=one: 6..10 6..8 9..10 | n 1",
+      { "<F2>: " .. nested .. " | n 1" },
+      "=three:  | n 1",
+      { "n:  | n 9", "<F2>:  | n 9", "11G: 6..10 6..8 9..10 | n 11", "gg: " .. nested .. " | n 1" },
       "",
     }
   )
@@ -1218,9 +1519,10 @@ lib.run(function(t)
     "a window that folds the file by hand, with folds on a chain's lines: the one with the match is opened, and no other",
     {
       session.lua("return Closed()"),
-      typed("/x vim<CR>", "<F2>", "gg"),
+      sought("x vim"),
+      typed("<F2>"),
     },
-    { "3..5 6..12", { "/x vim<CR>: 6..12 | n 4", "<F2>: 6..12 | n 4", "gg: 3..5 6..12 | n 1" } }
+    { "3..5 6..12", "=x vim: 6..12 | n 1", { "<F2>: 3..5 6..12 | n 1" } }
   )
 
   -- (In what follows the text is changed on a line in no fold, where it
@@ -1253,9 +1555,13 @@ lib.run(function(t)
       "",
     }
   )
+  -- (the answer is seen to be in: it has the second chain no more, and
+  -- the fold round that is closed still, alone)
   chain()
   typed("/vim<CR>")
   session.lua([[
+    Server.ranges =
+      dofile(Here .. "/server.lua").ranges({ { 1, 12 }, { 2, 3 }, { 4, 8 }, { 5, 6 }, { 9, 10 }, { 14, 15 }, { 17, 22 } })
     Answered(function()
       vim.api.nvim_buf_set_lines(0, 24, 25, false, { "end all" })
     end)
@@ -1268,8 +1574,11 @@ lib.run(function(t)
       session.lua("return Holders()"),
     },
     {
-      "6..8 " .. three .. " | n 4 ",
-      { "<F2>: 6..8 15..17 " .. three .. " | n 4", "gg: " .. whole .. " | n 1" },
+      "6..8 18..24 | n 4 ",
+      {
+        "<F2>: 6..8 15..17 18..24 | n 4",
+        "gg: 2..14 3..12 3..5 6..12 6..10 6..8 11..12 15..17 18..24 | n 1",
+      },
       "",
     }
   )
@@ -1290,11 +1599,9 @@ lib.run(function(t)
       { 21, 22 },
     })
   ]])
-  session.lua([[
-    Answered(function()
-      vim.api.nvim_input("onew<Esc>")
-    end)
-  ]])
+  local asked = session.lua("return #Server.asked()")
+  session.typed("onew<Esc>")
+  session.lua("Answered(nil, ...)", asked)
   -- (the branch typed in, and the folds round it, stay open: the text was
   -- changed in them. The other branches are closed when the cursor has
   -- left the chain, and the chain is as the plugin shows one with its
@@ -1343,6 +1650,8 @@ lib.run(function(t)
   session.lua("vim.o.hlsearch = false")
   typed("/vim<CR>")
   session.lua([[
+    Server.ranges =
+      dofile(Here .. "/server.lua").ranges({ { 1, 12 }, { 2, 3 }, { 4, 8 }, { 5, 6 }, { 9, 10 }, { 14, 15 }, { 17, 22 } })
     Answered(function()
       vim.api.nvim_buf_set_lines(0, 12, 13, false, { "  after all" })
     end)
@@ -1355,8 +1664,9 @@ lib.run(function(t)
       session.lua("return Holders()"),
     },
     {
-      "6..8 15..17 " .. three .. " | n 4 ",
-      { "gg: 6..8 15..17 " .. three .. " | n 1" },
+      -- (the answer in: the second chain is gone from it)
+      "6..8 15..17 18..24 | n 4 ",
+      { "gg: 6..8 15..17 18..24 | n 1" },
       "",
     }
   )
@@ -1410,29 +1720,37 @@ lib.run(function(t)
       "",
     }
   )
-  -- (a search made before the server has answered at all: the file folds
-  -- by indentation until then. Held against the same file with no search.)
+  -- (A search made before the server has answered at all: the file folds
+  -- by indentation until then. The first answer closes again what was
+  -- closed where it has a fold on the same lines: the second chain is the
+  -- one fold both have, and the search's match is in it. Beside it the
+  -- same file with no search, as it is then.)
   session.typed("<Esc>")
   session.lua("vim.o.shiftwidth = 2; Chain(nil, true)")
   session.lua("Released()")
   local plain = state()
   session.typed("<Esc>")
   session.lua("Chain(nil, true)")
-  local early = typed("/vim<CR>", "gg")
+  local early = typed("/first<CR>", "gg")
   session.lua("Released()")
   check(
-    "a search made before the server's first answer: the folds of the answer that hide a match are open; at the end, as with no search",
+    "a search made before the server's first answer: the fold of the answer that hides its match is open, whole; closed again at the end",
     {
+      plain,
       early,
       state(),
-      typed("<F2>")[1] == "<F2>: " .. plain:gsub(" $", ""),
+      typed("<F2>"),
+      session.lua("return Holders()"),
     },
     {
-      { "/vim<CR>: 6..9 19..23 | n 4", "gg: 6..9 19..23 | n 1" },
-      -- (the second chain closed, with no match: the first answer has it
-      -- so where a fold by indentation was closed on its lines)
       "19..23 19..21 22..23 | n 1 ",
-      true,
+      { "/first<CR>: 3..13 6..9 | n 20", "gg: 3..13 6..9 | n 1" },
+      " | n 1 ",
+      -- (the branches in it are as Vim made them when the answer came:
+      -- open, the fold round them being open then; closed with no search,
+      -- that fold being closed then)
+      { "<F2>: 19..23 | n 1" },
+      "",
     }
   )
   session.lua("vim.o.shiftwidth = 4")
