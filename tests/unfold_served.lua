@@ -693,6 +693,9 @@ lib.run(function(t)
   session.lua("vim.o.shiftwidth = 4")
 
   session.typed("<Esc>")
-  session.forget()
+  -- (and from first to last the session has said nothing else: a search
+  -- that goes round the end of the file, a pattern that is not found and
+  -- a file written are no words that are kept)
+  check("the session has nothing to say for itself", session.messages(), "")
   session.stop()
 end)

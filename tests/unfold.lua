@@ -1279,12 +1279,15 @@ lib.run(function(t)
   for l = 2, 3002 do
     many[l] = l % 4 == 0 and "    hit" or "    x"
   end
+  for _, l in ipairs({ 1001, 1002, 2002, 2003 }) do -- (the last and the first lines of stretches)
+    many[l] = "    hit"
+  end
   fresh({}, many)
   session.lua("Asked = 0")
   check(
     "a pattern on fewer lines than the limit, all in one closed fold longer than the limit: unfolded, each line asked for once",
     { sought("hit"), session.lua("return Asked") },
-    { "=hit:  | n 1", 750 }
+    { "=hit:  | n 1", 754 }
   )
   session.lua("require('crease.search').matched = Matched")
   -- (the command that lists the lines ended from outside, as an interrupt
@@ -1371,6 +1374,9 @@ lib.run(function(t)
   }, { "4..7 | n 8", { "<F2>: 1..3 4..7 | n 8" } })
 
   session.typed("<Esc>")
-  session.forget()
+  -- (and from first to last the session has said nothing else: a search
+  -- that goes round the end of the file, a pattern that is not found and
+  -- a file written are no words that are kept)
+  check("the session has nothing to say for itself", session.messages(), "")
   session.stop()
 end)
