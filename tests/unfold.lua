@@ -1183,6 +1183,33 @@ lib.run(function(t)
       { "<Ignore>: 13..14 | n 1", "<F2>: " .. all .. " | n 1" },
     }
   )
+  -- (an error at one of the lines: the command says nothing of it)
+  fresh()
+  session.lua([[
+    vim.fn.searchpos = function()
+      error("no place", 0)
+    end
+  ]])
+  local at_a_line = sought("fn two\\n    d")
+  local said_of_it = session.lua([[
+    vim.fn.searchpos = nil
+    local guard = require("crease.guard")
+    local caught = vim.tbl_keys(guard.errors)
+    guard.errors, guard.counts = {}, {}
+    return caught
+  ]])
+  said = session.messages()
+  session.lua("vim.cmd('messages clear')")
+  check(
+    "an error at a line of the command that lists a search's lines: said, not swallowed",
+    { at_a_line, said_of_it, said, typed("<F2>") },
+    {
+      "=fn two\\n    d: " .. all .. " | n 1",
+      { "a search's lines listed" },
+      "crease: a search's lines listed failed, and will not say so again: no place",
+      { "<F2>: " .. all .. " | n 1" },
+    }
+  )
 
   -- a file its syntax tree folds, changed while a search is highlighted:
   -- its regions are read again

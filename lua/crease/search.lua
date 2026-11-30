@@ -495,8 +495,16 @@ end
 --- The lines the command below is at, one after another.
 local lines ---@type { [integer]: integer, over: string? }?
 
+local listed ---@type fun()
+
 --- Called by the command that lists a search's lines, on each of them.
+--- (Through the guard: the command says nothing of an error raised at a
+--- line.)
 function M.matched()
+  guard.try("a search's lines listed", listed)
+end
+
+listed = function()
   if not lines then
     return
   end
