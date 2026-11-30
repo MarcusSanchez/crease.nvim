@@ -739,7 +739,9 @@ cursor and nothing else. When the highlighting ends (|:nohlsearch|) the
 window is folded as it was. A fold the cursor is in then is the visit's:
 it is closed when the cursor leaves it (with `search.visit` off it stays
 open). While they are open these folds count as closed for what is
-remembered of the file, as a visited one does.
+remembered of the file, as a visited one does. It is the window the cursor
+is in that is unfolded: another window, on the same file or on another, is
+when the cursor goes to it.
 
 What is done to a fold by hand while the search is highlighted stays as it
 is put. A fold closed with a fold key stays closed for that search, though
@@ -782,7 +784,8 @@ As the motion of an operator a search is Vim's own, and to Vim's operators a
 closed fold is one thing: `d/word` or `dn` into a closed fold takes the
 fold. A search begun with the cursor on a closed fold goes on from that
 fold's end, which is Vim's own way: a match hidden in that fold is not the
-next one.
+next one. (Unless the fold is open by then: a search that is unfolded as
+it is typed has opened it at the first key, where it hides a match.)
 
 A mapping can also have a key run and followed in one call: >lua
 
