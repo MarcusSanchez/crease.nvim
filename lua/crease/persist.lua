@@ -483,7 +483,18 @@ function M.setup()
         end
       end
       if not shown then
-        M.load(ev.buf)
+        -- (Shown in another window already, the file's folds are that
+        -- window's, opened and closed since they were last kept: the
+        -- window it comes into is taken up as a copy of that one's
+        -- record, as a split of it is, with what Vim hands it of them.)
+        local win, like = vim.api.nvim_get_current_win(), nil
+        for _, other in ipairs(vim.fn.win_findbuf(ev.buf)) do
+          local w = windows[other]
+          if other ~= win and w and w.buf == ev.buf and real_window(other) and (not like or w.used > like.used) then
+            like = w
+          end
+        end
+        M.load(ev.buf, win, like and { folds = like.folds, applied = like.applied } or nil)
       end
     end),
   })

@@ -187,6 +187,43 @@ lib.run(function(t)
   skip.lua([[vim.cmd("close")]])
   skip.stop()
 
+  -- A window that comes to show a file another window shows. What is kept
+  -- of the file is from the last time it was left; the window that shows
+  -- it has had folds opened and closed since. Nothing is closed in the
+  -- new window from what is kept: it has what Vim hands it of the file's
+  -- folds, as a split has.
+  file("beside.txt")
+  local function comes(...)
+    leave_closed(file("live.txt"), "one")
+    local child = session("live.txt")
+    local was = restored(child, "one")
+    child.lua(block .. [[vim.cmd(("normal! %dGzo"):format(block("one")))]])
+    child.lua(close, "two")
+    for _, command in ipairs({ ... }) do
+      child.lua("vim.cmd(...)", command)
+    end
+    t.wait(700)
+    local seen = { was, vim.fn.fnamemodify(child.lua("return vim.api.nvim_buf_get_name(0)"), ":t") }
+    seen[3], seen[4] = closed(child, "one"), closed(child, "two")
+    child.stop()
+    return seen
+  end
+  check(
+    "a fold kept closed and opened since, one closed since: the file comes into another window as it is, not as it is kept",
+    {
+      comes("vsplit beside.txt", "buffer live.txt"),
+      comes("vsplit beside.txt", "sbuffer live.txt"),
+      comes("vsplit beside.txt", "split live.txt"),
+      comes("tabnew beside.txt", "buffer live.txt"),
+    },
+    {
+      { true, "live.txt", false, true },
+      { true, "live.txt", false, true },
+      { true, "live.txt", false, true },
+      { true, "live.txt", false, true },
+    }
+  )
+
   -- a picker's preview: a file that is shown nowhere else, in a floating
   -- window, for a moment
   local preview = [[
@@ -207,6 +244,21 @@ lib.run(function(t)
   default.lua([[vim.cmd("close")]])
   check("and its leaving, with nothing closed in it, leaves what is kept", kept("float.txt"), true)
   default.stop()
+  -- (and the file brought into a window of the user's while the floating
+  -- one shows it still: that one is no window to be a copy of, and what
+  -- is kept is closed)
+  leave_closed(file("peeked.txt"), "one")
+  local peeked = session(file("front2.txt"))
+  peeked.lua(preview, "peeked.txt")
+  peeked.lua("vim.cmd('wincmd p')")
+  peeked.lua("vim.cmd('buffer peeked.txt')")
+  check(
+    "a file shown in a floating window only, brought into a window of the user's: what is kept is closed there",
+    restored(peeked, "one"),
+    true
+  )
+  peeked.lua("vim.cmd('only')")
+  peeked.stop()
   local counted = lib.child({
     init = [[require("crease").setup({ persist = { skip_window = function()
       return false
