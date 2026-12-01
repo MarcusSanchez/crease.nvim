@@ -97,6 +97,34 @@ local stir ---@type fun(win: integer, key: string)?
 --- the cursor (`*`, `#`, `gd` and their like). Set further down.
 local made ---@type fun(win: integer)?
 
+--- The functions a script calls a function of Vim's by.
+local calls = { [vim.call] = true, [vim.api.nvim_call_function] = true }
+
+--- Whether the key being read is one a script has asked for (getchar):
+--- Vim carries no command out for it. A plugin that shows what may
+--- follow a key takes the `z` for itself, asks for the next key and
+--- hands both on to Vim: the two come again then, as Vim's. Told by who
+--- reads a key that was typed: where a script asks, its call of a
+--- function of Vim's is the next thing up from Neovim's own giving out
+--- of keys; where Vim reads there is nothing, and where a script runs a
+--- command (`:normal`) that command is, with keys nobody typed.
+---@param typed string
+local function asked_for(typed)
+  if not typed or typed == "" then
+    return false
+  end
+  for level = 3, 6 do
+    local info = debug.getinfo(level, "f")
+    if not info then
+      return false
+    elseif info.func == vim._on_key then
+      local up = debug.getinfo(level + 1, "f")
+      return up ~= nil and calls[up.func] == true
+    end
+  end
+  return false
+end
+
 --- Every key as it is read, before it is run.
 ---@param key string the key as it will be carried out
 ---@param typed string what was typed for it, where a mapping stands between
@@ -111,6 +139,9 @@ local function read(key, typed)
   before = nil
   if pending and k ~= "z" and was ~= "z" then
     pending = nil -- (the jump was not followed by a move of the cursor: nothing is awaited)
+  end
+  if asked_for(typed) then
+    return -- (it is what a key before it took, or nobody's: it begins no command)
   end
   if was == "g" then
     pending = after_g[k] and win or pending

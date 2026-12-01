@@ -1415,6 +1415,87 @@ lib.run(function(t)
   -- (and from first to last the session has said nothing else: a search
   -- that goes round the end of the file, a pattern that is not found and
   -- a file written are no words that are kept)
+  -- A fold command whose keys another plugin read first is a fold
+  -- command all the same. One that shows what may follow a key (which-key)
+  -- takes the `z` for itself, asks for the next key, and hands both on to
+  -- Vim: the key it asked for is nobody's command, though it is the `m`
+  -- that sets a mark or the `r` that replaces a character and takes the
+  -- next key with it.
+  local stepped = { "/vim<CR>", "zr", "gg", "x", "<F2>" }
+  fresh()
+  local plain = typed(unpack(stepped))
+  check(
+    "a level opened while a search is highlighted: the fold it leaves closed is closed still when the text changes",
+    plain,
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "zr: 5..6 | n 5",
+      "gg: 5..6 | n 1",
+      "x: 5..6 | n 1",
+      "<F2>: 3..7 5..6 9..11 | n 1",
+    }
+  )
+  session.lua([[
+    -- (what the plugin is told of fold commands, from here on: asked for
+    -- after every setup, which sets who is told)
+    function Listen()
+      Told = {}
+      local folds = require("crease.folds")
+      local told = folds.fold_read
+      folds.fold_read = function(win, key)
+        Told[#Told + 1] = key
+        return told(win, key)
+      end
+    end
+    -- (as such a plugin does it)
+    vim.keymap.set("n", "z", function()
+      vim.api.nvim_feedkeys("z" .. vim.fn.getcharstr(), "nit", false)
+    end)
+  ]])
+  fresh()
+  check(
+    "the same with the z read first by a mapping that asks for the next key: the same",
+    typed(unpack(stepped)),
+    plain
+  )
+  fresh()
+  session.lua("Listen()")
+  typed("4G", "zm", "zr", "zc", "zo")
+  -- (and a command a script runs, by a function of Vim's or by keys it
+  -- has Vim take as typed: carried out, each of them, and told)
+  session.lua([[vim.fn.execute("normal! zm")]])
+  session.lua([[vim.api.nvim_feedkeys("zr", "xt", false)]])
+  check(
+    "each fold command read first by that mapping is told once, by its own key",
+    session.lua("return Told"),
+    { "m", "r", "c", "o", "m", "r" }
+  )
+  -- (the same asked for by the API's own way of calling a function of
+  -- Vim's)
+  session.lua([[
+    Told = {}
+    vim.keymap.set("n", "z", function()
+      vim.api.nvim_feedkeys("z" .. vim.api.nvim_call_function("getcharstr", {}), "nit", false)
+    end)
+  ]])
+  typed("zm", "zr")
+  check("and where the mapping asks by the API's calling function", session.lua("return Told"), { "m", "r" })
+  session.lua([[vim.keymap.del("n", "z")]])
+  -- CTRL-G and CTRL-T while a search is typed go from match to match: the
+  -- folds of all are open, so each is seen as it is come to
+  fresh()
+  check(
+    "CTRL-G and CTRL-T while a search is typed: every match's fold open, the cursor from match to match",
+    typed("/vim", "<C-g>", "<C-g>", "<C-t>", "<CR>"),
+    {
+      "/vim: 13..14 | c 5",
+      "<C-g>: 13..14 | c 10",
+      "<C-g>: 13..14 | c 15",
+      "<C-t>: 13..14 | c 10",
+      "<CR>: 13..14 | n 10",
+    }
+  )
+  typed("<F2>", "gg")
   check("the session has nothing to say for itself", session.messages(), "")
   session.stop()
 end)
