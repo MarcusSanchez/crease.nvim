@@ -995,6 +995,41 @@ lib.run(function(t)
     typing("/gamma<CR>", 1, 0),
     typing({ "/gamma<CR>", "gg" }, 1, 0),
   }, { { "n", "3:4", "3:4", -1, 5, 1 }, { "n", "1:4", "1:4", 2, 5, 0 } })
+  -- (a window closed with a visited fold open in it: Vim keeps the
+  -- window's folds for its buffer and brings them back with it, and the
+  -- visit's are closed first)
+  session.lua("vim.api.nvim_input('<Esc>')")
+  session.lua("return 1")
+  session.lua("vim.o.hidden = true")
+  session.lua("Fresh(...)", 1, 0)
+  session.lua("vim.cmd('new') vim.cmd('wincmd p')")
+  for _, k in ipairs({ "/gamma<CR>", ":quit<CR>", ":buffer typed.txt<CR>" }) do
+    session.lua("vim.api.nvim_input(...)", k)
+    session.lua("return 1")
+    t.wait(60)
+  end
+  local shut = session.lua("return Seen()")
+  session.lua("vim.cmd('silent only')")
+  check("typed: a window closed with a visited fold open: its buffer comes back with the fold closed", {
+    shut[4],
+    shut[5],
+    shut[6],
+  }, { 2, 5, 0 })
+  -- (but one the text was changed in is nobody's: it is left open)
+  session.lua("Fresh(...)", 1, 0)
+  session.lua("vim.cmd('new') vim.cmd('wincmd p')")
+  for _, k in ipairs({ "/gamma<CR>", "x", ":quit<CR>", ":buffer typed.txt<CR>" }) do
+    session.lua("vim.api.nvim_input(...)", k)
+    session.lua("return 1")
+    t.wait(60)
+  end
+  local edited = session.lua("return Seen()")
+  session.lua("vim.cmd('silent only')")
+  check("typed: the same with the text changed in the visited fold: it comes back open", {
+    edited[4],
+    edited[5],
+    edited[6],
+  }, { -1, 5, 0 })
   local given_up = typing({ "/three", "<Esc>" }, 5, 4)
   local failed = typing("n", 5, 0, "zzz")
   local said = session.messages()

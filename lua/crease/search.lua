@@ -1420,13 +1420,26 @@ function M.setup()
         end
       end,
     })
+    -- (A window is closing. Vim keeps its folds for its buffer as they are
+    -- at this moment, and brings them back with the buffer wherever it is
+    -- next shown; what is closed in it is also what is kept of the file. So
+    -- the search's folds are put back first, the cursor's too.)
     vim.api.nvim_create_autocmd("WinClosed", {
       group = shows,
       callback = function(ev)
-        local s = showing[tonumber(ev.match)]
-        over_limit[tonumber(ev.match)], away[tonumber(ev.match)] = nil, nil
+        local win = tonumber(ev.match)
+        local s = showing[win]
+        over_limit[win], away[win] = nil, nil
         if s then
-          showing[tonumber(ev.match)] = nil
+          showing[win] = nil
+          if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == s.buf then
+            guard.try("a search's folds put back as their window closes", vim.api.nvim_win_call, win, function()
+              local held = put_back(s)
+              for i = #held, 1, -1 do
+                folds.close_exact(held[i].start, held[i].stop)
+              end
+            end)
+          end
           note(s, {})
         end
       end,
@@ -1556,10 +1569,21 @@ function M.setup()
       end
     end,
   })
+  -- (the visit's folds as well: closed as their window closes, innermost
+  -- first, as when the cursor leaves them)
   vim.api.nvim_create_autocmd("WinClosed", {
     group = group,
     callback = function(ev)
-      visits[tonumber(ev.match)] = nil
+      local win = tonumber(ev.match)
+      local v = visits[win]
+      visits[win] = nil
+      if v and not v.edited and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == v.buf then
+        guard.try("a visit's folds closed as their window closes", vim.api.nvim_win_call, win, function()
+          for i = #v.folds, 1, -1 do
+            folds.close_exact(v.folds[i].start, v.folds[i].stop)
+          end
+        end)
+      end
     end,
   })
   -- The folds are built anew for a server's first answer: what counts as

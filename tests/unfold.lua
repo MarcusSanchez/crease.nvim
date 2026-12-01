@@ -663,10 +663,9 @@ lib.run(function(t)
   session.lua("vim.cmd('silent only')")
   -- (A window closed while a search has its folds open, and its buffer
   -- shown afterwards in a window that never showed it, the highlighting
-  -- ended meanwhile. Beside it the same with no search: the folds are as
-  -- they were left. With the search, the folds it had open when the
-  -- window closed are open still, which is not as the window was before
-  -- the search.)
+  -- ended meanwhile. Vim keeps a closing window's folds for its buffer
+  -- and brings them back with it: the search's are put back as the
+  -- window closes. Beside it the same with no search.)
   local function closed_and_shown(search)
     fresh()
     session.lua("vim.cmd('new')")
@@ -675,13 +674,25 @@ lib.run(function(t)
     return { seen[1], seen[3], seen[5] }
   end
   check(
-    "a window closed, its buffer shown afterwards in a window new to it: folded as it was left; closed while a search was highlighted, as the search had it",
+    "a window closed while a search is highlighted, its buffer shown afterwards in a window new to it: as with no search",
     { closed_and_shown(false), closed_and_shown(true) },
     {
       { "<C-w>p: " .. all .. " | n 1", ":quit<CR>:  | n 1", ":buffer unfold.txt<CR>: " .. all .. " | n 3" },
-      { "<C-w>p: " .. all .. " | n 1", ":quit<CR>:  | n 1", ":buffer unfold.txt<CR>: 13..14 | n 5" },
+      { "<C-w>p: " .. all .. " | n 1", ":quit<CR>:  | n 1", ":buffer unfold.txt<CR>: " .. all .. " | n 3" },
     }
   )
+  -- (closed by a call, from another window: the cursor leaves nothing)
+  fresh()
+  typed("/vim<CR>")
+  searched = session.lua("return vim.api.nvim_get_current_win()")
+  session.lua("vim.cmd('new')")
+  session.lua("vim.api.nvim_win_close(..., false)", searched)
+  check(
+    "a window closed by a call from another, while a search has its folds open: its buffer comes back folded as it was",
+    typed("<F2>", ":buffer unfold.txt<CR>"),
+    { "<F2>:  | n 1", ":buffer unfold.txt<CR>: " .. all .. " | n 3" }
+  )
+  session.lua("vim.cmd('silent only')")
   -- (a window split off by a call, which says so before the window it
   -- is made from is left; and one split off after a fold key)
   fresh()
@@ -911,6 +922,36 @@ lib.run(function(t)
   ]])
   check("a write while it is highlighted keeps the unfolded folds as closed", kept, all)
   typed("<F2>")
+  -- (and a window closed while it is: what is kept as its buffer leaves
+  -- is what is kept with no search, the folds closed in plain sight)
+  local function kept_at_closing(search, dir)
+    session.typed("<Esc>")
+    session.lua("Fresh({ persist = { enabled = true, dir = vim.fn.getcwd() .. ... } })", "/" .. dir)
+    session.lua("vim.cmd('new')")
+    typed("<C-w>p", search and "/vim<CR>" or "5G", ":quit<CR>")
+    local found = session.lua(
+      [[
+      local out = {}
+      local file = vim.fn.glob(vim.fn.getcwd() .. ... .. "/*.json")
+      for _, f in ipairs(file ~= "" and vim.json.decode(table.concat(vim.fn.readfile(file), "")) or {}) do
+        out[#out + 1] = f.start .. ".." .. f.stop
+      end
+      table.sort(out, function(a, b)
+        return tonumber(a:match("^%d+")) < tonumber(b:match("^%d+"))
+      end)
+      return table.concat(out, " ")
+    ]],
+      "/" .. dir
+    )
+    typed("<F2>")
+    session.lua("vim.cmd('silent only')")
+    return found
+  end
+  check(
+    "a window closed while it is highlighted: what is kept of its file is what is kept with no search",
+    { kept_at_closing(false, "kept2"), kept_at_closing(true, "kept3") },
+    { "3..7 9..11 13..14", "3..7 9..11 13..14" }
+  )
 
   -- a file its syntax tree folds, and one a server folds (the stand-in)
   fresh({}, {
