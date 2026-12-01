@@ -86,11 +86,35 @@ end
 --- its user's (`zM` stays `zM` when the file is read again).
 local seen = {} ---@type table<integer, table<integer, true>>
 
---- The buffers some window has been seen with. Vim hands a buffer's
---- values to a window that comes to show it, the plugin's way of folding
---- among them: a fold level of 0 that comes with those is its user's too
---- (a `zM` in the window the buffer was in), and no file just opened.
-local met = {} ---@type table<integer, true>
+--- The fold level each buffer was last left with, in a window that
+--- folded the plugin's way. Vim hands a buffer's values to the window
+--- that comes to show it next: a fold level of 0 that the buffer was left
+--- with is its user's there too (a `zM`), and no file just opened.
+local left = {} ---@type table<integer, integer>
+
+--- The cursor is leaving the current window, or the buffer in it: its
+--- fold level is the one the buffer was last left with.
+local function leaving()
+  if ours() then
+    left[vim.api.nvim_get_current_buf()] = vim.wo.foldlevel
+  end
+end
+
+--- Whether a fold level of 0 is the buffer's own, for a window that has
+--- come to show it: another window has it so now, folding the plugin's
+--- way; or none shows it so, and it was last left so.
+local function shut(win, buf)
+  local shown = false
+  for _, other in ipairs(vim.fn.win_findbuf(buf)) do
+    if other ~= win and vim.wo[other].foldmethod == "expr" and vim.wo[other].foldexpr == M.foldexpr then
+      if vim.wo[other].foldlevel == 0 then
+        return true
+      end
+      shown = true
+    end
+  end
+  return not shown and left[buf] == 0
+end
 
 --- Whether the current window, or the buffer in it, is marked to be kept
 --- out: `w:crease_disable` or `b:crease_disable`, true or a number that
@@ -113,7 +137,7 @@ local function give_back()
     if shown then
       shown[vim.api.nvim_get_current_buf()] = nil
     end
-    met[vim.api.nvim_get_current_buf()] = nil
+    left[vim.api.nvim_get_current_buf()] = nil
   end
   returned("folds", true)
 end
@@ -219,18 +243,14 @@ end
 --- is someone's choice, and so is 'foldlevelstart', which is how Vim is
 --- told what a file's folds start as.
 ---@param anew? boolean as if the window had not shown the buffer before
----@param handed? boolean the window folded the plugin's way as the file came into it
-local function open(anew, handed)
+local function open(anew)
   if not config.options.options.foldlevel then
     return
   end
   local win, buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
   seen[win] = seen[win] or {}
-  local first = anew or not (seen[win][buf] or (handed and met[buf]))
+  local first = anew or not (seen[win][buf] or shut(win, buf))
   seen[win][buf] = true
-  -- (a window Neovim makes for a moment, to load a buffer in, is no
-  -- showing of it: nobody set a fold level there)
-  met[buf] = met[buf] or vim.fn.win_gettype(win) ~= "autocmd" or nil
   if first and vim.o.foldlevelstart < 0 and vim.wo.foldlevel == 0 then
     vim.wo[0][0].foldlevel = 99
   end
@@ -246,11 +266,10 @@ end
 function M.claim(buf, how)
   for _, win in ipairs(buf and vim.fn.win_findbuf(buf) or vim.api.nvim_list_wins()) do
     vim.api.nvim_win_call(win, function()
-      local handed = ours()
       local taken = take()
       draw()
       if taken and how then
-        open(how == "anew", handed)
+        open(how == "anew")
       end
     end)
   end
@@ -321,6 +340,7 @@ function M.setup()
       M.claim(nil, "anew")
     end,
   })
+  vim.api.nvim_create_autocmd({ "BufLeave", "WinLeave" }, { group = group, callback = leaving })
   -- what is no file is found out late: a terminal is one only after it
   -- has entered its window, a scratch buffer when its maker says so
   vim.api.nvim_create_autocmd("TermOpen", {
@@ -371,7 +391,7 @@ function M.setup()
       for _, buffers in pairs(seen) do
         buffers[ev.buf] = nil
       end
-      met[ev.buf] = nil
+      left[ev.buf] = nil
       if ev.event == "BufWipeout" then
         taken[ev.buf], drawn[ev.buf] = nil, nil
         for _, wins in pairs(back) do

@@ -249,6 +249,58 @@ lib.run(function(t)
   check("a buffer no window has shown comes into a second window with its folds open", {
     after("badd c.txt", "vsplit", "buffer c.txt"),
   }, { { "c.txt 99 -1", "b.txt 0 2" } })
+  -- (the file is in a window still, its folds opened again there since)
+  check(
+    "`zM`, the file left in a second window, then its folds opened again: brought back into the second, as it is now",
+    {
+      after(
+        "vsplit c.txt",
+        "wincmd p",
+        "normal! zR",
+        "lua vim.api.nvim_win_set_buf(vim.fn.win_getid(vim.fn.winnr('#')), vim.fn.bufnr('b.txt'))"
+      ),
+    },
+    { { "b.txt 1 -1", "b.txt 1 -1" } }
+  )
+  check("`zM`, then the file deleted from the buffer list and opened again: its folds open", {
+    after("edit c.txt", "bdelete b.txt", "edit b.txt"),
+  }, { { "b.txt 99 -1" } })
+  check("`zM`, then its window given back and taken again: its folds start open", {
+    after("edit c.txt", "buffer b.txt", "let b:crease_disable = 1", "edit", "let b:crease_disable = 0", "edit"),
+  }, { { "b.txt 99 -1" } })
+
+  -- (A level of 0 that nobody set is a file just opened still. Vim does
+  -- not hand on what a window in diff mode had for a buffer once that
+  -- window is in no tab page to be seen: the window that shows the buffer
+  -- next comes with its own start values. So after a tab page of
+  -- differences is closed, with the buffer unloaded meanwhile or not, and
+  -- where the plugin's expression is what every window starts with.)
+  local function reached(init, ...)
+    local shown = lib.child({ cwd = dir, init = init, args = { "c.txt" } })
+    for _, command in ipairs({ ... }) do
+      shown.lua("vim.cmd(...)", command)
+    end
+    local levels = shown.lua(level)
+    shown.stop()
+    return levels
+  end
+  local quiet = "vim.o.shiftwidth = 2\nrequire('crease').setup({ persist = { enabled = false } })\n"
+  local everywhere = ("vim.o.foldmethod = 'expr'\nvim.o.foldexpr = %q\n"):format(ours)
+  check("a file shown in a tab page of differences that was closed comes into another window with its folds open", {
+    reached("vim.o.hidden = false\n" .. quiet, "tabnew b.txt", "diffthis", "tabclose", "edit b.txt"),
+    reached("vim.o.hidden = true\n" .. quiet, "tabnew b.txt", "diffthis", "tabclose", "bunload b.txt", "edit b.txt"),
+    reached("vim.o.hidden = true\n" .. everywhere .. quiet, "tabnew b.txt", "diffthis", "tabclose", "sbuffer b.txt"),
+  }, {
+    { "b.txt 99 -1" },
+    { "b.txt 99 -1" },
+    { "b.txt 99 -1", "c.txt 99 -1" },
+  })
+  -- (a modeline that asks for level 0 cannot be told from Vim's default:
+  -- as in the window the file is first shown in, so in a second one)
+  write("ml.txt", { "one", "  two", "  three", "four", "vim: foldlevel=0" })
+  check("a file whose modeline asks for level 0, read again in a split: open in both windows", {
+    reached("vim.o.modeline = true\n" .. quiet, "edit ml.txt", "split", "edit"),
+  }, { { "ml.txt 99 -1", "ml.txt 99 -1" } })
 
   -- (a file loaded out of sight, as a picker loads one for its preview:
   -- Neovim has a window of its own for the loading, for a moment, and
