@@ -108,6 +108,11 @@ lib.run(function(t)
     "crease: `options.foldlevel` is to be true or false, not a number",
     false,
   })
+  t.check("a word where the caret's switch for floating windows is wanted", refused({ caret = { floats = "caret" } }), {
+    false,
+    "crease: `caret.floats` is to be true or false, not a string",
+    false,
+  })
   t.check("a directory that is no string", refused({ persist = { dir = 1 } }), {
     false,
     "crease: `persist.dir` is to be a string, not a number",

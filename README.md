@@ -93,8 +93,9 @@ require("crease").setup({
     end,
   },
   -- the cursor on a fold line; Vim's own hidden while it shows; whether a
-  -- word motion crosses over a fold's dots where it would open the fold
-  caret = { enabled = true, hide_cursor = true, cross = false },
+  -- word motion crosses over a fold's dots where it would open the fold;
+  -- whether a window made at the cursor (a hover) is moved to it
+  caret = { enabled = true, hide_cursor = true, cross = false, floats = true },
   -- while a search's matches are highlighted every fold that hides one
   -- is open; where none are, the fold it lands in while the cursor is in
   -- it; a pattern on more lines than the limit unfolds nothing

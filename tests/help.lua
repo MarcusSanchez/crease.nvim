@@ -200,6 +200,7 @@ lib.run(function(t)
     {
       "crease.caret.edit()",
       "crease.caret.motion()",
+      "crease.caret.offset()",
       "crease.caret.visual()",
       "crease.foldexpr()",
       "crease.foldtext()",

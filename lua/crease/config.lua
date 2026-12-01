@@ -35,6 +35,7 @@ local M = {}
 ---@class crease.Caret
 ---@field enabled boolean a caret that walks the fold line
 ---@field hide_cursor boolean hide Vim's own cursor while the caret shows
+---@field floats boolean a floating window made at the cursor is moved to the caret
 ---@field cross boolean a word motion crosses over a fold whose dots it meets and leaves it closed, unless its key says otherwise; false: it opens the fold and goes on inside
 
 ---@class crease.Search
@@ -79,7 +80,7 @@ M.defaults = {
   },
   line = { enabled = true, go_error_check = true },
   languages = {},
-  caret = { enabled = true, hide_cursor = true, cross = false },
+  caret = { enabled = true, hide_cursor = true, cross = false, floats = true },
   search = { visit = true, unfold = true, limit = 1000 },
   integrations = { flash = "auto" },
   keys = {

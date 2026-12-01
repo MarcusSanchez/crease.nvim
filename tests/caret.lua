@@ -1091,6 +1091,120 @@ lib.run(function(t)
   from(4, 150)
   check("with 'sidescrolloff' 5: five columns are kept in view beyond the caret", { shift(), shown(74) }, { 88, "Q" })
   vim.wo.sidescrolloff = 0
+  -- A window that floats at the cursor (a hover, a diagnostic's) is made
+  -- where Vim has the cursor, which on a closed fold is the fold line's
+  -- first column: it is moved along the line to the caret. Where it is
+  -- then, in the window it floats over: its row and column (from 0).
+  local function placed(float)
+    local made = vim.api.nvim_win_get_config(float)
+    vim.api.nvim_win_close(float, true)
+    return { made.row, made.col }
+  end
+  --- A window as Neovim's hover makes one.
+  local function hover(opts)
+    local _, float = vim.lsp.util.open_floating_preview({ "text" }, "markdown", opts or {})
+    return placed(float)
+  end
+  --- A window of five columns, floating as `where` says.
+  local function float(where)
+    local made = vim.tbl_extend("force", { width = 5, height = 1 }, where)
+    return placed(vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, made))
+  end
+  local long = vim.fn.getline(4)
+  from(1, 0) -- (from its start: the line is drawn from the column a caret before this one kept)
+  from(4, 150)
+  check(
+    "a hover on a caret at the window's 80th column, the fold line drawn from further along: under the caret",
+    { shift(), hover(), caret.offset() },
+    { 83, { 1, 79 }, 79 }
+  )
+  vim.wo.number = true
+  from(1, 0)
+  from(4, 150)
+  textoff = vim.fn.getwininfo(vim.api.nvim_get_current_win())[1].textoff
+  check(
+    "with a number column: under the caret, which is that much nearer Vim's cursor",
+    { textoff > 0, hover(), caret.offset() + textoff },
+    { true, { 1, 79 }, 79 }
+  )
+  vim.wo.number = false
+  vim.wo.wrap = false
+  from(1, 0)
+  from(4, 150)
+  check(
+    "with 'wrap' off, the window scrolled sideways for the caret: under the caret",
+    { vim.fn.winsaveview().leftcol, hover(), caret.offset() },
+    { 83, { 1, 79 }, 79 }
+  )
+  from(1, 0)
+  vim.wo.wrap = true
+  put(4, ") (int, error) {")
+  from(4, 8)
+  check(
+    "a hover on the `e` of `error`, the fold line's 21st cell: under it",
+    { hover(), caret.offset() },
+    { { 1, 20 }, 20 }
+  )
+  check(
+    "other floating windows, the caret there: one that opens upwards from the cursor and one that opens leftwards from the column after it are moved; one two rows under it, one placed in the window, one in the editor and one at a place of the text are not",
+    {
+      float({ relative = "cursor", anchor = "SW", row = 0, col = 0 }),
+      float({ relative = "cursor", anchor = "NE", row = 1, col = 1 }),
+      float({ relative = "cursor", row = 2, col = 0 }),
+      float({ relative = "win", win = 0, row = 1, col = 10 }),
+      float({ relative = "editor", row = 1, col = 0 }),
+      float({ relative = "win", win = 0, bufpos = { 0, 0 }, row = 1, col = 0 })[2],
+    },
+    { { 0, 20 }, { 1, 21 }, { 2, 0 }, { 1, 10 }, { 1, 0 }, 0 }
+  )
+  local marks = vim.api.nvim_create_namespace("crease_test_diagnostic")
+  vim.diagnostic.set(marks, 0, { { lnum = 3, col = 8, end_col = 13, message = "no such type" } })
+  from(4, 8)
+  textoff = vim.fn.getwininfo(vim.api.nvim_get_current_win())[1].textoff
+  local _, told = vim.diagnostic.open_float({ scope = "cursor" })
+  check(
+    "a diagnostic's window, asked for at the cursor: under the caret",
+    { told ~= nil, told and placed(told)[2] - textoff },
+    {
+      true,
+      20,
+    }
+  )
+  vim.diagnostic.reset(marks, 0)
+  from(1, 0)
+  check(
+    "a hover on the fold line's first cell, where Vim's cursor is: where it was made",
+    { hover(), caret.offset() },
+    {
+      { 1, 0 },
+      0,
+    }
+  )
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 4, 8 })
+  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+  check("on an open line there is no caret: a hover is at the cursor, and the caret is no column from it", {
+    hover(),
+    caret.offset(),
+  }, { { 4, 8 }, 0 })
+  crease.setup({ caret = { floats = false } })
+  from(4, 8)
+  check(
+    "`floats` off: a hover is where Vim has the cursor; given the caret's distance by who asks for it, under the caret",
+    { hover(), caret.offset(), hover({ offset_x = caret.offset() }) },
+    { { 1, 0 }, 20, { 1, 20 } }
+  )
+  crease.setup()
+  from(4, 8)
+  check(
+    "`floats` on, and the distance given as well: under the caret, not twice as far",
+    hover({ offset_x = caret.offset() }),
+    {
+      1,
+      20,
+    }
+  )
+  put(4, long)
   -- the place a fold line is drawn from is that fold line's, in that window
   from(4, 150)
   vim.cmd("normal! zR")

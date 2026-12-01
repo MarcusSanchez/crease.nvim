@@ -92,8 +92,11 @@ Every option is optional. The defaults: >lua
       },
       -- a caret that stands on the fold line as it is drawn; Vim's own
       -- cursor hidden while it shows; whether a word motion crosses over
-      -- a fold whose dots it meets, where it would open it (|crease-caret|)
-      caret = { enabled = true, hide_cursor = true, cross = false },
+      -- a fold whose dots it meets, where it would open it; whether a
+      -- window made at the cursor (a hover) is moved to it (|crease-caret|)
+      caret = {
+        enabled = true, hide_cursor = true, cross = false, floats = true,
+      },
       -- while a search's matches are highlighted every closed fold that
       -- hides one is open; where none are, a search opens the fold it
       -- lands in only for as long as the cursor stays in it; a pattern
@@ -706,6 +709,16 @@ was when it went where it is.
 `caret.hide_cursor`     While the caret shows, Vim's own cursor is made a
                         thin bar in the fold line's colour, by 'guicursor'.
                         Off, both show.
+`caret.floats`          A window that floats at the cursor (a hover, a
+                        diagnostic's window) is made where Vim has the
+                        cursor, which on a closed fold is the fold line's
+                        first column. On, it is moved along the line to
+                        the caret as it is made. It is told by its place:
+                        the cursor's row or the one under it, the
+                        cursor's column or the next. A window made with
+                        no autocommands (`noautocmd`) is not seen; who
+                        makes one can give it the caret's distance, see
+                        |crease.caret.offset()|. Off, nothing is moved.
 `caret.cross`           Off, a word motion that meets a fold's dots opens
                         the fold and goes on inside it. On, it crosses over
                         the fold: the dots are blanks to it, it goes on to
@@ -1067,6 +1080,14 @@ require("crease.caret").visual()
     opened first, the selection starts on the caret's character, and the
     fold is closed again when Visual mode ends. The cursor's line stays
     on its row of the screen.
+
+                                                      *crease.caret.offset()*
+require("crease.caret").offset()
+    How many columns right of Vim's own cursor the caret is drawn in the
+    current window; 0 where there is no caret. For a window that is to
+    float at the caret and is not moved there by `caret.floats`: >lua
+        vim.lsp.buf.hover({ offset_x = require("crease.caret").offset() })
+<
 
                                                      *crease.search.motion()*
 require("crease.search").motion({key})
