@@ -149,6 +149,18 @@ lib.run(function(t)
     { at(3, 5, 6, 7), session.lua("return Line(3)") },
     { "6:6 3..5 3..5 open open", "    if b { ... } else {" }
   )
+  -- two calls that close on one line: the one inside begins on the first
+  -- line the outer one's dots hide and ends on the line shown after them,
+  -- as a fold a line short does, and is a fold of its own
+  session.typed("<Esc>")
+  session.lua([[Served({ "x = foo(", "  bar(", "    y,", "  ))", "after" }, { { 0, 2 }, { 1, 2 } }, "calls.txt")]])
+  check("a call in a call, closing on one line, closed by zM", session.lua("return Closed()"), "1..4 2..4")
+  typed("zM", "$")
+  check(
+    "$ on the outer call: it is open, and the call inside it closed as it was",
+    { at(1, 2, 4), session.lua("return Line(2)") },
+    { "2:2 open 2..4 2..4", "  bar( ... ))" }
+  )
   -- a function whose signature is wrapped: its one line is the signature
   -- and the body, the body closed a line short inside it
   session.typed("<Esc>")

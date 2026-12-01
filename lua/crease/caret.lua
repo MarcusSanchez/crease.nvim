@@ -387,13 +387,12 @@ local function open_segment(win, buf, start, stop, cells, target, dir)
     vim.cmd("normal! zo")
     -- the folds hiding this run, if still closed inside, and no deeper
     -- ones. A fold that begins with the run's first line is one inside
-    -- it, unless it reaches the line the fold line shows after the run:
-    -- then it is the run's own fold a line short (closed by level, a
-    -- fold whose first line the fold before it has is closed without it)
-    local shown_after = cells[mine.to + 1] ~= nil
+    -- it, unless it is what is left of a range whose first line the fold
+    -- before it has: the run's own fold a line short, as a command that
+    -- closes by level makes it
     for _ = 1, 10 do
       local closed = vim.fn.foldclosed(mine.first)
-      local short = shown_after and closed ~= -1 and vim.fn.foldclosedend(mine.first) >= mine.fold_e
+      local short = closed ~= -1 and ranges.left(buf, closed, vim.fn.foldclosedend(mine.first))
       if closed == -1 or (closed > mine.fold_s and not short) then
         break
       end
@@ -1046,14 +1045,24 @@ local function close_again(win, buf, r, again)
   end)
 end
 
---- The row of the window the cursor's line is drawn on.
+--- The row of the current window the cursor's line begins on: the
+--- cursor's own row, less the rows of the line above the cursor where
+--- the line wraps.
 ---@return integer
-local function row_of(win)
-  return api.nvim_win_call(win, vim.fn.winline)
+local function line_row()
+  local lnum = vim.fn.line(".")
+  local at, first = vim.fn.screenpos(0, lnum, vim.fn.col(".")), vim.fn.screenpos(0, lnum, 1)
+  return vim.fn.winline() - ((at.row > 0 and first.row > 0) and at.row - first.row or 0)
 end
 
---- Scroll the window, the cursor where it is, until the cursor's line is
---- on `row` of it: folds opened over the cursor bring lines into view
+--- That row, for a window.
+---@return integer
+local function row_of(win)
+  return api.nvim_win_call(win, line_row)
+end
+
+--- Scroll the window, the cursor where it is, until the cursor's line
+--- begins on `row` of it: folds opened over the cursor bring lines into view
 --- above it, and closed again they take them out. Or on the nearest row
 --- to it that can be had: the file's first line is the highest the
 --- window starts at, 'scrolloff' keeps its lines above the cursor, and a
@@ -1062,7 +1071,7 @@ end
 local function to_row(win, row)
   api.nvim_win_call(win, function()
     for _ = 1, vim.fn.winheight(0) do
-      local at, top = vim.fn.winline(), vim.fn.line("w0")
+      local at, top = line_row(), vim.fn.line("w0")
       if at == row then
         return
       end
@@ -1076,7 +1085,7 @@ local function to_row(win, row)
       if vim.fn.line("w0") == top then
         return
       end
-      local now = vim.fn.winline()
+      local now = line_row()
       if (now < row) == down and now ~= row then
         -- (past it: back, unless this side is the nearer)
         if math.abs(at - row) <= math.abs(now - row) then
@@ -1488,9 +1497,12 @@ end
 --- floats at the cursor of a window whose caret stands elsewhere on its
 --- fold line, it is moved along the line by the caret's distance. Neovim
 --- keeps no word of a window having been asked for at the cursor: it is
---- told by its place, the cursor's row or the one under it, the cursor's
---- column or the next, which is where a hover and a diagnostic's window
---- are put. One placed by a position of the text is not touched.
+--- told by its place, which is where a hover and a diagnostic's window
+--- are put: one that opens downwards in the row under the cursor, one
+--- that opens upwards in the cursor's row; one that opens rightwards in
+--- the cursor's column, one that opens leftwards in the column after it.
+--- A window given the caret's distance by its maker is in none of those
+--- places, and one placed by a position of the text is not touched.
 local function float_made()
   local float = api.nvim_get_current_win()
   local made = api.nvim_win_get_config(float)
@@ -1505,8 +1517,9 @@ local function float_made()
   local row, col = unpack(api.nvim_win_call(win, function()
     return { vim.fn.winline() - 1, vim.fn.wincol() - 1 }
   end))
-  local rows, cols = made.row - row, made.col - col
-  if (rows == 0 or rows == 1) and (cols == 0 or cols == 1) then
+  local anchor = made.anchor or "NW"
+  local under, after = anchor:find("S") and 0 or 1, anchor:find("E") and 1 or 0
+  if made.row - row == under and made.col - col == after then
     -- (a window that cannot be moved stays where it was made)
     pcall(api.nvim_win_set_config, float, { relative = "win", win = win, row = made.row, col = made.col + by })
   end

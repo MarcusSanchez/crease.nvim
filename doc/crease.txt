@@ -256,9 +256,10 @@ that line and reads `} else { ... }`; a neighbour that was closed stays
 closed, a line shorter.
 A chain is folds one in another, so a fold level closes its branches at
 two or three depths. After 'foldlevel' has changed (`zm`, `zr`, `zM`,
-`zR`, the option set) a chain is all open or on its one line, with no
-state between: on its one line from the level that closes its first
-branch. And a chain's one line that the level closed, opened by `zo` or
+`zR`, the option set) or was applied anew (`zx`, `zX`) a chain is all
+open or on its one line, with no state between: on its one line from
+the level that closes its first branch.
+And a chain's one line that the level closed, opened by `zo` or
 `za`, shows every branch open.
 setup() maps them to those four keys (|crease-keys|). For a mapping of your
 own they are on `require("crease.ranges")`:
@@ -677,9 +678,10 @@ nothing.
 Insert mode on a caret opens the fold, as in Vim, and the fold is closed
 again afterwards; `require("crease.caret").visual()` opens it to select
 from the caret, and it is closed again afterwards too. Both times the
-window is scrolled so that the cursor's line stays on its row of the
-screen, or the nearest row the start of the file and 'scrolloff'
-allow: the text looked at does not move down as the fold opens.
+window is scrolled so that the cursor's line begins on the row of the
+screen it was on, or the nearest row the start of the file and
+'scrolloff' allow: the text looked at does not move down as the fold
+opens.
 (In a file folded by indentation, a line opened above the fold at its
 indentation joins the fold: there is no fold of the old lines to close
 again, and the longer one is left open.)
@@ -720,8 +722,9 @@ was when it went where it is.
                         cursor, which on a closed fold is the fold line's
                         first column. On, it is moved along the line to
                         the caret as it is made. It is told by its place:
-                        the cursor's row or the one under it, the
-                        cursor's column or the next. A window made with
+                        where Neovim puts a window for the cursor (under
+                        it or over it, from its column on or up to it).
+                        A window made with
                         no autocommands (`noautocmd`) is not seen; who
                         makes one can give it the caret's distance, see
                         |crease.caret.offset()|. Off, nothing is moved.

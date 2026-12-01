@@ -685,6 +685,40 @@ lib.run(function(t)
     { through("v" .. noted .. "<Esc>"), vim.fn.foldclosed(1) .. ".." .. vim.fn.foldclosedend(1) },
     { { { 9, 1 }, { 9, 10 }, { 9, 1 } }, "1..3" }
   )
+  -- (a line that wraps, the cursor in its second row: the line begins
+  -- on the fold line's row, and the cursor is a row under it)
+  tall(10)
+  vim.api.nvim_buf_set_lines(0, 17, 18, false, { ") (int, error, " .. ("y"):rep(100) .. ") {" })
+  vim.wait(2000, function()
+    return require("crease.folds").close_exact(11, 18)
+  end, 10)
+  vim.api.nvim_win_set_cursor(0, { 18, 100 })
+  caret.refresh()
+  settled()
+  local function begins()
+    return vim.fn.screenpos(0, vim.fn.line("."), 1).row
+  end
+  _G.crease_test_begins = function()
+    rows[#rows + 1] = { begins(), vim.fn.winline() }
+  end
+  rows = { { begins(), vim.fn.winline() } }
+  press("v<Cmd>lua crease_test_begins()<CR><Esc>")
+  settled()
+  rows[#rows + 1] = { begins(), vim.fn.winline() }
+  check("a line that wraps, the caret on a place in its second row: the line begins on the fold line's row", rows, {
+    { 11, 11 },
+    { 11, 12 },
+    { 11, 11 },
+  })
+  _G.crease_test_begins = nil
+  -- (nineteen lines come into view over the cursor's, all in the window)
+  tall(1, false, 12)
+  on_brace(13)
+  check(
+    "a fold of twenty lines on the window's second row, all of it in view when open: its last line on that row",
+    through("v" .. noted .. "<Esc>"),
+    { { 2, 1 }, { 2, 20 }, { 2, 1 } }
+  )
   tall(10, false, 50)
   on_brace(60) -- (its last line is the 68th)
   -- (Vim brings the cursor's line into view as the fold opens; from there)
@@ -1150,26 +1184,27 @@ lib.run(function(t)
     {
       float({ relative = "cursor", anchor = "SW", row = 0, col = 0 }),
       float({ relative = "cursor", anchor = "NE", row = 1, col = 1 }),
+      -- (as a window is that was given a distance of one column; and one
+      -- over the cursor's own cell)
+      float({ relative = "cursor", row = 1, col = 1 }),
+      float({ relative = "cursor", row = 1, col = 2 }),
+      float({ relative = "cursor", row = 0, col = 0 }),
       float({ relative = "cursor", row = 2, col = 0 }),
       float({ relative = "win", win = 0, row = 1, col = 10 }),
       float({ relative = "editor", row = 1, col = 0 }),
       float({ relative = "win", win = 0, bufpos = { 0, 0 }, row = 1, col = 0 })[2],
     },
-    { { 0, 20 }, { 1, 21 }, { 2, 0 }, { 1, 10 }, { 1, 0 }, 0 }
+    { { 0, 20 }, { 1, 21 }, { 1, 1 }, { 1, 2 }, { 0, 0 }, { 2, 0 }, { 1, 10 }, { 1, 0 }, 0 }
   )
   local marks = vim.api.nvim_create_namespace("crease_test_diagnostic")
   vim.diagnostic.set(marks, 0, { { lnum = 3, col = 8, end_col = 13, message = "no such type" } })
   from(4, 8)
   textoff = vim.fn.getwininfo(vim.api.nvim_get_current_win())[1].textoff
   local _, told = vim.diagnostic.open_float({ scope = "cursor" })
-  check(
-    "a diagnostic's window, asked for at the cursor: under the caret",
-    { told ~= nil, told and placed(told)[2] - textoff },
-    {
-      true,
-      20,
-    }
-  )
+  check("a diagnostic's window, asked for at the cursor: under the caret", { told ~= nil, told and placed(told) }, {
+    true,
+    { 1, textoff + 20 },
+  })
   vim.diagnostic.reset(marks, 0)
   from(1, 0)
   check(
@@ -1204,6 +1239,12 @@ lib.run(function(t)
       20,
     }
   )
+  from(1, 1)
+  check("the same one column from Vim's cursor: one column, with the distance given and without", {
+    caret.offset(),
+    hover({ offset_x = caret.offset() }),
+    hover(),
+  }, { 1, { 1, 1 }, { 1, 1 } })
   put(4, long)
   -- the place a fold line is drawn from is that fold line's, in that window
   from(4, 150)
