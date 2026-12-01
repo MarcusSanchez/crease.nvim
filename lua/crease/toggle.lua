@@ -137,19 +137,129 @@ end
 --- and their like, typed or run), until Vim is idle after it.
 local stirred ---@type integer?
 
+--- Whether one of them applied 'foldlevel' anew (`zx`, `zX`). One that
+--- changes it is told by the change, see `levels`.
+local leveled = false
+
+--- 'foldlevel' as it was when Vim was last idle, by window, with the
+--- buffer the window showed. A change of it is how a command that closes
+--- or opens by level is told: by a key (`zm`, `zr`, `zM`, `zR`), which
+--- another plugin may have read before Vim did, by an option's command,
+--- or by a function.
+local levels = {} ---@type table<integer, { buf: integer, fl: integer }>
+
+--- Whether the last of them opens a fold at the cursor (`zo`, `za`).
+local opened = false
+
+--- The keys after `z` that apply 'foldlevel' anew and leave it as it is.
+local by_level = { x = true, X = true }
+
 --- Told of such a command as it is read, before it is carried out.
 ---@param win integer
-function M.read(win)
+---@param key? string the key after its `z`
+function M.read(win, key)
   stirred = win
+  leveled = leveled or by_level[key] == true
+  -- (one fold opened at the cursor: by `zo`, and by `za` on a closed fold)
+  opened = key == "o"
+  if key == "a" then
+    opened = api.nvim_win_call(win, function()
+      return vim.fn.foldclosed(api.nvim_win_get_cursor(win)[1]) ~= -1
+    end)
+  end
+end
+
+-- A chain is folds one in another (see crease.normalise): the chain
+-- whole; in it the first branch, and the rest; in the rest the second
+-- branch, and the rest of that. So a fold level closes its branches at
+-- two or three depths, and Vim's commands that close or open by level
+-- leave it in states no fold key makes: the last branch closed alone,
+-- or the first beside the rest. After such a command a chain is all
+-- open or on its one line: on its one line from the level that closes
+-- its first branch.
+
+--- A chain's branches as Vim holds them, in the order of their lines.
+---@param c crease.Chain
+local function branches(c)
+  local list = vim.list_slice(c.folds)
+  table.sort(list, function(a, b)
+    return a.start < b.start or (a.start == b.start and a.stop < b.stop)
+  end)
+  return list
+end
+
+--- Whether the chain's first branch is closed and, beside it, the rest of
+--- the chain as one fold: what a fold level leaves of a chain whose own
+--- fold it does not close, and what is found inside one it closed.
+local function apart(c, list)
+  local first, second = list[1], list[2]
+  return second ~= nil
+    and first.start == c.first
+    and vim.fn.foldclosed(first.start) == first.start
+    and vim.fn.foldclosedend(first.start) == first.stop
+    and vim.fn.foldclosed(second.start) == second.start
+    and vim.fn.foldclosedend(second.start) == c.last
+end
+
+--- Open the folds of a chain that are closed in plain sight by the fold
+--- level `fl`: a branch, or a branch with those after it. Not a fold
+--- inside a branch, and not one closed that the level would have open.
+---@param deepest integer the level of the chain's first branch
+local function open_branches(c, list, deepest, fl)
+  for i, f in ipairs(list) do
+    for _ = 1, 3 do
+      local s, e = vim.fn.foldclosed(f.start), vim.fn.foldclosedend(f.start)
+      -- (the branch and those after it are one level less deep than the
+      -- branch by itself)
+      local level = (i > 1 and e == c.last and deepest + i - 2) or (e == f.stop and deepest + math.max(i - 1, 0))
+      if s ~= f.start or not level or level <= fl then
+        break
+      end
+      vim.cmd(("silent! %dfoldopen"):format(f.start))
+      if vim.fn.foldclosed(f.start) == s and vim.fn.foldclosedend(f.start) == e then
+        break -- (it would not open)
+      end
+    end
+  end
+end
+
+--- After a command that closed or opened by level, in the current
+--- window: every chain whose first branch the level leaves open has all
+--- its branches open, and one whose first branch it closes, with the rest
+--- beside it, is closed whole. And after a command that opened a fold at
+--- the cursor (`at_cursor`): the chain the cursor is in, left with its
+--- first branch and the rest closed by the level, has all its branches
+--- opened. (It was on its one line, and that is what was opened: no
+--- other fold of a chain opens to leave those two closed.)
+---@param st crease.State
+---@param level boolean
+---@param at_cursor boolean
+local function chains_after(st, level, at_cursor)
+  local fl, lnum = vim.wo.foldlevel, api.nvim_win_get_cursor(0)[1]
+  for _, c in ipairs(state.chains(st)) do
+    local list = branches(c)
+    local deepest = vim.fn.foldlevel(c.first)
+    if at_cursor and lnum >= c.first and lnum <= c.last then
+      if apart(c, list) then
+        open_branches(c, list, deepest, fl)
+      end
+    elseif level and deepest <= fl then
+      open_branches(c, list, deepest, fl)
+    elseif level and apart(c, list) then
+      folds.close_exact(c.first, c.last)
+    end
+  end
 end
 
 --- When Vim is idle: a fold made of a run of branches that has been
 --- opened is gone, as soon as it is (the toggle would drop it at its next
 --- call; until then the commands that close by level would count it).
 ---
---- And after a fold command of Vim's own was read in the window: what it
---- left of a range, among the lines the window shows, is put right
---- before it is drawn (see M.leftover).
+--- And after a fold command of Vim's own was read in the window: a
+--- chain that a fold level left half closed is all open or on its one
+--- line (see chains_after), and what the command left of a range, among
+--- the lines the window shows, is put right before it is drawn (see
+--- M.leftover).
 function M.settle()
   local buf, win = api.nvim_get_current_buf(), api.nvim_get_current_win()
   local st = states[buf]
@@ -158,10 +268,23 @@ function M.settle()
   if not (st and st.levels and api.nvim_get_mode().mode == "n") then
     return
   end
-  local was = stirred
-  stirred = nil
+  local was, level, at_cursor = stirred, leveled, opened
+  stirred, leveled, opened = nil, false, false
+  local known, fl = levels[win], vim.wo[win].foldlevel
+  if not known then
+    for other in pairs(levels) do -- (a window that is no more)
+      if not api.nvim_win_is_valid(other) then
+        levels[other] = nil
+      end
+    end
+  end
+  levels[win] = { buf = buf, fl = fl }
+  local changed = known ~= nil and known.buf == buf and known.fl ~= fl
   if st.joins then
     prune(buf, st)
+  end
+  if expr.folds(win) and (changed or (was == win and (level or at_cursor))) then
+    chains_after(st, changed or (was == win and level), was == win and at_cursor)
   end
   if was == win and expr.folds(win) then
     local list, l, lines = {}, vim.fn.line("w0"), api.nvim_buf_line_count(buf)

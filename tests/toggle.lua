@@ -880,9 +880,9 @@ lib.run(function(t)
     "4:0 1..2 if a { ... | 3..5 } else { ... }",
     "6:0 1..3 if a { ... } else if b { | 5..7 } else { ... }",
   })
-  check("every fold closed by zM, then the chain opened by zo: its branches closed, none reading from a statement", {
+  check("every fold closed by zM, then the chain opened by zo: every branch of it is open", {
     chain(three, own("zM"), 1, own("zo")),
-  }, { "1:0 1..2 if a { ... | 3..7 } else if b { ... } else { ... }" })
+  }, { "1:0 " })
   -- (a region that begins one line under the region around it and ends
   -- with it is no leftover of that one: its lines are its own)
   local calls = { "foo(", "  bar(", "    x", "  ))", "after" }
@@ -905,8 +905,73 @@ lib.run(function(t)
     "6:0 5..7 } else { ... }",
     "4:0 3..5 } else if b { ... } else {",
     "4:0 1..2 if a { ... | 3..5 } else { ... }",
-    "1:0 1..2 if a { ... | 3..7 } else if b { ... } else { ... }",
+    "1:0 ",
   })
+  -- A command of Vim's own that closes or opens by level ('foldlevel'
+  -- less or more: `zm`, `zr`, `zM`, `zR`) closes the branches of a chain
+  -- at two or three depths, the chain being folds one in another. After
+  -- it a chain is all open or on its one line, and no state between: on
+  -- its one line as soon as the level closes its first branch.
+  local whole = "1..7 if a { ... } else if b { ... } else { ... }"
+  check(
+    "a chain of three, every fold open, then zm once, twice, three times: all open, then its one line, and that still",
+    {
+      chain(three, idle("zR"), idle("zm")),
+      chain(three, idle("zR"), idle("zm"), idle("zm")),
+      chain(three, idle("zR"), idle("zm"), idle("zm"), idle("zm")),
+    },
+    { "1:0 ", "1:0 " .. whole, "1:0 " .. whole }
+  )
+  check("the same as the fold lines are drawn, with nothing said to be idle", {
+    chain(three, own("zR"), own("zm")),
+    chain(three, own("zR"), own("zm"), own("zm")),
+  }, { "1:0 ", "1:0 " .. whole })
+  check("every fold closed, then zr once and twice: its one line, then all open", {
+    chain(three, idle("zM"), idle("zr")),
+    chain(three, idle("zM"), idle("zr"), idle("zr")),
+  }, { "1:0 " .. whole, "1:0 " })
+  check("a chain of four: two levels of it with nothing to see, then its one line", {
+    chain(four, idle("zR"), idle("zm"), idle("zm")),
+    chain(four, idle("zR"), idle("zm"), idle("zm"), idle("zm")),
+  }, { "1:0 ", "1:0 1..9 if a { ... } else if b { ... } else if c { ... } else { ... }" })
+  local inside = "2..8 if a { ... } else if b { ... } else { ... }"
+  check("the chain inside a function: all open, its one line twice, then the function's line", {
+    chain(within, idle("zR"), idle("zm")),
+    chain(within, idle("zR"), idle("zm"), idle("zm")),
+    chain(within, idle("zR"), idle("zm"), idle("zm"), idle("zm")),
+    chain(within, idle("zR"), idle("zm"), idle("zm"), idle("zm"), idle("zm")),
+  }, { "1:0 ", "1:0 " .. inside, "1:0 " .. inside, "1:0 1..9 fn f() { ... }" })
+  -- (a chain's one line that a level closed, opened: every branch is
+  -- open, by Vim's key and by the plugin's)
+  check("every fold closed by zM, the function opened, then the chain: its one line, then every branch open", {
+    chain(within, idle("zM"), 1, idle("zo")),
+    chain(within, idle("zM"), 1, idle("zo"), 2, idle("zo")),
+    chain(within, idle("zM"), 1, idle("zo"), 2, "za"),
+    chain(within, idle("zM"), 1, idle("zo"), 2, idle("za")),
+  }, { "1:0 " .. inside, "2:0 ", "2:0 ", "2:0 " })
+  -- (`zX` applies the level anew and leaves it as it is)
+  check("the level applied anew by zX, the chain's one line opened by hand before: on its one line again", {
+    chain(three, idle("zR"), idle("zm"), idle("zm"), 1, idle("zo"), idle("zX")),
+  }, { "1:0 " .. whole })
+  -- (what is closed by hand is nobody's to open: a branch closed after
+  -- the level was changed and before Vim was idle; and the first branch
+  -- beside the rest, closed by Vim's own keys with every level open,
+  -- found again when the chain's one line is opened)
+  check(
+    "a branch closed by hand, the level above it: left closed after the level has changed, and when the chain is opened",
+    {
+      chain(three, idle("zR"), {
+        [[
+        vim.cmd("setlocal foldlevel=7")
+        vim.api.nvim_win_set_cursor(0, { 4, 0 })
+        require("crease.ranges").close()
+        vim.api.nvim_exec_autocmds("SafeState", {})
+      ]],
+      }),
+      chain(three, idle("zR"), 2, idle("zc"), 4, idle("2zc"), 1, idle("zc"), idle("zo")),
+    },
+    { "3:0 3..5 } else if b { ... } else {", "1:0 1..2 if a { ... | 3..7 } else if b { ... } else { ... }" }
+  )
   -- (a command that is no key is not read: by its fold line, as drawn)
   local function ex(command)
     return { ("vim.cmd('%s') vim.cmd('redraw') vim.wait(60, function() return false end)"):format(command) }
@@ -926,9 +991,23 @@ lib.run(function(t)
     chain(twice, idle("zM"), idle("zr")),
     chain(twice, ex("setlocal foldlevel=1")),
   }, {
-    "1:0 1..2 if a { ... | 3..5 } else { ... } | 6..7 if b { ... | 8..10 } else { ... }",
-    "1:0 1..2 if a { ... | 3..5 } else { ... } | 6..7 if b { ... | 8..10 } else { ... }",
+    "1:0 1..5 if a { ... } else { ... } | 6..10 if b { ... } else { ... }",
+    "1:0 1..5 if a { ... } else { ... } | 6..10 if b { ... } else { ... }",
   })
+  -- (Vim's own za on an open line closes: the branch it closes beside the
+  -- other, closed, is no chain's one line opened)
+  check(
+    "with every level closed and a chain opened, Vim's own za in each of its branches: both closed, in two fold lines",
+    {
+      chain(twice, idle("zM"), 1, idle("zo"), 2, idle("za"), 4, idle("za")),
+    },
+    { "4:0 1..2 if a { ... | 3..5 } else { ... } | 6..10 if b { ... } else { ... }" }
+  )
+  -- (the chain the cursor is in, and no other: one that an Ex command
+  -- opened, which no key tells of, has its two fold lines still)
+  check("a chain's one line opened by a key, another chain left in two by an Ex command: that one is as it was", {
+    chain(twice, idle("zM"), ex("1foldopen"), 6, idle("zo")),
+  }, { "6:0 1..2 if a { ... | 3..5 } else { ... }" })
   -- (chains that stand one right under the other, more of them than the
   -- window shows: putting the shown ones right leaves the next one as it
   -- was, closed. The last line of a chain ends it for Vim by a mark, and
@@ -951,7 +1030,7 @@ lib.run(function(t)
       shut(ex("setlocal foldlevel=1")),
       shut(idle("zM"), idle("zr")),
     },
-    { { 20, "29..31" }, { 20, "29..31" } }
+    { { 10, "29..35" }, { 10, "29..35" } }
   )
   -- (not while text is being typed: neither for a fold line drawn then,
   -- nor at the idle moment, which comes in Insert mode too. It is closed
@@ -1005,8 +1084,8 @@ lib.run(function(t)
   }, {
     "8:0 5..6 } else if c { ... | 7..9 } else { ... }",
     "4:0 3..5 ) -> R { ... }",
-    "2:0 2..3 if a { ... | 4..8 } else if b { ... } else { ... }",
-    "2:0 2..3 if a { ... | 4..8 } else if b { ... } else { ... }",
+    "2:0 ", -- (a chain's one line that the level closed, opened: every branch)
+    "2:0 ",
   })
   check("typed: the two middle branches of four: one fold of the two, the first and the last open", {
     chain(four, 4, "zc", 6, "zc"),

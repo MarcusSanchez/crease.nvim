@@ -254,6 +254,12 @@ A command of Vim's own that closes by line or by level (`zM` and then
 left of a branch whose first line its neighbour holds, the branch takes
 that line and reads `} else { ... }`; a neighbour that was closed stays
 closed, a line shorter.
+A chain is folds one in another, so a fold level closes its branches at
+two or three depths. After 'foldlevel' has changed (`zm`, `zr`, `zM`,
+`zR`, the option set) a chain is all open or on its one line, with no
+state between: on its one line from the level that closes its first
+branch. And a chain's one line that the level closed, opened by `zo` or
+`za`, shows every branch open.
 setup() maps them to those four keys (|crease-keys|). For a mapping of your
 own they are on `require("crease.ranges")`:
 
