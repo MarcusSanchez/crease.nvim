@@ -999,9 +999,17 @@ lib.run(function(t)
     "1:0 1..5 if a { ... } else { ... } | 6..10 if b { ... } else { ... }",
   })
   -- (two that no level left: closed by Ex commands, which no key tells
-  -- of, and seen at the idle moment after a fold key that changes nothing)
+  -- of, and seen at the idle moment after a fold key that changes nothing.
+  -- Read at once: a moment later the second would be put right anyhow.)
   check("what is left of two branches, seen at one idle moment: both are put right", {
-    chain(twice, 11, { [[vim.cmd("4foldclose") vim.cmd("9foldclose") vim.cmd("normal! zv")]] }, still),
+    chain(twice, 11, {
+      [[
+        vim.cmd("4foldclose")
+        vim.cmd("9foldclose")
+        vim.cmd("normal! zv")
+        vim.api.nvim_exec_autocmds("SafeState", {})
+      ]],
+    }),
   }, { "11:0 3..5 } else { ... } | 8..10 } else { ... }" })
   -- (Vim's own za on an open line closes: the branch it closes beside the
   -- other, closed, is no chain's one line opened)
