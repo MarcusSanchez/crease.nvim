@@ -46,7 +46,7 @@ local apply, ask, supports, alone = server.apply, server.ask, server.supports, s
 -- What the other parts of this are known by from outside.
 M.closing_keyword, M.opens_block = normalise.closing_keyword, normalise.opens_block
 M.normalize, M.resolve, M.levels = normalise.normalize, normalise.resolve, normalise.levels
-M.foldexpr, M.fold, M.toggle = expr.foldexpr, toggle.fold, toggle.toggle
+M.foldexpr, M.fold, M.toggle, M.left = expr.foldexpr, toggle.fold, toggle.toggle, toggle.left
 M.close, M.toggle_all, M.close_all = toggle.close, toggle.toggle_all, toggle.close_all
 
 --- The buffer's normalised server ranges, 1-based `{ start, stop }` pairs

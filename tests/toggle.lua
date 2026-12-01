@@ -861,6 +861,11 @@ lib.run(function(t)
   -- Vim is idle after the keys, or as the fold line is drawn. Each way
   -- by itself is held further down, by `idle` and by `ex`.)
   local pair = { "if a {", "  x", "} else {", "  y", "}", "after" }
+  -- (an idle moment, said. A session driven by calls has idle moments of
+  -- its own, on 0.11 not after every call: a check that needs one says
+  -- it, and one that is to see what happens with none makes its command
+  -- and reads the folds in a single call)
+  local still = { [[vim.api.nvim_exec_autocmds("SafeState", {})]] }
   local function own(command)
     return { ("vim.cmd('normal! %s') vim.cmd('redraw') vim.wait(60, function() return false end)"):format(command) }
   end
@@ -880,9 +885,13 @@ lib.run(function(t)
     "4:0 1..2 if a { ... | 3..5 } else { ... }",
     "6:0 1..3 if a { ... } else if b { | 5..7 } else { ... }",
   })
-  check("every fold closed by zM, then the chain opened by zo: every branch of it is open", {
-    chain(three, own("zM"), 1, own("zo")),
-  }, { "1:0 " })
+  check(
+    "every fold closed by zM, then the chain opened by zo, its two fold lines drawn before Vim is idle: every branch open",
+    {
+      chain(three, own("zM"), 1, own("zo"), still),
+    },
+    { "1:0 " }
+  )
   -- (a region that begins one line under the region around it and ends
   -- with it is no leftover of that one: its lines are its own)
   local calls = { "foo(", "  bar(", "    x", "  ))", "after" }
@@ -922,9 +931,9 @@ lib.run(function(t)
     },
     { "1:0 ", "1:0 " .. whole, "1:0 " .. whole }
   )
-  check("the same as the fold lines are drawn, with nothing said to be idle", {
-    chain(three, own("zR"), own("zm")),
-    chain(three, own("zR"), own("zm"), own("zm")),
+  check("the same with the fold lines drawn first, and Vim idle after them", {
+    chain(three, own("zR"), own("zm"), still),
+    chain(three, own("zR"), own("zm"), still, own("zm"), still),
   }, { "1:0 ", "1:0 " .. whole })
   check("every fold closed, then zr once and twice: its one line, then all open", {
     chain(three, idle("zM"), idle("zr")),
@@ -986,18 +995,18 @@ lib.run(function(t)
   -- (several at once, as a command that closes by level leaves them: every
   -- one is put right, by either way)
   local twice = { "if a {", "  x", "} else {", "  y", "}", "if b {", "  z", "} else {", "  w", "}", "after" }
-  -- (an idle moment, said: a session driven by calls has none of its own
-  -- on every Neovim. Before a level is set by a command, that the level
-  -- there was is known; after it, that the change is seen.)
-  local still = { [[vim.api.nvim_exec_autocmds("SafeState", {})]] }
   twice.served = { { 0, 1 }, { 2, 3 }, { 5, 6 }, { 7, 8 } }
-  check("two branches left by one command: both are put right, when Vim is idle and as they are drawn", {
-    chain(twice, idle("zM"), idle("zr")),
-    chain(twice, still, ex("setlocal foldlevel=1"), still),
-  }, {
-    "1:0 1..5 if a { ... } else { ... } | 6..10 if b { ... } else { ... }",
-    "1:0 1..5 if a { ... } else { ... } | 6..10 if b { ... } else { ... }",
-  })
+  check(
+    "two chains of two that a level leaves with both branches closed: each on its one line, by keys and by the option set",
+    {
+      chain(twice, idle("zM"), idle("zr")),
+      chain(twice, still, ex("setlocal foldlevel=1"), still),
+    },
+    {
+      "1:0 1..5 if a { ... } else { ... } | 6..10 if b { ... } else { ... }",
+      "1:0 1..5 if a { ... } else { ... } | 6..10 if b { ... } else { ... }",
+    }
+  )
   -- (two that no level left: closed by Ex commands, which no key tells
   -- of, and seen at the idle moment after a fold key that changes nothing.
   -- Read at once: a moment later the second would be put right anyhow.)
@@ -1027,7 +1036,36 @@ lib.run(function(t)
     chain(three, idle("zR"), 2, "zc", 4, "zc", idle("zm")),
     chain(three, idle("zR"), 2, "zc", 4, "zc", idle("zm"), idle("zm")),
     chain(three, idle("zR"), 2, "zc", 4, "zc", idle("zM"), 1, idle("zo")),
-  }, { "1:0 ", "1:0 " .. whole, "1:0 " })
+  }, { "1:0 ", "1:0 " .. whole, "4:0 " }) -- (the cursor at the place it had when the fold closed round it)
+  -- (and nothing else of the window is put back to the level for it: a
+  -- fold another command opened in the same breath, in a function under
+  -- the chain, is open still)
+  check("the level changed with such a fold in a chain, and a fold opened elsewhere before Vim was idle: open still", {
+    chain(beside, idle("zR"), 2, "zc", 4, "zc", 9, idle("zMzv")),
+  }, { "9:0 1..7 if a { ... } else if b { ... } else { ... }" })
+  -- (what is closed by hand in the same breath as the level changes, the
+  -- level above it: the second branch with the one after it, which is as
+  -- deep as the first branch and not a level deeper)
+  check("the level changed, and the branches after the first closed by hand before Vim was idle: closed still", {
+    chain(three, idle("zR"), {
+      [[
+        vim.cmd("normal! zm")
+        vim.api.nvim_win_set_cursor(0, { 4, 0 })
+        vim.cmd("normal! zc")
+        vim.api.nvim_exec_autocmds("SafeState", {})
+      ]],
+    }),
+  }, { "3:0 3..7 } else if b { ... } else { ... }" })
+  -- (the level applied anew, a fold of two branches there: that fold is
+  -- no more, as after a level that changes)
+  check(
+    "two branches closed as one fold with a level that closes them, then zX: the chain on its one line, which opens",
+    {
+      chain(three, idle("zR"), idle("zm"), idle("zm"), 1, idle("zo"), 2, "zc", 4, "zc", idle("zX")),
+      chain(three, idle("zR"), idle("zm"), idle("zm"), 1, idle("zo"), 2, "zc", 4, "zc", idle("zX"), 1, idle("zo")),
+    },
+    { "1:0 " .. whole, "1:0 " }
+  )
   -- (the chain the cursor is in, and no other: one that an Ex command
   -- opened, which no key tells of, has its two fold lines still)
   check("a chain's one line opened by a key, another chain left in two by an Ex command: that one is as it was", {
@@ -1049,13 +1087,40 @@ lib.run(function(t)
     local closed = chain(stacked, { "vim.api.nvim_win_set_height(0, 8)" }, ...)
     return { select(2, closed:gsub(" | ", "")) + 1, closed:match("| (29%.%.%d+) ") or closed:match("| (30%.%.%d+) ") }
   end
+  check("ten chains one under the other, their branches closed by a level: every one on its one line, shown or not", {
+    shut(still, ex("setlocal foldlevel=1"), still),
+    shut(idle("zM"), idle("zr")),
+  }, { { 10, "29..35" }, { 10, "29..35" } })
+  -- (and two that are drawn at once: closed by Ex commands and drawn in
+  -- one call, with no key read and no level changed, so that no idle
+  -- moment has anything to do with them)
+  check("what is left of two branches, drawn at once: both are put right as they are drawn", {
+    chain(twice, 11, {
+      [[
+        vim.cmd("4foldclose")
+        vim.cmd("9foldclose")
+        vim.cmd("redraw")
+        vim.wait(60, function() return false end)
+      ]],
+    }),
+  }, { "11:0 3..5 } else { ... } | 8..10 } else { ... }" })
+  -- (what is left of a branch is put right at the idle moment where the
+  -- window shows it; one the window does not show is as it was, until
+  -- it is drawn. Closed by Ex commands, which no key tells of, with a
+  -- fold key that changes nothing after them; read at that idle moment.)
   check(
-    "ten chains one under the other, closed by level: the shown ones put right, and the one after them closed still",
+    "what is left of a branch in the window and of one far under it, at one idle moment: the shown one is put right",
     {
-      shut(still, ex("setlocal foldlevel=1"), still),
-      shut(idle("zM"), idle("zr")),
+      chain(stacked, { "vim.api.nvim_win_set_height(0, 8)" }, 1, {
+        [[
+        vim.cmd("6foldclose")
+        vim.cmd("55foldclose")
+        vim.cmd("normal! zv")
+        vim.api.nvim_exec_autocmds("SafeState", {})
+      ]],
+      }),
     },
-    { { 10, "29..35" }, { 10, "29..35" } }
+    { "1:0 5..7 } else { ... } | 55..56 z ... }" }
   )
   -- (not while text is being typed: neither for a fold line drawn then,
   -- nor at the idle moment, which comes in Insert mode too. It is closed
@@ -1104,7 +1169,7 @@ lib.run(function(t)
   check("Vim's own zc in two branches of four, in a body under its parameters, and by level inside a function", {
     chain(four, 6, idle("zc"), 8, idle("zc")),
     chain({ "fn f(", "  a,", ") -> R {", "  body", "}", "after" }, 4, own("zc")),
-    chain(within, own("zM"), 1, own("zo"), 2, own("zo")),
+    chain(within, own("zM"), 1, own("zo"), 2, own("zo"), still),
     chain(within, idle("zM"), 1, idle("zo"), 2, idle("zo")),
   }, {
     "8:0 5..6 } else if c { ... | 7..9 } else { ... }",

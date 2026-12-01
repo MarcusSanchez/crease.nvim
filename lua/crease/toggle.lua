@@ -57,13 +57,16 @@ local function held(buf, j, but)
 end
 
 --- Drop the folds made of a run of branches that no window holds closed
---- any more: the range each stood in the way of is a fold again. Whether
---- any was dropped.
+--- any more: the range each stood in the way of is a fold again. The
+--- ones dropped, if any were.
 ---@param but? integer a window that does not count
----@return boolean
+---@return crease.Range[]?
 local function prune(buf, st, but)
+  local dropped = {} ---@type crease.Range[]
   local kept = vim.tbl_filter(function(r)
-    return not r.joined or held(buf, r, but)
+    local stays = not r.joined or held(buf, r, but)
+    dropped[#dropped + 1] = not stays and r or nil
+    return stays
   end, st.ranges)
   st.joins = false
   for _, r in ipairs(kept) do
@@ -73,9 +76,9 @@ local function prune(buf, st, but)
     st.ranges = kept
     relevel(st)
     foldupdate(buf)
-    return true
+    return dropped
   end
-  return false
+  return nil
 end
 
 --- The range the lines first..last (1-based) are what is left of: they
@@ -208,17 +211,37 @@ local function apart(c, list)
     and vim.fn.foldclosedend(second.start) == c.last
 end
 
+--- The fold level of each of a chain's folds, by its lines
+--- ("first:last"). The first branch has the level of its first line,
+--- which no deeper fold begins on; any other lies one level deeper for
+--- every fold of the chain that holds it (a branch in the rest it
+--- belongs to).
+---@return table<string, integer>
+local function levels_of(c, list)
+  local function holders(f)
+    local n = 0
+    for _, other in ipairs(list) do
+      n = n + ((other.start <= f.start and other.stop >= f.stop) and 1 or 0)
+    end
+    return n
+  end
+  local base = vim.fn.foldlevel(c.first) - holders(list[1])
+  local out = {}
+  for _, f in ipairs(list) do
+    out[f.start .. ":" .. f.stop] = base + holders(f)
+  end
+  return out
+end
+
 --- Open the folds of a chain that are closed in plain sight by the fold
 --- level `fl`: a branch, or a branch with those after it. Not a fold
 --- inside a branch, and not one closed that the level would have open.
----@param deepest integer the level of the chain's first branch
-local function open_branches(c, list, deepest, fl)
-  for i, f in ipairs(list) do
-    for _ = 1, 3 do
+local function open_branches(c, list, fl)
+  local levels = levels_of(c, list)
+  for _, f in ipairs(list) do
+    for _ = 1, #list do
       local s, e = vim.fn.foldclosed(f.start), vim.fn.foldclosedend(f.start)
-      -- (the branch and those after it are one level less deep than the
-      -- branch by itself)
-      local level = (i > 1 and e == c.last and deepest + i - 2) or (e == f.stop and deepest + math.max(i - 1, 0))
+      local level = levels[s .. ":" .. e]
       if s ~= f.start or not level or level <= fl then
         break
       end
@@ -228,6 +251,38 @@ local function open_branches(c, list, deepest, fl)
       end
     end
   end
+end
+
+--- Put the folds of one chain to the fold level, in the current window:
+--- closed where the level closes them, open where it does not. For a
+--- chain whose folds have just changed (a fold made of a run of its
+--- branches is no more): the folds in its place are as Vim made them,
+--- which is not as the level has them. No other fold is touched.
+local function to_level(c, fl)
+  local list = branches(c)
+  local levels = levels_of(c, list)
+  for _, f in ipairs(list) do
+    for _ = 1, #list do
+      local s, e = vim.fn.foldclosed(f.start), vim.fn.foldclosedend(f.start)
+      if s ~= f.start or not levels[s .. ":" .. e] then
+        break -- (open; or hidden in a closed fold that is not the chain's)
+      end
+      vim.cmd(("silent! %dfoldopen"):format(f.start))
+      if vim.fn.foldclosed(f.start) == s and vim.fn.foldclosedend(f.start) == e then
+        break -- (it would not open)
+      end
+    end
+  end
+  local shut = {} ---@type crease.Fold[] a fold before those inside it
+  for _, f in ipairs(list) do
+    if levels[f.start .. ":" .. f.stop] > fl then
+      shut[#shut + 1] = { start = f.start, stop = f.stop }
+    end
+  end
+  table.sort(shut, function(a, b)
+    return a.start < b.start or (a.start == b.start and a.stop > b.stop)
+  end)
+  folds.close_all(shut)
 end
 
 --- After a command that closed or opened by level, in the current
@@ -248,10 +303,10 @@ local function chains_after(st, level, at_cursor)
     local deepest = vim.fn.foldlevel(c.first)
     if at_cursor and lnum >= c.first and lnum <= c.last then
       if apart(c, list) then
-        open_branches(c, list, deepest, fl)
+        open_branches(c, list, fl)
       end
     elseif level and deepest <= fl then
-      open_branches(c, list, deepest, fl)
+      open_branches(c, list, fl)
     elseif level and apart(c, list) then
       folds.close_exact(c.first, c.last)
     end
@@ -290,10 +345,18 @@ function M.settle()
   -- (a command that closes or opens by level puts every fold of the
   -- window back to the level: a fold made of a run of branches is closed
   -- there by nobody's doing, and is none unless another window holds it.
-  -- The folds that take its place are put to the level too.)
+  -- The folds that take its place, in that chain, are put to the level.)
   local leveling = expr.folds(win) and (changed or (was == win and level))
-  if st.joins and prune(buf, st, leveling and win or nil) and leveling then
-    vim.cmd("normal! zX")
+  local dropped = st.joins and prune(buf, st, leveling and win or nil) or nil
+  if leveling and dropped then
+    for _, c in ipairs(state.chains(st)) do
+      for _, j in ipairs(dropped) do
+        if c.first <= j.s + 1 and c.last >= j.e + 1 then
+          to_level(c, fl)
+          break
+        end
+      end
+    end
   end
   if expr.folds(win) and (changed or (was == win and (level or at_cursor))) then
     chains_after(st, changed or (was == win and level), was == win and at_cursor)
@@ -357,6 +420,15 @@ function M.leftover(win, buf, first, last)
     end)
   end
   noted[#noted + 1] = of
+end
+
+--- Whether the lines first..last (1-based) are what is left of a range
+--- whose first line its neighbour holds: the fold a command that closes
+--- by level makes of a branch that is not a chain's first, a line short.
+---@return boolean
+function M.left(buf, first, last)
+  local st = state_of(buf)
+  return st ~= nil and st.levels ~= nil and left_of(st, first, last) ~= nil
 end
 
 --- Make the fold for the range at rows s..e in the window: claim its shared
