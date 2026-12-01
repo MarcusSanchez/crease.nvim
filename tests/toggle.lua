@@ -1003,6 +1003,14 @@ lib.run(function(t)
     },
     { "4:0 1..2 if a { ... | 3..5 } else { ... } | 6..10 if b { ... } else { ... }" }
   )
+  -- (the fold the plugin's key made of two branches is no fold after a
+  -- level command, which puts every fold back to the level: the chain is
+  -- as any other, and its one line opens)
+  check("two branches closed as one fold by the plugin's key, then the level changed: as any chain", {
+    chain(three, idle("zR"), 2, "zc", 4, "zc", idle("zm")),
+    chain(three, idle("zR"), 2, "zc", 4, "zc", idle("zm"), idle("zm")),
+    chain(three, idle("zR"), 2, "zc", 4, "zc", idle("zM"), 1, idle("zo")),
+  }, { "1:0 ", "1:0 " .. whole, "1:0 " })
   -- (the chain the cursor is in, and no other: one that an Ex command
   -- opened, which no key tells of, has its two fold lines still)
   check("a chain's one line opened by a key, another chain left in two by an Ex command: that one is as it was", {

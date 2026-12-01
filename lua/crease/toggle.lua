@@ -38,13 +38,15 @@ end
 
 --- Whether a fold made of a run of branches is of use still, in some
 --- window: closed, or inside a closed fold, or open for a visit only.
-local function held(buf, j)
+---@param but? integer a window that does not count
+local function held(buf, j, but)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-    local used = api.nvim_win_call(win, function()
-      local first = vim.fn.foldclosed(j.s + 1)
-      return first ~= -1 and first <= j.s + 1 and vim.fn.foldclosedend(j.s + 1) >= j.e + 1
-    end)
-    for _, v in ipairs(not used and folds.visiting and folds.visiting(win) or {}) do
+    local used = win ~= but
+      and api.nvim_win_call(win, function()
+        local first = vim.fn.foldclosed(j.s + 1)
+        return first ~= -1 and first <= j.s + 1 and vim.fn.foldclosedend(j.s + 1) >= j.e + 1
+      end)
+    for _, v in ipairs(not used and win ~= but and folds.visiting and folds.visiting(win) or {}) do
       used = used or (v.start <= j.s + 1 and v.stop >= j.e + 1)
     end
     if used then
@@ -55,10 +57,13 @@ local function held(buf, j)
 end
 
 --- Drop the folds made of a run of branches that no window holds closed
---- any more: the range each stood in the way of is a fold again.
-local function prune(buf, st)
+--- any more: the range each stood in the way of is a fold again. Whether
+--- any was dropped.
+---@param but? integer a window that does not count
+---@return boolean
+local function prune(buf, st, but)
   local kept = vim.tbl_filter(function(r)
-    return not r.joined or held(buf, r)
+    return not r.joined or held(buf, r, but)
   end, st.ranges)
   st.joins = false
   for _, r in ipairs(kept) do
@@ -68,7 +73,9 @@ local function prune(buf, st)
     st.ranges = kept
     relevel(st)
     foldupdate(buf)
+    return true
   end
+  return false
 end
 
 --- The range the lines first..last (1-based) are what is left of: they
@@ -280,8 +287,13 @@ function M.settle()
   end
   levels[win] = { buf = buf, fl = fl }
   local changed = known ~= nil and known.buf == buf and known.fl ~= fl
-  if st.joins then
-    prune(buf, st)
+  -- (a command that closes or opens by level puts every fold of the
+  -- window back to the level: a fold made of a run of branches is closed
+  -- there by nobody's doing, and is none unless another window holds it.
+  -- The folds that take its place are put to the level too.)
+  local leveling = expr.folds(win) and (changed or (was == win and level))
+  if st.joins and prune(buf, st, leveling and win or nil) and leveling then
+    vim.cmd("normal! zX")
   end
   if expr.folds(win) and (changed or (was == win and (level or at_cursor))) then
     chains_after(st, changed or (was == win and level), was == win and at_cursor)
