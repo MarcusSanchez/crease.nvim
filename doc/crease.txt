@@ -210,7 +210,8 @@ window is given back.
     still 0. Vim's default closes every fold of a file as it opens; the
     plugin closes nothing by itself but import blocks. Any other value is
     taken for yours and left alone. After that the level is yours: `zM`
-    stays `zM` when the file is read again or its filetype is set.
+    stays `zM` when the file is read again or its filetype is set, and
+    goes with the file into any other window that comes to show it.
 
     If you have set 'foldlevelstart' (to 0 or more), the plugin leaves the
     fold level to it. A modeline that asks for level 0 cannot be told from

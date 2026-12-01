@@ -86,6 +86,12 @@ end
 --- its user's (`zM` stays `zM` when the file is read again).
 local seen = {} ---@type table<integer, table<integer, true>>
 
+--- The buffers some window has been seen with. Vim hands a buffer's
+--- values to a window that comes to show it, the plugin's way of folding
+--- among them: a fold level of 0 that comes with those is its user's too
+--- (a `zM` in the window the buffer was in), and no file just opened.
+local met = {} ---@type table<integer, true>
+
 --- Whether the current window, or the buffer in it, is marked to be kept
 --- out: `w:crease_disable` or `b:crease_disable`, true or a number that
 --- is not 0.
@@ -107,6 +113,7 @@ local function give_back()
     if shown then
       shown[vim.api.nvim_get_current_buf()] = nil
     end
+    met[vim.api.nvim_get_current_buf()] = nil
   end
   returned("folds", true)
 end
@@ -212,14 +219,18 @@ end
 --- is someone's choice, and so is 'foldlevelstart', which is how Vim is
 --- told what a file's folds start as.
 ---@param anew? boolean as if the window had not shown the buffer before
-local function open(anew)
+---@param handed? boolean the window folded the plugin's way as the file came into it
+local function open(anew, handed)
   if not config.options.options.foldlevel then
     return
   end
   local win, buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
   seen[win] = seen[win] or {}
-  local first = anew or not seen[win][buf]
+  local first = anew or not (seen[win][buf] or (handed and met[buf]))
   seen[win][buf] = true
+  -- (a window Neovim makes for a moment, to load a buffer in, is no
+  -- showing of it: nobody set a fold level there)
+  met[buf] = met[buf] or vim.fn.win_gettype(win) ~= "autocmd" or nil
   if first and vim.o.foldlevelstart < 0 and vim.wo.foldlevel == 0 then
     vim.wo[0][0].foldlevel = 99
   end
@@ -235,10 +246,11 @@ end
 function M.claim(buf, how)
   for _, win in ipairs(buf and vim.fn.win_findbuf(buf) or vim.api.nvim_list_wins()) do
     vim.api.nvim_win_call(win, function()
+      local handed = ours()
       local taken = take()
       draw()
       if taken and how then
-        open(how == "anew")
+        open(how == "anew", handed)
       end
     end)
   end
@@ -359,6 +371,7 @@ function M.setup()
       for _, buffers in pairs(seen) do
         buffers[ev.buf] = nil
       end
+      met[ev.buf] = nil
       if ev.event == "BufWipeout" then
         taken[ev.buf], drawn[ev.buf] = nil, nil
         for _, wins in pairs(back) do

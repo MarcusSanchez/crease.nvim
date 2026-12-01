@@ -662,8 +662,11 @@ lib.run(function(t)
   )
   session.lua("vim.cmd('silent only')")
   -- (A window closed while a search has its folds open, and its buffer
-  -- shown afterwards in a window that never showed it. Beside it the
-  -- same with no search.)
+  -- shown afterwards in a window that never showed it, the highlighting
+  -- ended meanwhile. Beside it the same with no search: the folds are as
+  -- they were left. With the search, the folds it had open when the
+  -- window closed are open still, which is not as the window was before
+  -- the search.)
   local function closed_and_shown(search)
     fresh()
     session.lua("vim.cmd('new')")
@@ -672,13 +675,11 @@ lib.run(function(t)
     return { seen[1], seen[3], seen[5] }
   end
   check(
-    "a window closed while a search is highlighted, its buffer shown afterwards in a window new to it: as with no search",
+    "a window closed, its buffer shown afterwards in a window new to it: folded as it was left; closed while a search was highlighted, as the search had it",
     { closed_and_shown(false), closed_and_shown(true) },
     {
-      -- (every fold open in a window new to the buffer, with no search
-      -- too: it is no window of the search's, and has nothing of it)
-      { "<C-w>p: " .. all .. " | n 1", ":quit<CR>:  | n 1", ":buffer unfold.txt<CR>:  | n 3" },
-      { "<C-w>p: " .. all .. " | n 1", ":quit<CR>:  | n 1", ":buffer unfold.txt<CR>:  | n 5" },
+      { "<C-w>p: " .. all .. " | n 1", ":quit<CR>:  | n 1", ":buffer unfold.txt<CR>: " .. all .. " | n 3" },
+      { "<C-w>p: " .. all .. " | n 1", ":quit<CR>:  | n 1", ":buffer unfold.txt<CR>: 13..14 | n 5" },
     }
   )
   -- (a window split off by a call, which says so before the window it
@@ -706,10 +707,9 @@ lib.run(function(t)
     }
   )
   session.lua("vim.cmd('silent only')")
-  -- (Two windows on the buffer, and another buffer in one of them. The
-  -- buffer is in a window still, and Vim keeps nothing of its folds for
-  -- the one it left: back in it, every fold is open, with a search or
-  -- with none. The search leaves it no other.)
+  -- (Two windows on the buffer, and another buffer in one of them. Back
+  -- in it the buffer is folded as it was: with a search highlighted, the
+  -- folds of its matches open while it is, and at the end as with none.)
   local function away_and_back(search)
     fresh()
     if search then
@@ -731,12 +731,15 @@ lib.run(function(t)
         {
           "<Ignore>: " .. all .. " | n 1",
           ":enew<CR>:  | n 1",
-          ":buffer #<CR>:  | n 1",
-          "<F2>:  | n 1",
+          ":buffer #<CR>: " .. all .. " | n 1",
+          "<F2>: " .. all .. " | n 1",
         },
         all,
       },
-      { { "<Ignore>: 13..14 | n 1", ":enew<CR>:  | n 1", ":buffer #<CR>:  | n 1", "<F2>:  | n 1" }, all },
+      {
+        { "<Ignore>: 13..14 | n 1", ":enew<CR>:  | n 1", ":buffer #<CR>: 13..14 | n 1", "<F2>: " .. all .. " | n 1" },
+        all,
+      },
     }
   )
   -- (an option that says what matches, set while a search is highlighted)

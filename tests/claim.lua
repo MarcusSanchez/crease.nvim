@@ -168,6 +168,14 @@ lib.run(function(t)
   child.stop()
   write("a.lua", { "local function f(a)", "  if a then", "    return 1", "  end", "  return 2", "end" })
 
+  -- (diff mode switched on and off puts back what the window had before
+  -- it: a fold level its user set among it)
+  child = lib.child({ cwd = dir, init = setup, args = { "b.txt" } })
+  child.lua("vim.cmd('normal! zM') vim.cmd('diffthis') vim.cmd('diffoff')")
+  child.lua("return 1")
+  check("`zM`, then diff mode on and off: the folds are the plugin's again, closed still", child.lua(folding).now, shut)
+  child.stop()
+
   -- someone who sets the plugin's expression everywhere themselves
   child = lib.child({
     cwd = dir,
@@ -186,6 +194,84 @@ lib.run(function(t)
   child.lua("vim.cmd('edit c.txt') vim.cmd('bdelete b.txt') vim.cmd('edit b.txt')")
   check("a file deleted from the buffer list and opened again has its folds open", child.lua(folding).now, plugins)
   child.stop()
+
+  -- A fold level its user set goes where the buffer goes: Vim hands a
+  -- buffer's values to a window that comes to show it, and a `zM` among
+  -- them is no file just opened.
+  local level = [[
+    local out = {}
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win)), ":t")
+      local closed = vim.api.nvim_win_call(win, function()
+        return vim.fn.foldclosed(2)
+      end)
+      out[#out + 1] = ("%s %d %d"):format(name, vim.wo[win].foldlevel, closed)
+    end
+    return out
+  ]]
+  -- (with nothing kept of a file's closed folds from one session to the
+  -- next: what is closed here is closed by the level alone)
+  local function after(...)
+    local shown = lib.child({
+      cwd = dir,
+      init = "vim.o.hidden, vim.o.shiftwidth = true, 2\nrequire('crease').setup({ persist = { enabled = false } })\n",
+      args = { "b.txt" },
+    })
+    shown.lua("vim.cmd('normal! zM')")
+    for _, command in ipairs({ ... }) do
+      shown.lua("vim.cmd(...)", command)
+    end
+    local levels = shown.lua(level)
+    shown.stop()
+    return levels
+  end
+  check("`zM`, then the buffer shown in a window that had another file: closed there as in its own", {
+    after("vsplit c.txt", "buffer b.txt"),
+    after("vsplit c.txt", "sbuffer b.txt"),
+    after("tabnew c.txt", "buffer b.txt"),
+  }, {
+    { "b.txt 0 2", "b.txt 0 2" },
+    { "b.txt 0 2", "c.txt 99 -1", "b.txt 0 2" },
+    { "b.txt 0 2" },
+  })
+  check("`zM`, then one of two windows on the buffer shown another file and the buffer again: closed still", {
+    after("vsplit", "edit c.txt", "buffer b.txt"),
+  }, { { "b.txt 0 2", "b.txt 0 2" } })
+  check("`zM`, the window closed, and the buffer shown in another: closed as it was left", {
+    after("vsplit c.txt", "wincmd p", "close", "buffer b.txt"),
+  }, { { "b.txt 0 2" } })
+  check("`zM`, a split, and the file read again in one of the two: closed in both", {
+    after("split", "edit"),
+  }, { { "b.txt 0 2", "b.txt 0 2" } })
+  check("a fold level set to open them again goes with the buffer too", {
+    after("normal! zR", "vsplit c.txt", "buffer b.txt"),
+  }, { { "b.txt 1 -1", "b.txt 1 -1" } })
+  check("a buffer no window has shown comes into a second window with its folds open", {
+    after("badd c.txt", "vsplit", "buffer c.txt"),
+  }, { { "c.txt 99 -1", "b.txt 0 2" } })
+
+  -- (a file loaded out of sight, as a picker loads one for its preview:
+  -- Neovim has a window of its own for the loading, for a moment, and
+  -- that is no window the file was shown in. Also where the plugin's
+  -- expression is what every window starts with.)
+  local preview = [[
+    vim.cmd("normal! zM")
+    local buf = vim.fn.bufadd("c.txt")
+    vim.fn.bufload(buf)
+    vim.api.nvim_open_win(buf, true, { relative = "editor", row = 1, col = 1, width = 40, height = 5 })
+    return { vim.fn.expand("%:t"), vim.wo.foldlevel, vim.fn.foldclosed(2) }
+  ]]
+  local plain = "vim.o.shiftwidth = 2\nrequire('crease').setup({ persist = { enabled = false } })\n"
+  local previews = {}
+  for _, init in ipairs({ plain, ("vim.o.foldmethod = 'expr'\nvim.o.foldexpr = %q\n"):format(ours) .. plain }) do
+    child = lib.child({ cwd = dir, init = init, args = { "b.txt" } })
+    previews[#previews + 1] = child.lua(preview)
+    child.stop()
+  end
+  check("a file loaded out of sight and put into a floating window has its folds open", previews, {
+    { "c.txt", 99, -1 },
+    { "c.txt", 99, -1 },
+  })
 
   -- 'foldlevelstart' is how Vim is told what a file's folds start as
   child = lib.child({ cwd = dir, init = "vim.o.foldlevelstart = 0\n" .. setup, args = { "b.txt" } })
@@ -413,6 +499,22 @@ lib.run(function(t)
   check("a window split from it is its own window, and is taken", child.lua(way), taken)
   child.lua("vim.cmd('wincmd p') vim.cmd('let w:crease_disable = 0') vim.cmd('edit')")
   check("a mark of 0 is no mark", child.lua(way), taken)
+  child.stop()
+
+  -- (a window given back for a file, and the file taken in another window
+  -- since: when the first is taken again, what it has for the file is
+  -- what it was given back with, and no level of its user's)
+  child = lib.child({ cwd = dir, init = "vim.o.hidden = true\n" .. setup, args = { "b.txt" } })
+  child.lua("vim.cmd('let w:crease_disable = 1') vim.cmd('edit')")
+  local given = child.lua(way)
+  child.lua("vim.cmd('split') vim.cmd('edit')")
+  local beside = child.lua(way)
+  child.lua("vim.cmd('wincmd p') vim.cmd('let w:crease_disable = 0') vim.cmd('edit c.txt') vim.cmd('buffer b.txt')")
+  check("a window given back, its file taken in another since, then taken again: its folds start open", {
+    given,
+    beside,
+    child.lua(way),
+  }, { vims, taken, taken })
   child.stop()
 
   -- Vim hands a window's values on with no word to anybody: to a window
