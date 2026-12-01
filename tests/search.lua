@@ -1114,6 +1114,25 @@ lib.run(function(t)
       0,
     }
   )
+  -- and where the key that takes the next one is somebody's mapping, which
+  -- asks for that key itself, from a function of Vim's own script: what it
+  -- reads is its own, and where it then puts the cursor is no search's jump
+  session.lua("Fresh(...)", 1, 0, "gamma", true, { "top", "    been gone", "    gamma", "end" })
+  session.lua("vim.cmd('normal! 2Gzc'); vim.api.nvim_win_set_cursor(0, { 1, 0 })")
+  session.lua([[
+    vim.cmd("function! Till()\n  call search(getcharstr(), 'W')\nendfunction")
+    vim.cmd("nnoremap t <Cmd>call Till()<CR>")
+  ]])
+  session.lua("vim.api.nvim_input('tn')")
+  session.lua("return 1")
+  t.wait(60)
+  local asked = session.lua("return Seen()")
+  session.lua("vim.cmd('nunmap t'); vim.cmd('delfunction Till')")
+  check(
+    "typed: the n a mapping of t asks for, from a function of Vim's script, is no search: the fold it goes into stays closed",
+    { asked[2], asked[4], asked[6] },
+    { "2:0", 2, 0 } -- (come onto the fold's line from another: the caret is at its start)
+  )
   -- a search that moved nothing leaves nothing awaited: not for the next
   -- key (typed after it, or in one go with it), nor for a move of the
   -- cursor that no key made
