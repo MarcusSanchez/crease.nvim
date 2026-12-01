@@ -118,8 +118,10 @@ local function asked_for(typed)
     if not info then
       return false
     elseif info.func == vim._on_key then
-      local up = debug.getinfo(level + 1, "f")
-      return up ~= nil and calls[up.func] == true
+      -- (but keys a script has Vim carry out at once, taken as typed:
+      -- `vim.fn.feedkeys(keys, "xt")`, by the name it is called by)
+      local up = debug.getinfo(level + 1, "fn")
+      return up ~= nil and calls[up.func] == true and up.name ~= "feedkeys"
     end
   end
   return false

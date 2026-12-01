@@ -1465,10 +1465,11 @@ lib.run(function(t)
   -- has Vim take as typed: carried out, each of them, and told)
   session.lua([[vim.fn.execute("normal! zm")]])
   session.lua([[vim.api.nvim_feedkeys("zr", "xt", false)]])
+  session.lua([[vim.fn.feedkeys("zm", "xt")]])
   check(
     "each fold command read first by that mapping is told once, by its own key",
     session.lua("return Told"),
-    { "m", "r", "c", "o", "m", "r" }
+    { "m", "r", "c", "o", "m", "r", "m" }
   )
   -- (the same asked for by the API's own way of calling a function of
   -- Vim's)
@@ -1485,7 +1486,7 @@ lib.run(function(t)
   -- folds of all are open, so each is seen as it is come to
   fresh()
   check(
-    "CTRL-G and CTRL-T while a search is typed: every match's fold open, the cursor from match to match",
+    "CTRL-G and CTRL-T while a search is typed: no fold closes or opens as the cursor goes from match to match",
     typed("/vim", "<C-g>", "<C-g>", "<C-t>", "<CR>"),
     {
       "/vim: 13..14 | c 5",
