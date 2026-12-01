@@ -986,14 +986,23 @@ lib.run(function(t)
   -- (several at once, as a command that closes by level leaves them: every
   -- one is put right, by either way)
   local twice = { "if a {", "  x", "} else {", "  y", "}", "if b {", "  z", "} else {", "  w", "}", "after" }
+  -- (an idle moment, said: a session driven by calls has none of its own
+  -- on every Neovim. Before a level is set by a command, that the level
+  -- there was is known; after it, that the change is seen.)
+  local still = { [[vim.api.nvim_exec_autocmds("SafeState", {})]] }
   twice.served = { { 0, 1 }, { 2, 3 }, { 5, 6 }, { 7, 8 } }
   check("two branches left by one command: both are put right, when Vim is idle and as they are drawn", {
     chain(twice, idle("zM"), idle("zr")),
-    chain(twice, ex("setlocal foldlevel=1")),
+    chain(twice, still, ex("setlocal foldlevel=1"), still),
   }, {
     "1:0 1..5 if a { ... } else { ... } | 6..10 if b { ... } else { ... }",
     "1:0 1..5 if a { ... } else { ... } | 6..10 if b { ... } else { ... }",
   })
+  -- (two that no level left: closed by Ex commands, which no key tells
+  -- of, and seen at the idle moment after a fold key that changes nothing)
+  check("what is left of two branches, seen at one idle moment: both are put right", {
+    chain(twice, 11, { [[vim.cmd("4foldclose") vim.cmd("9foldclose") vim.cmd("normal! zv")]] }, still),
+  }, { "11:0 3..5 } else { ... } | 8..10 } else { ... }" })
   -- (Vim's own za on an open line closes: the branch it closes beside the
   -- other, closed, is no chain's one line opened)
   check(
@@ -1035,7 +1044,7 @@ lib.run(function(t)
   check(
     "ten chains one under the other, closed by level: the shown ones put right, and the one after them closed still",
     {
-      shut(ex("setlocal foldlevel=1")),
+      shut(still, ex("setlocal foldlevel=1"), still),
       shut(idle("zM"), idle("zr")),
     },
     { { 10, "29..35" }, { 10, "29..35" } }
