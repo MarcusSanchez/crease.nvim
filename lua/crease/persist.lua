@@ -483,10 +483,12 @@ function M.setup()
         end
       end
       if not shown then
-        -- (Shown in another window already, the file's folds are that
-        -- window's, opened and closed since they were last kept: the
-        -- window it comes into is taken up as a copy of that one's
-        -- record, as a split of it is, with what Vim hands it of them.)
+        -- (Shown in another window already, what is kept of the file is
+        -- from before the folds opened and closed there since: nothing
+        -- is closed from it. The window the file comes into is taken up
+        -- as a copy of that one's record, as a split of it is, and has
+        -- the folds Vim gives it: that window's, or its own from when
+        -- it last showed the file.)
         local win, like = vim.api.nvim_get_current_win(), nil
         for _, other in ipairs(vim.fn.win_findbuf(ev.buf)) do
           local w = windows[other]
