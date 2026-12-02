@@ -60,6 +60,7 @@ local M = {}
 ---@field sources crease.Sources
 ---@field options crease.Options
 ---@field close_imports boolean close import runs when a file opens
+---@field level_comments boolean the commands that close by level (`zm`, `zM`) close comments too; off, a comment is closed only by a key pressed on it
 ---@field persist crease.Persist
 ---@field line crease.Line
 ---@field languages table<string, crease.LanguageOption> languages added to the built-in ones or given anew, by filetype
@@ -71,6 +72,7 @@ M.defaults = {
   sources = { lsp = true, treesitter = true, indent = true },
   options = { foldexpr = true, foldlevel = true, foldtext = true },
   close_imports = true,
+  level_comments = false,
   persist = {
     enabled = true,
     dir = vim.fn.stdpath("state") .. "/crease",

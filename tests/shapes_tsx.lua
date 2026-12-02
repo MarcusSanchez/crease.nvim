@@ -275,6 +275,21 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
     s.span(21) .. " " .. s.text(20),
     "20..34 export function pick( ... ): string { ... }"
   )
+  -- (a comment the server names is closed by a key, as above, and by no
+  -- level: after every fold is closed it is open, the function under it
+  -- and the imports closed)
+  -- (an idle moment first, as after any key that is typed: this suite's
+  -- own Neovim has had none since the fold commands above)
+  vim.cmd("normal! zR")
+  vim.api.nvim_exec_autocmds("SafeState", {})
+  vim.cmd("normal! zM")
+  vim.api.nvim_exec_autocmds("SafeState", {})
+  check(
+    "every fold closed by zM: the doc comment is open still, the imports and the function closed",
+    { s.span(18), s.span(2), s.span(21) },
+    { "-1..-1", "1..5", "20..34" }
+  )
+  vim.cmd("normal! zR")
   s.shape("a switch, from its own line", 24, "24..33", "  switch (mode) { ... }")
   s.shape("a clause, which nothing closes", 26, "25..26", "    case Mode.Light: ...")
   s.shape("a clause that is a block", 28, "27..30", "    case Mode.Dark: { ... }")

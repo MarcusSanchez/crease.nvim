@@ -205,6 +205,6 @@ local function reach(start, stop)
   return false
 end
 
-M.foldupdate, M.reach, M.worked_out = foldupdate, reach, worked_out
+M.foldupdate, M.reach, M.worked_out, M.open_fresh = foldupdate, reach, worked_out, open_fresh
 
 return M

@@ -74,6 +74,9 @@ Every option is optional. The defaults: >lua
       options = { foldexpr = true, foldlevel = true, foldtext = true },
       -- close import blocks when a file opens
       close_imports = true,
+      -- whether the commands that close by level (`zm`, `zM`) close
+      -- comments too; off, a key pressed on a comment closes it
+      level_comments = false,
       -- draw a closed fold as a line of code (|crease-line|); in Go, a
       -- folded error check as the one line it is
       line = { enabled = true, go_error_check = true },
@@ -262,6 +265,16 @@ open or on its one line, with no state between: on its one line from
 the level that closes its first branch.
 And a chain's one line that the level closed, opened by `zo` or
 `za`, shows every branch open.
+A comment is closed by a key pressed on it, and by no level: closed, it
+reads as its first line does, and little says there is more of it. After
+`zm` or `zM` in Normal mode, or the level applied anew (`zx`, `zX`),
+every comment of the window is open, inside a closed fold too, but one
+that was closed before the command; `zR` and `zr` open that one as they
+open any fold. Where the level is set by an option's command and no key,
+every comment is opened. Imports are closed by a level as any fold, and
+with 'foldclose' set Vim closes a comment the cursor leaves as it does
+any other. `level_comments = true` has a level close comments as Vim
+does.
 setup() maps them to those four keys (|crease-keys|). For a mapping of your
 own they are on `require("crease.ranges")`:
 

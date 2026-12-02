@@ -1066,6 +1066,63 @@ lib.run(function(t)
     },
     { "1:0 " .. whole, "1:0 " }
   )
+  -- A comment is closed by a key pressed on it and by no fold level. A
+  -- command of Vim's own that closes by level closes every fold, as Vim
+  -- has it; when Vim is idle after it every comment is open again, in a
+  -- closed fold too, but one that was closed before the command.
+  local noted = { "// a note", "// of two lines", "fn f() {", "  // inside,", "  // two more", "  x", "}", "after" }
+  noted.served = { { 0, 1, "comment" }, { 2, 5 }, { 3, 4, "comment" } }
+  local body = "3..7 fn f() { ... }"
+  check("every fold closed by zM: the comment is open, the function closed; and typed", {
+    chain(noted, idle("zM")),
+    chain(noted, "zM"),
+  }, { "1:0 " .. body, "1:0 " .. body })
+  check("then the function opened: the comment inside it is open", {
+    chain(noted, idle("zM"), 3, idle("zo")),
+  }, { "3:0 " })
+  check("zm from every fold open, once and twice: no comment closed either time", {
+    chain(noted, idle("zR"), idle("zm")),
+    chain(noted, idle("zR"), idle("zm"), idle("zm")),
+  }, { "1:0 ", "1:0 " .. body })
+  check("zM where the level is 0 already, and the level applied anew by zX: the comments open still", {
+    chain(noted, idle("zM"), idle("zM")),
+    chain(noted, idle("zM"), idle("zX")),
+  }, { "1:0 " .. body, "1:0 " .. body })
+  check("a comment closed by a key before zM is closed after it, one inside the function too; zR opens it", {
+    chain(noted, 1, "zc", idle("zM")),
+    chain(noted, 4, "zc", idle("zM"), 3, idle("zo")),
+    chain(noted, 1, "zc", idle("zM"), idle("zR")),
+  }, { "1:0 1..2 // a note ... | " .. body, "3:0 4..5 // inside, ...", "1:0 " })
+  -- (no key tells of it before it is carried out: what was closed by a
+  -- key is not known, and every comment is opened)
+  check("a fold level set by an option's command: every comment open, one closed by a key before it too", {
+    chain(noted, 1, "zc", { "vim.wo.foldlevel = 0 vim.api.nvim_exec_autocmds('SafeState', {})" }),
+  }, { "1:0 " .. body })
+  -- (What was closed is noted for the window the key was read in, and
+  -- waits for Vim to be idle in that window: a mapping that goes on to
+  -- another window, a command over every window.)
+  local away = "vim.cmd('normal! zM') vim.cmd('wincmd w') vim.api.nvim_exec_autocmds('SafeState', {})"
+  local back = "vim.cmd('wincmd w') vim.api.nvim_exec_autocmds('SafeState', {})"
+  check("zM and then another window before Vim is idle: back in the first, a comment closed by a key is closed still", {
+    chain(noted, { "vim.cmd('split')" }, 1, "zc", { away }, { back }),
+    chain(noted, { "vim.cmd('split')" }, idle("zM"), { away }, { back }),
+  }, { "1:0 1..2 // a note ... | " .. body, "1:0 " .. body })
+  -- (the note is of the first of them, where two are read before Vim is
+  -- idle: what the first one closed was not closed before)
+  check("two level commands in one breath: no comment the first closed is taken for one closed before", {
+    chain(noted, { "vim.cmd('normal! zMzr') vim.api.nvim_exec_autocmds('SafeState', {})" }),
+    chain(noted, { "vim.cmd('normal! zMzM') vim.api.nvim_exec_autocmds('SafeState', {})" }),
+  }, { "1:0 ", "1:0 " .. body })
+  local imported = { "import a", "import b", "fn f() {", "  x", "}", "after" }
+  imported.served = { { 0, 1, "imports" }, { 2, 3 } }
+  check("imports are closed by a level as any fold", {
+    chain(imported, idle("zM")),
+  }, { "1:0 1..2 import ... | 3..5 fn f() { ... }" })
+  session.lua("require('crease').setup({ persist = { enabled = false }, level_comments = true })")
+  check("with `level_comments` on, a level closes comments as Vim does", {
+    chain(noted, idle("zM")),
+  }, { "1:0 1..2 // a note ... | " .. body })
+  session.lua("require('crease').setup({ persist = { enabled = false } })")
   -- (the chain the cursor is in, and no other: one that an Ex command
   -- opened, which no key tells of, has its two fold lines still)
   check("a chain's one line opened by a key, another chain left in two by an Ex command: that one is as it was", {

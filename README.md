@@ -78,6 +78,9 @@ require("crease").setup({
   options = { foldexpr = true, foldlevel = true, foldtext = true },
   -- close import blocks when a file opens
   close_imports = true,
+  -- whether `zm` and `zM` close comments too; off, a key pressed on a
+  -- comment closes it
+  level_comments = false,
   -- draw a closed fold as a line of code; in Go, a folded error check as
   -- the one line it is
   line = { enabled = true, go_error_check = true },

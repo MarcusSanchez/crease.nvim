@@ -3,6 +3,7 @@
 local M = {}
 
 local api = vim.api
+local config = require("crease.config")
 local folds = require("crease.folds")
 local expr = require("crease.expr")
 local state = require("crease.state")
@@ -164,12 +165,38 @@ local opened = false
 --- The keys after `z` that apply 'foldlevel' anew and leave it as it is.
 local by_level = { x = true, X = true }
 
+--- The keys after `z` that close or open by level, those two among them.
+local to_a_level = { m = true, M = true, r = true, R = true, x = true, X = true }
+
+--- The folds that were closed in a window as one of those was read there,
+--- each as "first:last", with the buffer they are of: a comment among
+--- them was closed before the command, by a key pressed on it. Kept
+--- until Vim is idle in that window (the keys may go on to another), and
+--- of the first such command where several are read before that.
+local before = {} ---@type table<integer, { buf: integer, closed: table<string, true> }>
+
 --- Told of such a command as it is read, before it is carried out.
 ---@param win integer
 ---@param key? string the key after its `z`
 function M.read(win, key)
   stirred = win
   leveled = leveled or by_level[key] == true
+  local buf = api.nvim_win_get_buf(win)
+  local st = states[buf]
+  -- (only where the buffer's folds are known: a note made before they
+  -- are would wait, and open what was closed since)
+  if to_a_level[key] and not before[win] and st and st.levels and not config.options.level_comments then
+    local closed = {}
+    for _, r in ipairs(st.ranges) do
+      if r.kind == "comment" then
+        for _, f in ipairs(folds.closed(win, true)) do
+          closed[f.start .. ":" .. f.stop] = true
+        end
+        break
+      end
+    end
+    before[win] = { buf = buf, closed = closed }
+  end
   -- (one fold opened at the cursor: by `zo`, and by `za` on a closed fold)
   opened = key == "o"
   if key == "a" then
@@ -313,6 +340,25 @@ local function chains_after(st, level, at_cursor)
   end
 end
 
+--- After a command that closed or opened by level, in the current
+--- window: every comment is open, in a closed fold too (that one is
+--- opened for it, and closed as it was), but those of `held`. A comment
+--- is closed by a key pressed on it, and by no level: what it hides
+--- reads as the comment's first line does, and nothing says it is more.
+---@param st crease.State
+---@param held? table<string, true> the folds closed before the command
+local function comments_open(st, buf, held)
+  local open = {} ---@type { [1]: integer, [2]: integer }[]
+  for _, r in ipairs(st.ranges) do
+    if r.kind == "comment" and not (held and held[(r.s + 1) .. ":" .. (r.e + 1)]) then
+      open[#open + 1] = { r.s + 1, r.e + 1 }
+    end
+  end
+  if #open > 0 then
+    windows.open_fresh(open, 1, api.nvim_buf_line_count(buf))
+  end
+end
+
 --- When Vim is idle: a fold made of a run of branches that has been
 --- opened is gone, as soon as it is (the toggle would drop it at its next
 --- call; until then the commands that close by level would count it).
@@ -330,13 +376,13 @@ function M.settle()
   if not (st and st.levels and api.nvim_get_mode().mode == "n") then
     return
   end
-  local was, level, at_cursor = stirred, leveled, opened
-  stirred, leveled, opened = nil, false, false
+  local was, level, at_cursor, noted = stirred, leveled, opened, before[win]
+  stirred, leveled, opened, before[win] = nil, false, false, nil
   local known, fl = levels[win], vim.wo[win].foldlevel
   if not known then
     for other in pairs(levels) do -- (a window that is no more)
       if not api.nvim_win_is_valid(other) then
-        levels[other] = nil
+        levels[other], before[other] = nil, nil
       end
     end
   end
@@ -360,6 +406,13 @@ function M.settle()
   end
   if expr.folds(win) and (changed or (was == win and (level or at_cursor))) then
     chains_after(st, changed or (was == win and level), was == win and at_cursor)
+  end
+  -- (a level key counts by itself: `zM` closes every fold where the
+  -- level is 0 already. A level changed with no key read, by an option's
+  -- command, leaves nothing to tell what was closed before it.)
+  noted = noted and noted.buf == buf and noted.closed or nil
+  if not config.options.level_comments and expr.folds(win) and (changed or noted) then
+    comments_open(st, buf, noted)
   end
   if was == win and expr.folds(win) then
     local list, l, lines = {}, vim.fn.line("w0"), api.nvim_buf_line_count(buf)
