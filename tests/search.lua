@@ -199,6 +199,102 @@ lib.run(function(t)
   check("and leaving closes it, and the fold inside it", left, { 2, 3 })
   vim.cmd("silent bwipeout!")
 
+  -- (The same where the answer has a fold over the cursor that the visit
+  -- did not have open, the fold closed by hand with every level open, and
+  -- at fold level 0: the match is in view, and the visited fold is closed
+  -- when the cursor has left. Beside each the same file with no search.
+  -- What the answer puts INSIDE the visited fold is open at the end, as
+  -- Vim made it in a fold that was open then; with no search it is so
+  -- at any level but 0, where it is closed with the fold round it.)
+  local visited = server.ranges
+  local function answered(name, search, closing)
+    server.ranges = standin.ranges({ { 1, 4 }, { 2, 3 } })
+    server.held = true
+    vim.fn.writefile({ "a", "    b", "    c", "    d 2", "    e", "g" }, name)
+    vim.cmd.edit(name)
+    vim.cmd(closing)
+    assert(
+      vim.fn.foldclosedend(2) == 5 and not require("crease.ranges").has(0),
+      "the file is not folded by indentation"
+    )
+    vim.api.nvim_win_set_cursor(0, { 1, 0 })
+    if search then
+      key("/d 2$<CR>")
+      vim.wait(200, function()
+        return vim.fn.foldclosed(4) == -1
+      end, 10)
+    end
+    local seen = { line(), vim.fn.foldclosed(4) }
+    server.held = false
+    server.release()
+    vim.wait(2000, function()
+      return require("crease.ranges").has(0)
+    end, 5)
+    t.wait(50)
+    vim.list_extend(seen, { require("crease.ranges").has(0), line(), vim.fn.foldclosed(4) })
+    key("gg")
+    vim.api.nvim_exec_autocmds("CursorMoved", {})
+    seen[#seen + 1] = vim.fn.foldclosed(2) .. ".." .. vim.fn.foldclosedend(2)
+    vim.cmd("normal! 2Gzo")
+    seen[#seen + 1] = vim.fn.foldclosed(4) .. ".." .. vim.fn.foldclosedend(4)
+    vim.cmd("silent bwipeout!")
+    return seen
+  end
+  check(
+    "the first answer during a visit, a fold of it round the cursor: the match in view, the visited fold closed on leaving",
+    {
+      answered("plain9.sfx", false, "normal! zR2Gzc"),
+      answered("level9.sfx", true, "normal! zR2Gzc"),
+      answered("plain.sfx", false, "normal! zM"),
+      answered("level.sfx", true, "normal! zM"),
+    },
+    {
+      { 1, 2, true, 1, 2, "2..5", "-1..-1" },
+      { 4, -1, true, 4, -1, "2..5", "-1..-1" },
+      { 1, 2, true, 1, 2, "2..5", "3..4" },
+      { 4, -1, true, 4, -1, "2..5", "-1..-1" },
+    }
+  )
+  -- (where the answer's folds are of other lines than the folds the
+  -- visit opened: the match stays in view)
+  server.ranges = standin.ranges({ { 1, 7 }, { 3, 5 } })
+  server.held = true
+  vim.fn.writefile({
+    "package x",
+    "func f() {",
+    "    a := 1",
+    "    if a > 0 {",
+    "        b := 2",
+    "        target()",
+    "    }",
+    "    c := 3",
+    "}",
+    "end",
+  }, "other.sfx")
+  vim.cmd.edit("other.sfx")
+  vim.cmd("normal! zM")
+  assert(not require("crease.ranges").has(0), "the server has answered")
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  key("/target<CR>")
+  vim.wait(200, function()
+    return vim.fn.foldclosed(6) == -1
+  end, 10)
+  local shown = { line(), vim.fn.foldclosed(6) }
+  server.held = false
+  server.release()
+  vim.wait(2000, function()
+    return require("crease.ranges").has(0)
+  end, 5)
+  t.wait(50)
+  check("the first answer during a visit, its folds of other lines than the visit's: the match is in view still", {
+    shown,
+    require("crease.ranges").has(0),
+    line(),
+    vim.fn.foldclosed(6),
+  }, { { 6, -1 }, true, 6, -1 })
+  vim.cmd("silent bwipeout!")
+  server.ranges = visited
+
   -- Two folds side by side inside one closed fold, a match in each: each
   -- is open while the cursor is in it, the one around them for as long as
   -- the cursor is in either, and all three are closed when it has left.

@@ -695,6 +695,58 @@ lib.run(function(t)
   )
   session.lua("vim.o.shiftwidth = 4")
 
+  -- (What the user has open, and where the cursor is, when the first
+  -- answer comes during a highlighted search. A file of its own, folded
+  -- by indentation until the answer, which is held back.)
+  local function held(lines, rows, name)
+    session.typed("<Esc>")
+    session.lua(
+      [[
+      local lines, rows, name = ...
+      vim.cmd("silent only | silent %bwipeout!")
+      vim.cmd("nohlsearch")
+      vim.fn.setreg("/", "")
+      require("crease").setup({ persist = { enabled = false } })
+      local standin = dofile(Here .. "/server.lua")
+      Server = Server or standin.new()
+      Server.ranges = standin.ranges(rows)
+      Server.held = true
+      vim.fn.writefile(lines, name)
+      vim.cmd.edit(name)
+      Server.attach(vim.api.nvim_get_current_buf())
+      vim.cmd("normal! zM")
+      vim.api.nvim_win_set_cursor(0, { 1, 0 })
+    ]],
+      lines,
+      rows,
+      name
+    )
+  end
+  held(
+    { "top", "fn one", "    a", "        x1", "        x2", "    b", "        y1", "        y2 vim", "    c", "end" },
+    { { 2, 8 }, { 3, 4 }, { 6, 7 } },
+    "hand.txt"
+  )
+  local hand = typed("/vim<CR>", "4G", "zo")
+  session.lua("Released()")
+  check(
+    "a fold opened by hand inside a fold the search has open, then the server's first answer: open still, the cursor's line in view",
+    { hand[3], session.lua("return { require('crease.ranges').has(0), vim.fn.foldclosed(4) }") },
+    { "zo:  | n 4", { true, -1 } }
+  )
+  held(
+    { "top", "fn one", "    a", "    b {", "    c", "    d }", "    e vim", "    f", "end" },
+    { { 2, 7 }, { 3, 4 } },
+    "new.txt"
+  )
+  local off = typed("/vim<CR>", "kk")
+  session.lua("Released()")
+  check(
+    "the cursor on a line with no match, a fold of the first answer round it: not closed over the cursor",
+    { off[2], session.lua("return { require('crease.ranges').has(0), vim.fn.foldclosed(5) }") },
+    { "kk:  | n 5", { true, -1 } }
+  )
+
   session.typed("<Esc>")
   -- (and from first to last the session has said nothing else: a search
   -- that goes round the end of the file, a pattern that is not found and
