@@ -932,7 +932,14 @@ local function arrive()
   -- it. (The column it is heading for is 0 to Vim, for a cursor in a
   -- closed fold.)
   local within = was ~= nil and was.buf == buf and was.start == start
-  if cur[1] > start or within then
+  local want = vim.fn.winsaveview().curswant
+  -- (A jump that opens no fold has put the cursor on a place of the
+  -- fold's first line: a call, a search a script makes. Vim has such a
+  -- cursor heading for column 0, where one brought by a line move is on
+  -- the column it was heading for all along, and is on column 0 if that
+  -- is 0.)
+  local jumped = want == 0 and cur[2] > 0
+  if cur[1] > start or within or jumped then
     -- below the fold's first line only the caret's own placements put the
     -- cursor (Esc moving it back a column after an insert there): the
     -- cell standing for that position, when there is one
@@ -943,7 +950,6 @@ local function arrive()
       end
     end
   end
-  local want = vim.fn.winsaveview().curswant
   local target = nearest(cells, cell_in(cells, want), -1) or nearest(cells, 1, 1)
   if target then
     place(win, buf, start, stop, cells, target, want)

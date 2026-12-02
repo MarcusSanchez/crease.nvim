@@ -1262,7 +1262,7 @@ lib.run(function(t)
   check(
     "typed: the n a mapping of t asks for, from a function of Vim's script, is no search: the fold it goes into stays closed",
     { asked[2], asked[4], asked[6] },
-    { "2:0", 2, 0 } -- (come onto the fold's line from another: the caret is at its start)
+    { "2:7", 2, 0 } -- (the caret on the place it found, on the fold's line)
   )
   -- a search that moved nothing leaves nothing awaited: not for the next
   -- key (typed after it, or in one go with it), nor for a move of the

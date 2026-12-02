@@ -199,5 +199,28 @@ lib.run(function(t)
     "4:8 open 4..5 4..5"
   )
   check("the session has nothing to say for itself", session.messages(), "")
+  -- Brought onto a place of a closed fold's first line by a jump that
+  -- opens no fold (a call, a function of Vim's, a mark gone to by a
+  -- command that is no key): the caret is on that place. Vim has such a
+  -- cursor heading for the fold line's first column; one brought by a
+  -- line move is on the column it was heading for all along.
+  session.typed("<Esc>")
+  session.lua([[Served({ "top", "fn one(a) {", "  body", "}", "end" }, { { 1, 2 } }, "jump.txt")]])
+  session.lua("vim.api.nvim_buf_set_mark(0, 'a', 2, 3, {})")
+  local function landed(...)
+    typed("gg0")
+    typed(...)
+    return at(2)
+  end
+  check("the cursor put on a place of a closed fold's first line, from another line: the caret on that place", {
+    landed(":lua vim.api.nvim_win_set_cursor(0, { 2, 3 })<CR>"),
+    landed(":call cursor(2, 4)<CR>"),
+    landed(":call search('one')<CR>"),
+    landed(":normal! `a<CR>"),
+  }, { "2:3 2..4", "2:3 2..4", "2:3 2..4", "2:3 2..4" })
+  check("come onto it by a line move: on the column it was heading for, as ever", {
+    landed("4|", "j"),
+    landed("j"),
+  }, { "2:3 2..4", "2:0 2..4" })
   session.stop()
 end)

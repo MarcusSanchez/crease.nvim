@@ -377,17 +377,21 @@ lib.run(function(t)
   for i, keys in ipairs(reach) do
     own[i] = counted(keys)
   end
-  check("typed: a counted w from two lines above a closed fold is the caret's motion, not Vim's own", {
-    vim.deep_equal(by_default, by_hand),
-    not vim.deep_equal(by_default, own),
-    by_default,
-    own,
-  }, {
-    true,
-    true,
-    { "3:4 fold 3", "5:2 fold 3", "5:2 fold 3" }, -- (3w: the first word of the fold line as it is drawn)
-    { "3:0 fold 3", "5:2 fold 3", "5:2 fold 3" }, -- (Vim's own leaves the cursor at the fold's first column)
-  })
+  -- (Vim's own key comes to the same places: the caret arrives on the
+  -- word of the fold line that the key found)
+  check(
+    "typed: a counted w from two lines above a closed fold: the caret's motion, by default as by hand; Vim's own key to the same places",
+    {
+      vim.deep_equal(by_default, by_hand),
+      by_default,
+      own,
+    },
+    {
+      true,
+      { "3:4 fold 3", "5:2 fold 3", "5:2 fold 3" }, -- (3w: the first word of the fold line as it is drawn)
+      { "3:4 fold 3", "5:2 fold 3", "5:2 fold 3" },
+    }
+  )
   session.stop()
 
   -- What was asked for is what is mapped, however the key is written.
