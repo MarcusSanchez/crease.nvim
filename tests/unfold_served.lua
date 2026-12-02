@@ -728,6 +728,7 @@ lib.run(function(t)
     "hand.txt"
   )
   local hand = typed("/vim<CR>", "4G", "zo")
+  session.lua([[assert(not require("crease.ranges").has(0), "the server has answered before it was let")]])
   session.lua("Released()")
   check(
     "a fold opened by hand inside a fold the search has open, then the server's first answer: open still, the cursor's line in view",
@@ -740,6 +741,7 @@ lib.run(function(t)
     "new.txt"
   )
   local off = typed("/vim<CR>", "kk")
+  session.lua([[assert(not require("crease.ranges").has(0), "the server has answered before it was let")]])
   session.lua("Released()")
   check(
     "the cursor on a line with no match, a fold of the first answer round it: not closed over the cursor",

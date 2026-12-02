@@ -349,14 +349,18 @@ lib.run(function(t)
   local function counted(keys)
     session.lua("vim.api.nvim_input('<Esc>')")
     session.lua("return 1")
-    session.lua([[
+    session.lua(
+      [[
       vim.cmd("silent bwipeout!")
-      vim.fn.writefile({ "one two", "three", "    a b", "    c", "end" }, "far.txt")
+      vim.fn.writefile({ "one two", "three", "    a b", "    c", "end", "last" }, "far.txt")
       vim.cmd.edit("far.txt")
       vim.cmd("normal! zR")
       vim.cmd("normal! 3Gzc")
-      vim.api.nvim_win_set_cursor(0, { 1, 0 })
-    ]])
+      vim.api.nvim_win_set_cursor(0, { ... })
+    ]],
+      keys:find("b") and 6 or 1,
+      0
+    )
     session.lua("vim.api.nvim_input(...)", keys)
     session.lua("return 1")
     t.wait(40)
@@ -364,23 +368,28 @@ lib.run(function(t)
       "local c = vim.api.nvim_win_get_cursor(0) return c[1] .. ':' .. c[2] .. ' fold ' .. vim.fn.foldclosed(3)"
     )
   end
-  local reach = { "3w", "5w", "6w" }
+  local reach = { "3w", "5w", "6w", "2b" }
   local by_default, by_hand, own = {}, {}, {}
   for i, keys in ipairs(reach) do
     by_default[i] = counted(keys)
   end
   session.lua([[vim.keymap.set("n", "w", function() require("crease.caret").motion("w") end)]])
+  session.lua([[vim.keymap.set("n", "b", function() require("crease.caret").motion("b") end)]])
   for i, keys in ipairs(reach) do
     by_hand[i] = counted(keys)
   end
   session.lua([[vim.keymap.del("n", "w")]])
+  session.lua([[vim.keymap.del("n", "b")]])
   for i, keys in ipairs(reach) do
     own[i] = counted(keys)
   end
-  -- (Vim's own key comes to the same places: the caret arrives on the
-  -- word of the fold line that the key found)
+  -- (Forwards Vim's own key comes to the same places: the caret arrives on
+  -- the word of the fold line that the key found. Backwards from two
+  -- lines under the fold it does not: the caret's motion steps onto the
+  -- dots, which opens what they hide, and Vim's own leaves the fold
+  -- closed.)
   check(
-    "typed: a counted w from two lines above a closed fold: the caret's motion, by default as by hand; Vim's own key to the same places",
+    "typed: a counted w from two lines above a closed fold, a counted b from two lines under it: the caret's motion, by default as by hand; Vim's own b leaves the fold closed",
     {
       vim.deep_equal(by_default, by_hand),
       by_default,
@@ -388,8 +397,8 @@ lib.run(function(t)
     },
     {
       true,
-      { "3:4 fold 3", "5:2 fold 3", "5:2 fold 3" }, -- (3w: the first word of the fold line as it is drawn)
-      { "3:4 fold 3", "5:2 fold 3", "5:2 fold 3" },
+      { "3:4 fold 3", "6:0 fold 3", "6:3 fold 3", "4:4 fold -1" }, -- (3w: the first word of the fold line as it is drawn)
+      { "3:4 fold 3", "6:0 fold 3", "6:3 fold 3", "3:0 fold 3" },
     }
   )
   session.stop()

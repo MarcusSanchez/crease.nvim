@@ -1126,6 +1126,61 @@ lib.run(function(t)
     edited[5],
     edited[6],
   }, { -1, 5, 0 })
+  -- (closed by a call from another window, the cursor gone from it first;
+  -- and with the text changed in the fold in the same breath, no idle
+  -- moment between: a visit the text was changed in, left open)
+  local function closed_from_elsewhere(change)
+    session.lua("Fresh(...)", 1, 0)
+    session.lua("vim.cmd('new') vim.cmd('wincmd p')")
+    session.lua("vim.api.nvim_input(...)", "/gamma<CR>")
+    session.lua("return 1")
+    t.wait(60)
+    session.lua(
+      [[
+      local visited = vim.api.nvim_get_current_win()
+      if ... then
+        vim.cmd("normal! x")
+      end
+      vim.cmd("wincmd p")
+      vim.api.nvim_win_close(visited, false)
+    ]],
+      change
+    )
+    session.lua("vim.api.nvim_input(...)", ":buffer typed.txt<CR>")
+    session.lua("return 1")
+    t.wait(60)
+    local seen = session.lua("return Seen()")
+    session.lua("vim.cmd('silent only')")
+    return { seen[4], seen[5], seen[6] }
+  end
+  check(
+    "typed: a window with a visited fold open closed by a call from another: the fold closed; the text changed in it just before: open",
+    { closed_from_elsewhere(false), closed_from_elsewhere(true) },
+    { { 2, 5, 0 }, { -1, 5, 0 } }
+  )
+  -- (a visit that opened a fold and one inside it: the inner one is
+  -- closed first, or it could not be closed at all)
+  session.lua("Fresh(...)", 1, 0, "", true, { "top", "    a", "        deep", "        gamma", "    b", "end", "" })
+  session.lua("vim.cmd('normal! 3Gzc') vim.cmd('normal! 2Gzc') vim.api.nvim_win_set_cursor(0, { 1, 0 })")
+  session.lua("vim.cmd('new') vim.cmd('wincmd p')")
+  for _, k in ipairs({ "/gamma<CR>", ":quit<CR>", ":buffer typed.txt<CR>" }) do
+    session.lua("vim.api.nvim_input(...)", k)
+    session.lua("return 1")
+    t.wait(60)
+  end
+  local nested = session.lua([[
+    local out = { vim.fn.foldclosed(2), vim.fn.foldclosedend(2) }
+    vim.cmd("normal! 2Gzo")
+    out[3], out[4] = vim.fn.foldclosed(3), vim.fn.foldclosedend(3)
+    return out
+  ]])
+  session.lua("vim.cmd('silent only')")
+  check(
+    "typed: a window closed with a fold and the one inside it open for a visit: both closed again",
+    nested,
+    { 2, 5, 3, 4 }
+  )
+  session.lua("vim.o.hidden = false")
   local given_up = typing({ "/three", "<Esc>" }, 5, 4)
   local failed = typing("n", 5, 0, "zzz")
   local said = session.messages()

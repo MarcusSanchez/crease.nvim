@@ -240,6 +240,18 @@ lib.run(function(t)
   check("`zM`, the window closed, and the buffer shown in another: closed as it was left", {
     after("vsplit c.txt", "wincmd p", "close", "buffer b.txt"),
   }, { { "b.txt 0 2" } })
+  check("`zM`, the file's own window shown another file, then the file in a split of that: closed as it was left", {
+    after("edit c.txt", "vsplit", "buffer b.txt"),
+  }, { { "b.txt 0 2", "c.txt 99 -1" } })
+  -- (what the windows that show it have now is what it is: left at 0 in
+  -- one that shows another file since, open in one that shows it still)
+  check(
+    "`zM`, opened again in a split, the first window shown another file: in a third it is open, as where it is shown",
+    {
+      after("split", "normal! zR", "wincmd p", "edit c.txt", "vsplit", "buffer b.txt"),
+    },
+    { { "b.txt 1 -1", "b.txt 99 -1", "c.txt 99 -1" } }
+  )
   check("`zM`, a split, and the file read again in one of the two: closed in both", {
     after("split", "edit"),
   }, { { "b.txt 0 2", "b.txt 0 2" } })
