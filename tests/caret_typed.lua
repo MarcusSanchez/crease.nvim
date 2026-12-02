@@ -207,20 +207,55 @@ lib.run(function(t)
   session.typed("<Esc>")
   session.lua([[Served({ "top", "fn one(a) {", "  body", "}", "end" }, { { 1, 2 } }, "jump.txt")]])
   session.lua("vim.api.nvim_buf_set_mark(0, 'a', 2, 3, {})")
+  -- (where the cursor is, the fold the second line is in, and the cell of
+  -- the fold line the caret is drawn on)
+  session.lua([[
+    function Landed()
+      local st = require("crease.caret").state(vim.api.nvim_get_current_win())
+      return At(2) .. " cell " .. (st and st.cell or "none")
+    end
+  ]])
   local function landed(...)
     typed("gg0")
     typed(...)
-    return at(2)
+    return session.lua("return Landed()")
   end
+  -- (the mark is gone to with its own column wanted: there before as now)
   check("the cursor put on a place of a closed fold's first line, from another line: the caret on that place", {
     landed(":lua vim.api.nvim_win_set_cursor(0, { 2, 3 })<CR>"),
     landed(":call cursor(2, 4)<CR>"),
     landed(":call search('one')<CR>"),
     landed(":normal! `a<CR>"),
-  }, { "2:3 2..4", "2:3 2..4", "2:3 2..4", "2:3 2..4" })
+  }, { "2:3 2..4 cell 4", "2:3 2..4 cell 4", "2:3 2..4 cell 4", "2:3 2..4 cell 4" })
+  -- (from the end of a line the column wanted is the last: the fold
+  -- line's own last character, which is its closing line's)
   check("come onto it by a line move: on the column it was heading for, as ever", {
     landed("4|", "j"),
     landed("j"),
-  }, { "2:3 2..4", "2:0 2..4" })
+    landed("$", "j"),
+  }, { "2:3 2..4 cell 4", "2:0 2..4 cell 1", "4:0 2..4 cell 17" })
+  -- A fold line that begins with a tab. `+`, Enter and `-` put the cursor
+  -- on a line's first character that is no blank, and the caret is there;
+  -- a line move with no column wanted is on the line's first cell.
+  session.lua([[Served({ "top of the file", "\tfn one(a) {", "\t\tbody", "\t}", "end" }, { { 1, 2 } }, "jump_in.txt")]])
+  check("onto an indented fold line by +, Enter and -: the caret on its first character that is no blank", {
+    landed("+"),
+    landed("<CR>"),
+    landed("5G", "-"),
+  }, { "2:1 2..4 cell 9", "2:1 2..4 cell 9", "2:1 2..4 cell 9" })
+  check("onto it by a call: on the place; by a line move with no column wanted: on its first cell", {
+    landed(":call cursor(2, 5)<CR>"),
+    landed("j"),
+  }, { "2:4 2..4 cell 12", "2:0 2..4 cell 1" })
+  -- (In a window scrolled sideways Vim has a cursor that a jump put into
+  -- a closed fold heading for the window's first column, which is not 0.)
+  typed(":set nowrap<CR>")
+  check("in a window scrolled sideways: a jump lands the caret on its place, a line move on the column wanted", {
+    landed("3zl", ":call cursor(2, 8)<CR>"),
+    landed("3zl", ":lua vim.api.nvim_win_set_cursor(0, { 2, 7 })<CR>"),
+    landed("3zl", "j"),
+  }, { "2:7 2..4 cell 15", "2:7 2..4 cell 15", "2:0 2..4 cell 4" })
+  typed(":set wrap<CR>")
+  check("and the session has nothing to say for itself still", session.messages(), "")
   session.stop()
 end)

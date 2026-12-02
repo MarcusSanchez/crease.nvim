@@ -932,13 +932,15 @@ local function arrive()
   -- it. (The column it is heading for is 0 to Vim, for a cursor in a
   -- closed fold.)
   local within = was ~= nil and was.buf == buf and was.start == start
-  local want = vim.fn.winsaveview().curswant
+  local view = vim.fn.winsaveview()
+  local want = view.curswant
   -- (A jump that opens no fold has put the cursor on a place of the
-  -- fold's first line: a call, a search a script makes. Vim has such a
-  -- cursor heading for column 0, where one brought by a line move is on
-  -- the column it was heading for all along, and is on column 0 if that
-  -- is 0.)
-  local jumped = want == 0 and cur[2] > 0
+  -- fold's first line: a call, a search a script makes, `+`. Vim has such
+  -- a cursor heading for the column it draws a cursor in a closed fold
+  -- on, the window's first: 0, unless the window is scrolled sideways.
+  -- One brought by a line move is on the column it was heading for all
+  -- along, and is on column 0 if that is 0.)
+  local jumped = want == view.leftcol and cur[2] > 0
   if cur[1] > start or within or jumped then
     -- below the fold's first line only the caret's own placements put the
     -- cursor (Esc moving it back a column after an insert there): the

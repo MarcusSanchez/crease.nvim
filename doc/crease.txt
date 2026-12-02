@@ -652,6 +652,10 @@ cursor (a hover, a jump to a definition) acts on what the caret is on.
 The caret shows when the cursor comes onto a closed fold, and the keys that
 move along a line move it along the fold line: setup() maps them
 (|crease-keys|), each to `require("crease.caret").motion(key)`.
+Come onto by a line move (`j`, `k`), the caret is on the column the cursor
+was heading for, as on any line. Where the cursor is put on a place of the
+fold's first line and the fold stays closed (a script's call, `+`), the
+caret is on that place.
 
 `h`, `l`, the arrows, Backspace and Space step along the fold line a
 character at a time, and go on to the next line where 'whichwrap' lets them.
