@@ -154,12 +154,23 @@ languages.go = {
 -- (javascript and javascriptreact; typescriptreact is parsed as tsx).
 ---@type table<string, crease.Supplement>
 local supplements = {}
--- The typescript server reports JSX elements inconsistently (a `<Hero ... />`
--- gets a range, the `<script ... />` beside it none): elements, fragments
--- (elements with an empty name), self-closing elements, and opening tags
--- that wrap (the attribute list on its own).
-local jsx = { nodes = "[(jsx_element) (jsx_self_closing_element) (jsx_opening_element)] @e" }
-supplements.tsx, supplements.javascript = jsx, jsx
+-- The typescript server has one range for a function, whatever its head:
+-- the parameters, and the body of whatever has parameters (a function, a
+-- method, an arrow function, by any name the parser has for it), so that
+-- a wrapped signature folds as parameters + body like Go's.
+local heads = "(formal_parameters) @e (_ parameters: (formal_parameters) body: (statement_block) @e)"
+-- And a return type that wraps, between the two. (Not asked of the
+-- javascript parser, which knows no return type: a query that names what
+-- a parser does not know finds nothing at all.)
+local typed = heads .. " (_ parameters: (formal_parameters) return_type: (_) @e)"
+-- It reports JSX elements inconsistently (a `<Hero ... />` gets a range,
+-- the `<script ... />` beside it none): elements, fragments (elements
+-- with an empty name), self-closing elements, and opening tags that wrap
+-- (the attribute list on its own).
+local elements = "[(jsx_element) (jsx_self_closing_element) (jsx_opening_element)] @e "
+supplements.tsx = { nodes = elements .. typed }
+supplements.javascript = { nodes = elements .. heads }
+supplements.typescript = { nodes = typed }
 -- Gleam's server folds only top-level declarations, and a wrapped
 -- signature from its `)` line: every bracketed region, the function (so
 -- a wrapped signature folds as parameters + body like Go's), blocks,

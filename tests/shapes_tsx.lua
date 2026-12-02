@@ -264,11 +264,16 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
   s.shape("an interface", 8, "7..10", "interface Props { ... }")
   s.shape("an enum", 13, "12..15", "enum Mode { ... }")
   s.shape("a doc comment", 18, "17..19", "/** ... */")
-  s.shape(
-    "a function with wrapped parameters, which this server folds as one",
-    21,
-    "20..34",
-    "export function pick( ... ): string { ... }"
+  -- (the server has one range for a function and none for its parameters:
+  -- those, and the body from the line they end on, are the syntax tree's)
+  s.shape("a function's wrapped parameters, apart from its body", 21, "20..23", "export function pick( ... ): string {")
+  s.shape("its body, from the line the parameters end on", 23, "23..34", "): string { ... }")
+  vim.cmd("normal! 21G")
+  ranges.toggle()
+  check(
+    "the parameters folded over the folded body: the function on one line",
+    s.span(21) .. " " .. s.text(20),
+    "20..34 export function pick( ... ): string { ... }"
   )
   s.shape("a switch, from its own line", 24, "24..33", "  switch (mode) { ... }")
   s.shape("a clause, which nothing closes", 26, "25..26", "    case Mode.Light: ...")
@@ -339,6 +344,193 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
   end
   check("every fold line of the file stands for what is in the buffer", wrong, {})
   done(buf, "more.tsx")
+
+  -- A function's head that wraps: its parameters fold apart from its
+  -- body, and each ` ... ` a fold line shows is one press of the key.
+  buf = file("heads.tsx", {
+    "export async function wrappedReturn(", -- 1
+    "  id: string,", --                        2
+    "  retries: number,", --                   3
+    "): Promise<{", --                         4
+    "  ok: boolean;", --                       5
+    "  value: string;", --                     6
+    "}> {", --                                 7
+    "  const value = id.repeat(retries);", --  8
+    "  return { ok: true, value };", --        9
+    "}", --                                   10
+    "", --                                    11
+    "export function destructured({", --      12
+    "  items,", --                            13
+    "  open,", --                             14
+    "}: {", --                                15
+    "  items: string[];", --                  16
+    "  open: boolean;", --                    17
+    "}) {", --                                18
+    "  const count = items.length;", --       19
+    "  return open ? count : 0;", --          20
+    "}", --                                   21
+    "", --                                    22
+    "export const arrow = (", --              23
+    "  title: string,", --                    24
+    "  count: number,", --                    25
+    "): string => {", --                      26
+    "  const label = title.trim();", --       27
+    "  return label + count;", --             28
+    "};", --                                  29
+  })
+  s.shape(
+    "wrapped parameters before a return type that wraps too",
+    2,
+    "1..4",
+    "export async function wrappedReturn( ... ): Promise<{"
+  )
+  s.shape("the return type alone", 5, "4..7", "): Promise<{ ... }> {")
+  s.shape("the body alone, from the line the return type ends on", 8, "7..10", "}> { ... }")
+  vim.cmd("normal! 5G")
+  ranges.toggle()
+  vim.cmd("normal! 2G")
+  ranges.toggle()
+  check(
+    "the body, the return type, the parameters, one press each: the function on one line",
+    s.span(2) .. " " .. s.text(1),
+    "1..10 export async function wrappedReturn( ... ): Promise<{ ... }> { ... }"
+  )
+  s.shape(
+    "parameters taken apart in the brackets, from the server",
+    13,
+    "12..15",
+    "export function destructured({ ... }: {"
+  )
+  s.shape("their type written out", 16, "15..18", "}: { ... }) {")
+  s.shape("and the body alone after both", 19, "18..21", "}) { ... }")
+  s.shape("an arrow function's wrapped parameters", 24, "23..26", "export const arrow = ( ... ): string => {")
+  s.shape("its body", 27, "26..29", "): string => { ... };")
+  wrong = {}
+  for _, r in ipairs(ranges.ranges(0)) do
+    for _, w in ipairs(unsound(buf, r[1], r[2])) do
+      wrong[#wrong + 1] = r[1] .. ".." .. r[2] .. ": " .. w
+    end
+  end
+  check("every fold line of that file stands for what is in the buffer", wrong, {})
+  done(buf, "heads.tsx")
+
+  -- the same in a file of TypeScript, whose parser is another
+  if vim.treesitter.language.add("typescript") then
+    buf = file("heads.ts", {
+      "export class Service {", --                   1
+      "  constructor(", --                           2
+      "    private readonly name: string,", --       3
+      "    private readonly size: number,", --       4
+      "  ) {}", --                                   5
+      "", --                                         6
+      "  run(", --                                   7
+      "    input: string,", --                       8
+      "    times: number,", --                       9
+      "  ): string {", --                           10
+      "    const out = input.repeat(times);", --    11
+      "    return this.name + out + this.size;", -- 12
+      "  }", --                                     13
+      "}", --                                       14
+      "", --                                        15
+      "export interface Api {", --                  16
+      "  fetch(", --                                17
+      "    url: string,", --                        18
+      "    retries: number,", --                    19
+      "  ): Promise<string>;", --                   20
+      "  name: string;", --                         21
+      "}", --                                       22
+      "", --                                        23
+      "export type Handler = (", --                 24
+      "  event: string,", --                        25
+      "  payload: unknown,", --                     26
+      ") => void;", --                              27
+      "", --                                        28
+      "const list = [1, 2, 3].map(", --             29
+      "  (", --                                     30
+      "    value,", --                              31
+      "    index,", --                              32
+      "  ) => {", --                                33
+      "    const doubled = value * 2;", --          34
+      "    return doubled + index;", --             35
+      "  },", --                                    36
+      ");", --                                      37
+      "", --                                        38
+      "export async function prom(", --             39
+      "  a: number,", --                            40
+      "): Promise<", --                             41
+      "  Array<string>", --                         42
+      "> {", --                                     43
+      "  return [String(a)];", --                   44
+      "}", --                                       45
+      "", --                                        46
+      "export function either(", --                 47
+      "  a: number,", --                            48
+      "):", --                                      49
+      "  | string", --                              50
+      "  | number {", --                            51
+      "  return a;", --                             52
+      "}", --                                       53
+    })
+    s.shape("a constructor with nothing in its body: one fold", 3, "2..5", "  constructor( ... ) {}")
+    s.shape("a method's wrapped parameters", 8, "7..10", "  run( ... ): string {")
+    s.shape("a method's body", 11, "10..13", "  ): string { ... }")
+    s.shape(
+      "the parameters of a method an interface names, which had no fold",
+      18,
+      "17..20",
+      "  fetch( ... ): Promise<string>;"
+    )
+    s.shape("the parameters of a function's type", 25, "24..27", "export type Handler = ( ... ) => void;")
+    s.shape("a callback's wrapped parameters", 31, "30..33", "  ( ... ) => {")
+    s.shape("a callback's body", 34, "33..36", "  ) => { ... },")
+    -- (a return type that wraps and is nothing the server has a fold
+    -- for: a fold of its own between the parameters and the body)
+    s.shape(
+      "wrapped parameters before a return type in angle brackets",
+      40,
+      "39..41",
+      "export async function prom( ... ): Promise<"
+    )
+    s.shape("that return type alone", 42, "41..43", "): Promise< ... > {")
+    s.shape("the body after it", 44, "43..45", "> { ... }")
+    vim.cmd("normal! 42G")
+    ranges.toggle()
+    vim.cmd("normal! 40G")
+    ranges.toggle()
+    check(
+      "the three, one press each: the function on one line",
+      s.span(40) .. " " .. s.text(39),
+      "39..45 export async function prom( ... ): Promise< ... > { ... }"
+    )
+    s.shape(
+      "a return type of alternatives, one to a line: the parameters alone",
+      48,
+      "47..49",
+      "export function either( ... ):"
+    )
+    s.shape("the alternatives alone", 50, "49..51", "): ...")
+    done(buf, "heads.ts")
+  else
+    t.log("NOTE no treesitter parser for typescript: its shapes are not tried")
+  end
+
+  -- and in JavaScript
+  buf = file("heads.js", {
+    "export function wrapped(", --      1
+    "  title,", --                      2
+    "  count,", --                      3
+    ") {", --                           4
+    "  const label = title.trim();", -- 5
+    "  return label + count;", --       6
+    "}", --                             7
+  })
+  if pcall(vim.treesitter.get_parser, buf) then
+    s.shape("wrapped parameters in JavaScript", 2, "1..4", "export function wrapped( ... ) {")
+    s.shape("the body under them", 5, "4..7", ") { ... }")
+  else
+    t.log("NOTE no treesitter parser for javascript: its shapes are not tried")
+  end
+  done(buf, "heads.js")
 
   --- The folds of the current buffer that do not close on their own lines,
   --- by the toggle's own path.

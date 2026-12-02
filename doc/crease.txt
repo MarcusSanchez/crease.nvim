@@ -419,7 +419,11 @@ knows them for a few:
   and the plugin puts the closer inside the fold: for that it has to know
   a closing word when it meets one.
 - The regions treesitter is to add where a server names too few: JSX
-  elements (the parsers `tsx` and `javascript`); the preprocessor's
+  elements (the parsers `tsx` and `javascript`); a function's parameters
+  and its body, each a fold of its own where the head wraps (`typescript`,
+  `tsx` and `javascript`: `function f( ... ): string {` over the body, or
+  `): string { ... }` under the parameters), and between them a return
+  type that wraps (`typescript` and `tsx`); the preprocessor's
   conditionals, runs of `#include` and each case of a `switch` (`c` and
   `cpp`: `case 0: ...`); the sections of a class, `public:` and its like
   with the members under each (`cpp`: `private: ...`); and the bracketed

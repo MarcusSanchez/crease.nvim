@@ -68,7 +68,28 @@ lib.run(function(t)
   }, { true, true, "(field_declaration_list (access_specifier) @e)", nil, true })
   local tsx = supplement("tsx")
   t.check("tsx: JSX elements, and no runs", { tsx.nodes:find("jsx_element", 1, true) ~= nil, tsx.runs }, { true })
-  t.check("javascript is tsx", supplement("javascript") == tsx, true)
+  -- (a function's parameters and its body in all three; a return type
+  -- where there are types: the javascript parser has no name for one)
+  local function has(parser, what)
+    return supplement(parser).nodes:find(what, 1, true) ~= nil
+  end
+  t.check("javascript: the elements and a function's head, and no return type", {
+    has("javascript", "jsx_element"),
+    has("javascript", "(formal_parameters) @e"),
+    has("javascript", "body: (statement_block) @e"),
+    has("javascript", "return_type"),
+  }, { true, true, true, false })
+  t.check("tsx: a function's head, its return type too", {
+    has("tsx", "(formal_parameters) @e"),
+    has("tsx", "body: (statement_block) @e"),
+    has("tsx", "return_type: (_) @e"),
+  }, { true, true, true })
+  t.check("typescript: a function's head and its return type, and no elements", {
+    has("typescript", "(formal_parameters) @e"),
+    has("typescript", "body: (statement_block) @e"),
+    has("typescript", "return_type: (_) @e"),
+    has("typescript", "jsx_element"),
+  }, { true, true, true, false })
   t.check("gleam: its bracketed regions", supplement("gleam").nodes:find("(function_parameters)", 1, true) ~= nil, true)
   t.check("a parser with nothing to add", { supplement("go"), supplement("lua") }, {})
   t.check("no parser, nothing to add", supplement(nil), nil)

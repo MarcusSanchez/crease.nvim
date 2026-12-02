@@ -69,7 +69,7 @@ lib.suite({}, function(t)
     vim.cmd("normal! zR")
     return failed
   end
-  for _, parser in ipairs({ "tsx", "javascript", "gleam", "c", "cpp" }) do
+  for _, parser in ipairs({ "tsx", "javascript", "typescript", "gleam", "c", "cpp" }) do
     local spec = languages.supplement(parser)
     if spec and vim.treesitter.language.add(parser) then
       check(parser .. ": the queries are ones its parser knows", {
