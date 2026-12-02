@@ -1103,16 +1103,59 @@ lib.run(function(t)
   -- another window, a command over every window.)
   local away = "vim.cmd('normal! zM') vim.cmd('wincmd w') vim.api.nvim_exec_autocmds('SafeState', {})"
   local back = "vim.cmd('wincmd w') vim.api.nvim_exec_autocmds('SafeState', {})"
-  check("zM and then another window before Vim is idle: back in the first, a comment closed by a key is closed still", {
-    chain(noted, { "vim.cmd('split')" }, 1, "zc", { away }, { back }),
-    chain(noted, { "vim.cmd('split')" }, idle("zM"), { away }, { back }),
-  }, { "1:0 1..2 // a note ... | " .. body, "1:0 " .. body })
+  check(
+    "zM and then another window before Vim is idle: back in the first, a comment closed by a key is closed still, and the others open",
+    {
+      chain(noted, { "vim.cmd('split')" }, 1, "zc", { away }, { back }),
+      chain(noted, { "vim.cmd('split')" }, idle("zM"), { away }, { back }),
+    },
+    { "1:0 1..2 // a note ... | " .. body, "1:0 " .. body }
+  )
   -- (the note is of the first of them, where two are read before Vim is
   -- idle: what the first one closed was not closed before)
   check("two level commands in one breath: no comment the first closed is taken for one closed before", {
     chain(noted, { "vim.cmd('normal! zMzr') vim.api.nvim_exec_autocmds('SafeState', {})" }),
     chain(noted, { "vim.cmd('normal! zMzM') vim.api.nvim_exec_autocmds('SafeState', {})" }),
   }, { "1:0 ", "1:0 " .. body })
+  -- (The same with the keys really typed: the note is made as a key is
+  -- read, and a typed key is read another way than one a command runs.)
+  check("typed: a comment closed by a key before zM is closed after it, one inside the function too", {
+    chain(noted, 1, "zc", "zM"),
+    chain(noted, 4, "zc", "zM", 3, "zo"),
+  }, { "1:0 1..2 // a note ... | " .. body, "3:0 4..5 // inside, ..." })
+  check("typed: zM where the level is 0 already, and zX: the comments open still", {
+    chain(noted, "zM", "zM"),
+    chain(noted, "zM", "zX"),
+  }, { "1:0 " .. body, "1:0 " .. body })
+  -- (every key that closes or opens by level: after `zr`, and after `zm`
+  -- from where the level leaves it be, one closed by a key is closed)
+  check("a comment closed by a key in the function, then zM and zr, or zm from every fold open: closed still", {
+    chain(noted, 4, "zc", idle("zM"), idle("zr")),
+    chain(noted, idle("zR"), 4, "zc", idle("zm")),
+  }, { "4:0 4..5 // inside, ...", "4:0 4..5 // inside, ..." })
+  -- (what is closed inside a closed fold is noted too: it is not in sight)
+  check("a comment closed by a key inside a function closed by one, then zM and the function opened: closed still", {
+    chain(noted, 4, "zc", 3, "zc", idle("zM"), 3, idle("zo")),
+  }, { "3:0 4..5 // inside, ..." })
+  -- (a note is of one buffer's lines: another file come into the window
+  -- before Vim is idle is not held to it)
+  local other = [[
+    vim.fn.writefile(vim.api.nvim_buf_get_lines(0, 0, -1, false), "other.txt")
+    vim.cmd("edit other.txt")
+    Server.attach(vim.api.nvim_get_current_buf())
+    vim.wait(2000, function()
+      return require("crease.ranges").has(0)
+    end, 5)
+    vim.cmd("normal! zR")
+  ]]
+  local swapped = "vim.cmd('normal! zM') vim.cmd('buffer other.txt') vim.api.nvim_exec_autocmds('SafeState', {})"
+  check(
+    "zM read, then another file in the window before Vim is idle: a comment closed by a key in that file is closed still",
+    {
+      chain(noted, { other }, 1, "zc", { "vim.cmd('buffer served.txt')" }, "j", { swapped }),
+    },
+    { "1:0 1..2 // a note ..." }
+  )
   local imported = { "import a", "import b", "fn f() {", "  x", "}", "after" }
   imported.served = { { 0, 1, "imports" }, { 2, 3 } }
   check("imports are closed by a level as any fold", {

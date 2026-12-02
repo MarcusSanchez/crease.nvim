@@ -76,6 +76,8 @@ lib.suite({}, function(t)
         spec.nodes == nil or pcall(vim.treesitter.query.parse, parser, spec.nodes),
         spec.runs == nil or pcall(vim.treesitter.query.parse, parser, spec.runs.query),
       }, { true, true })
+    elseif spec then
+      t.skip("no " .. parser .. " parser: its queries are not tried")
     end
   end
 

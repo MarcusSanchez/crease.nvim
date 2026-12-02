@@ -392,6 +392,14 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
     "  const label = title.trim();", --       27
     "  return label + count;", --             28
     "};", --                                  29
+    "", --                                    30
+    "export async function prom(", --         31
+    "  a: number,", --                        32
+    "): Promise<", --                         33
+    "  Array<string>", --                     34
+    "> {", --                                 35
+    "  return [String(a)];", --               36
+    "}", --                                   37
   })
   s.shape(
     "wrapped parameters before a return type that wraps too",
@@ -419,6 +427,16 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
   s.shape("their type written out", 16, "15..18", "}: { ... }) {")
   s.shape("and the body alone after both", 19, "18..21", "}) { ... }")
   s.shape("an arrow function's wrapped parameters", 24, "23..26", "export const arrow = ( ... ): string => {")
+  -- (a return type the server has no fold for: the syntax tree's, in a
+  -- file of TSX as in one of TypeScript)
+  s.shape(
+    "wrapped parameters before a return type in angle brackets",
+    32,
+    "31..33",
+    "export async function prom( ... ): Promise<"
+  )
+  s.shape("that return type alone", 34, "33..35", "): Promise< ... > {")
+  s.shape("the body after it", 36, "35..37", "> { ... }")
   s.shape("its body", 27, "26..29", "): string => { ... };")
   wrong = {}
   for _, r in ipairs(ranges.ranges(0)) do
@@ -526,7 +544,7 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
     s.shape("the alternatives alone", 50, "49..51", "): ...")
     done(buf, "heads.ts")
   else
-    t.log("NOTE no treesitter parser for typescript: its shapes are not tried")
+    t.skip("no treesitter parser for typescript: its shapes are not tried")
   end
 
   -- and in JavaScript
@@ -539,11 +557,11 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
     "  return label + count;", --       6
     "}", --                             7
   })
-  if pcall(vim.treesitter.get_parser, buf) then
+  if vim.treesitter.language.add("javascript") then
     s.shape("wrapped parameters in JavaScript", 2, "1..4", "export function wrapped( ... ) {")
     s.shape("the body under them", 5, "4..7", ") { ... }")
   else
-    t.log("NOTE no treesitter parser for javascript: its shapes are not tried")
+    t.skip("no treesitter parser for javascript: its shapes are not tried")
   end
   done(buf, "heads.js")
 
