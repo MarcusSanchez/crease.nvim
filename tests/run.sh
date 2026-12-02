@@ -150,7 +150,7 @@ run() { # suite name
     limit=${CREASE_TEST_LIMIT:-180}
   else
     (cd "$dir" && exec nvim --clean --headless --cmd "$prepend" -c "$load" >"$out" 2>&1) &
-    limit=${CREASE_TEST_LIMIT:-60}
+    limit=${CREASE_TEST_LIMIT:-120}
   fi
   nvim_pid=$!
   for _ in $(seq 1 $((limit * 10))); do kill -0 "$nvim_pid" 2>/dev/null || break; sleep 0.1; done

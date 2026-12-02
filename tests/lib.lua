@@ -323,7 +323,27 @@ function M.run(body, deadline)
   end
   local function start()
     vim.defer_fn(function()
-      finish(("ERROR: not finished after %d seconds"):format((deadline or 50000) / 1000))
+      -- Where the suite stands as the deadline is seen, innermost first,
+      -- by file and line. That is the wait it is in, or the first one
+      -- after a call that let no event in: a deadline is not seen inside
+      -- a call into a child Neovim, nor in any other that blocks (one
+      -- that never comes back is the runner's to end). Listed are the
+      -- files of Lua on the stack, by name: the suite's and this one.
+      local at, suites = {}, false
+      for level = 2, 60 do
+        local info = debug.getinfo(level, "Sl")
+        if not info or #at == 6 then
+          break
+        elseif info.source:find("%.lua$") and info.currentline > 0 then
+          local file = info.source:match("[^/]*$")
+          suites = suites or file ~= "lib.lua"
+          at[#at + 1] = file .. ":" .. info.currentline
+        end
+      end
+      -- (none of the suite's own: its body has returned, and what is left
+      -- is the closing of what it started)
+      local where = suites and (", seen at " .. table.concat(at, " < ")) or ", seen after its body had returned"
+      finish(("ERROR: not finished after %d seconds%s"):format((deadline or 50000) / 1000, where))
     end, deadline or 50000)
     local ok, err = pcall(body, t)
     -- a child Neovim still running is stopped, and judged like one stopped

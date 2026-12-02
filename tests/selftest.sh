@@ -35,7 +35,7 @@ for tool in nvim bash dirname mktemp seq sleep grep sed awk head cp mkdir rm pgr
 done
 
 export CREASE_TEST_SUITES="$here/selftest"
-export CREASE_TEST_PLAIN="pass fail error empty syntax nobody twice prints callback late leave deadline spin spin_child spin_grandchild leave_grandchild after_grandchild skip skip_part breaks silenced silenced_short silenced_mods silent_raise silent_child own_dirs wait needs_bench child_noisy child_session child_session_said child_status child_left child_spin child_kept child_expected child_unfailing child_other own_kept"
+export CREASE_TEST_PLAIN="pass fail error empty syntax nobody twice prints callback late leave deadline returned spin spin_child spin_grandchild leave_grandchild after_grandchild skip skip_part breaks silenced silenced_short silenced_mods silent_raise silent_child own_dirs wait needs_bench child_noisy child_session child_session_said child_status child_left child_spin child_kept child_expected child_unfailing child_other own_kept"
 export CREASE_TEST_BENCH="b_plain b_write b_zread b_unknown b_server"
 unset CREASE_TEST_NO_SKIP CREASE_TEST_LIMIT
 ok=0 bad=0
@@ -118,7 +118,12 @@ expect "a failure due just after the last step" 1 "FAIL due just after the last 
 runner leave
 expect "an error while Neovim quits" 1 "Neovim did not quit cleanly" "0 passed, 1 failed"
 runner deadline
-expect "a suite past its own deadline" 1 "ERROR: not finished after 1 seconds" "0 passed, 1 failed"
+expect "a suite past its own deadline" 1 "ERROR: not finished after 1 seconds, seen at " "0 passed, 1 failed"
+shaped() { grep -qE -- "$1" <<< "$output"; }
+check "which says where it stands, innermost first: the wait, the suite's two lines, the body's call" \
+  shaped '^ERROR: not finished after 1 seconds, seen at lib\.lua:[0-9]+ < deadline\.lua:5 < deadline\.lua:7 < lib\.lua:[0-9]+$'
+runner returned
+expect "one past its deadline in a call that lets nothing in, and back from its body since" 1 "ERROR: not finished after 1 seconds, seen after its body had returned" "0 passed, 1 failed"
 runner breaks
 expect "line breaks in a name and a value forge nothing" 0 'a name\nDONE\nERROR: forged' "1 passed, 0 failed, 0 skipped"
 runner silenced
