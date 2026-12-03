@@ -1077,6 +1077,18 @@ lib.run(function(t)
     chain(noted, idle("zM")),
     chain(noted, "zM"),
   }, { "1:0 " .. body, "1:0 " .. body })
+  -- (every comment of the window's buffer, those below what it shows too)
+  local tall = { "fn f() {", "  x", "}" }
+  for n = 1, 60 do
+    tall[#tall + 1] = "filler " .. n
+  end
+  vim.list_extend(tall, { "// a note", "// of two lines", "after" })
+  tall.served = { { 0, 2 }, { 63, 64, "comment" } }
+  check(
+    "a comment far below what the window shows is open after zM as well",
+    chain(tall, idle("zM")),
+    "1:0 1..3 fn f() { ... }"
+  )
   check("then the function opened: the comment inside it is open", {
     chain(noted, idle("zM"), 3, idle("zo")),
   }, { "3:0 " })

@@ -266,6 +266,27 @@ lib.run(function(t)
     { "{ return err }", "CreaseEllipsis", nil, nil, nil, error_over }
   )
 
+  -- (a buffer Vim's own syntax colours, no syntax tree: the closer of a
+  -- bracket in mid-line has that bracket's colour, with or without a
+  -- diagnostic on the bracket)
+  vim.cmd("syntax on")
+  local json = file("json", { "[1, {", '  "x": 1', "}]", "2" })
+  vim.bo[json].syntax = "json"
+  local function closing()
+    for _, c in ipairs(chunks(1, 3)) do
+      if c[1] == "]" and c[3] == 3 then
+        return c[6] or c[2]
+      end
+    end
+  end
+  local coloured = closing()
+  diagnosed(json, { { 1, 0, 1, 1 } })
+  check("coloured by Vim's syntax: a closer keeps its bracket's colour where a diagnostic is on the bracket", {
+    coloured ~= nil and coloured ~= "CreaseText" and coloured ~= "CreaseEllipsis",
+    closing() == coloured,
+  }, { true, true })
+  diagnosed(json, {})
+
   -- what has diagnostics underlined ---------------------------------------------------------------
 
   vim.api.nvim_set_current_buf(lua)

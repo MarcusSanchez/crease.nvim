@@ -36,6 +36,7 @@ local made = 0
 ---@field of string that buffer, how often its diagnostics have changed, and which of its sources are switched on
 ---@field signs table<integer, crease.signs.Sign> by the first line of the fold
 ---@field none table<string, true> the closed folds seen to hide no sign, each "first:last"
+---@field tick integer? the buffer's changedtick when those were seen
 
 local shown = {} ---@type table<integer, crease.signs.Shown>
 
@@ -191,7 +192,8 @@ end
 local function stands(buf, first, sign)
   local from = sign.from
   local at = api.nvim_buf_get_extmark_by_id(buf, from[1], from[2], { details = true })
-  return at[1] ~= nil and at[1] >= first and at[1] < sign.last and look(at[3]) == from[3]
+  -- (one whose text was deleted is kept by Neovim and drawn no more)
+  return at[1] ~= nil and at[1] >= first and at[1] < sign.last and not at[3].invalid and look(at[3]) == from[3]
 end
 
 --- Put a window's signs right: each closed fold it shows has the sign of
@@ -229,6 +231,12 @@ local function refresh(win)
   end
   local now = was or { buf = buf, of = of, signs = {}, none = {} }
   shown[win] = now
+  -- (the text is another: the lines of a fold seen to hide none may be
+  -- another fold's now. A sign is held against Neovim's own each time.)
+  local tick = api.nvim_buf_get_changedtick(buf)
+  if now.tick ~= tick then
+    now.tick, now.none = tick, {}
+  end
   local seen = {}
   for _, fold in ipairs(expr.folds(win) and in_sight(win) or {}) do
     local first, last = fold[1], fold[2]
@@ -293,10 +301,19 @@ function M.setup()
   -- (a window that is not the current one scrolls too: the mouse's wheel
   -- over it, a window bound to another. The event is for one window and
   -- tells of every one that scrolled.)
+  -- (It tells of "all" of them as well, which is no window; and 0 is
+  -- whichever window is current, not one of its own.)
   on("WinScrolled", nil, function(ev)
-    local scrolled = { [tonumber(ev.match) or 0] = true }
+    local scrolled = {}
+    local function told(id)
+      local win = tonumber(id)
+      if win and win > 0 then
+        scrolled[win] = true
+      end
+    end
+    told(ev.match)
     for id in pairs(vim.v.event) do
-      scrolled[tonumber(id) or 0] = true
+      told(id)
     end
     for win in pairs(scrolled) do
       refresh(win)

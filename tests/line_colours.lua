@@ -149,6 +149,14 @@ lib.run(function(t)
     piece(built, "f"),
   }, { "@keyword.lua CreaseTestCurl", { "CreaseTestThrough", 1, 6 }, { "CreaseTestPlainTerminal", 1, 15 } })
   vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+  vim.api.nvim_set_hl(0, "CreaseTestGui", { underline = true, cterm = {} })
+  vim.api.nvim_buf_set_extmark(lua, ns, 0, 0, { end_col = 5, hl_group = "CreaseTestGui", priority = 200 })
+  check("an underline that is none in a terminal of 256 colours is one all the same", {
+    vim.api.nvim_get_hl(0, { name = "CreaseTestGui" }).cterm == nil
+      or next(vim.api.nvim_get_hl(0, { name = "CreaseTestGui" }).cterm) == nil,
+    chunks(1, 3)[1][2],
+  }, { true, "CreaseTestGui" })
+  vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
   local others = {}
   for _, kind in ipairs({ "underdouble", "underdotted", "underdashed" }) do
     vim.api.nvim_set_hl(0, "CreaseTestKind", { [kind] = true })

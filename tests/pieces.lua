@@ -36,6 +36,16 @@ return function(buf, first, last, built)
       if not (c[6] or ""):match("^DiagnosticUnderline%a+ CreaseEllipsis$") then
         fault(index, "is the dots apart from their blanks, and nothing is under them", c)
       end
+      -- (and then a diagnostic is in the fold's lines, by Neovim's own list of them)
+      local any = false
+      for _, d in ipairs(vim.diagnostic.get(buf)) do
+        any = any or (d.lnum + 1 <= last and (d.end_lnum or d.lnum) + 1 >= first)
+      end
+      if not any then
+        fault(index, "is underlined as for a diagnostic, and the fold has none", c)
+      end
+    elseif (text == " ... " or text == " ...") and c[6] then
+      fault(index, "is the dots with their blanks, and something is laid under them", c)
     elseif not (text == " ... " or text == " ..." or text == " " or text:match("^{ return .* }$")) then
       -- (what has no place is the dots, a blank for a line break, or Go's
       -- error check in one piece)

@@ -148,6 +148,17 @@ lib.run(function(t)
   }, { {}, "E " })
   diagnosed(buf, { { 1, 0, 1, 3, severity.WARN }, { 2, 2, 2, 5, severity.WARN } })
   check("one as bad as what is hidden: none added", signs(win), {})
+  diagnosed(buf, { { 1, 0, 1, 3, severity.HINT }, { 1, 4, 1, 5, severity.ERROR }, { 2, 2, 2, 5, severity.WARN } })
+  local lesser_first = signs(win)
+  diagnosed(buf, { { 1, 0, 1, 3, severity.ERROR }, { 1, 4, 1, 5, severity.HINT }, { 2, 2, 2, 5, severity.WARN } })
+  check(
+    "the first line has two of its own, a lesser and a worse: it is the worse one that counts, whichever comes first",
+    {
+      lesser_first,
+      signs(win),
+    },
+    { {}, {} }
+  )
   diagnosed(buf, { { 1, 0, 1, 3, severity.WARN }, { 2, 2, 2, 5, severity.ERROR } })
   check("a lesser one than what is hidden: the worse is added over it, and is the one drawn", {
     signs(win, true),
@@ -415,6 +426,17 @@ lib.run(function(t)
     signs(win),
   }, { true, { "41 E DiagnosticSignError" } })
   vim.cmd("close")
+  api.nvim_win_set_cursor(win, { 41, 0 })
+  idle()
+  -- (what the event tells of is not all windows: "all" among them, a word and no window)
+  local had = { #spaces(), marks() }
+  api.nvim_exec_autocmds("WinScrolled", { pattern = "all" })
+  api.nvim_exec_autocmds("WinScrolled", { pattern = "0" })
+  check("a scroll's event names what is no window: nothing is made of it, no namespace and no second sign", {
+    had[2] ~= "",
+    #spaces() == had[1],
+    marks() == had[2],
+  }, { true, true, true })
   api.nvim_win_set_cursor(win, { 1, 0 })
   idle()
 
@@ -480,6 +502,48 @@ lib.run(function(t)
     signs(win),
     stray,
   }, { 1, { "1 E DiagnosticSignError" }, 0 })
+  vim.cmd("buffer " .. clean)
+  idle()
+
+  -- an edit under a fold seen to hide none ----------------------------------------------------------
+
+  -- (folds from the syntax tree, which follow the text: a function is
+  -- deleted and the next one stands on its lines)
+  vim.cmd.edit(vim.fn.fnameescape(s.dir .. "/moved.lua"))
+  local moved = api.nvim_get_current_buf()
+  api.nvim_buf_set_lines(moved, 0, -1, false, {
+    "local function a()",
+    "  local x = 1",
+    "  return x",
+    "end",
+    "",
+    "local function b()",
+    "  local y = 2",
+    "  return y",
+    "end",
+  })
+  vim.wo.signcolumn = "yes"
+  vim.wait(2000, function()
+    vim.cmd("normal! zx")
+    return vim.fn.foldlevel(2) > 0
+  end, 50)
+  diagnosed(moved, { { 7, 8, 7, 9 } })
+  vim.cmd("normal! zRggzc")
+  idle()
+  local first_fold = { vim.fn.foldclosed(1), vim.fn.foldclosedend(1), signs(win) }
+  vim.cmd("silent normal! dddd")
+  vim.wait(2000, function()
+    vim.cmd("normal! zx")
+    return vim.fn.foldlevel(2) > 0
+  end, 50)
+  vim.cmd("normal! zRggzc")
+  idle()
+  check("a fold that hid no sign is deleted and one that hides a sign stands on the same lines: it has its sign", {
+    first_fold,
+    { vim.fn.getline(1), vim.fn.foldclosed(1), vim.fn.foldclosedend(1) },
+    signs(win),
+  }, { { 1, 4, {} }, { "local function b()", 1, 4 }, { "1 E DiagnosticSignError" } })
+  vim.cmd("bwipeout!")
   vim.cmd("buffer " .. clean)
   idle()
 

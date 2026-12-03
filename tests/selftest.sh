@@ -125,6 +125,14 @@ check "which says where it stands, innermost first: the wait, the suite's two li
 runner returned
 expect "one past its deadline in a call that lets nothing in, and back from its body since" 1 "ERROR: not finished after 1 seconds, seen after its body had returned" "0 passed, 1 failed"
 runner breaks
+roomy() { # the runner's limit for a suite of either kind is longer than the longest deadline a suite gives itself
+  local longest shortest
+  longest=$(grep -hoE '^end, [0-9]+\)' "$here"/*.lua | grep -oE '[0-9]+' | sort -n | tail -1)
+  shortest=$(grep -oE 'limit=\$\{CREASE_TEST_LIMIT:-[0-9]+\}' "$runner" | grep -oE '[0-9]+\}' | grep -oE '[0-9]+' | sort -n | head -1)
+  [[ -n $longest && -n $shortest && $((shortest * 1000)) -gt $longest ]]
+}
+check "the runner waits longer for a suite than the longest deadline a suite gives itself" roomy
+
 expect "line breaks in a name and a value forge nothing" 0 'a name\nDONE\nERROR: forged' "1 passed, 0 failed, 0 skipped"
 runner silenced
 expect "a suite that silences errors" 1 "the suite silences errors" "0 passed, 1 failed"
