@@ -30,6 +30,12 @@ return function(buf, first, last, built)
         fault(index, "stands before the piece drawn before it", c)
       end
       line, col = lnum, at + #raw
+    elseif text == "..." then
+      -- (the dots by themselves, their blanks pieces of their own: only
+      -- where a diagnostic's underline is under them)
+      if not (c[6] or ""):match("^DiagnosticUnderline%a+ CreaseEllipsis$") then
+        fault(index, "is the dots apart from their blanks, and nothing is under them", c)
+      end
     elseif not (text == " ... " or text == " ..." or text == " " or text:match("^{ return .* }$")) then
       -- (what has no place is the dots, a blank for a line break, or Go's
       -- error check in one piece)

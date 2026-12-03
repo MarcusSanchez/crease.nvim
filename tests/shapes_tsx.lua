@@ -80,6 +80,15 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
   -- the closing tag on the fold line keeps the colours it has when open
   local pieces = s.pieces(18)
   check("the closing tag keeps its colours on the fold line", pieces[#pieces], { ">", "@tag.delimiter.tsx" })
+  -- (the fixture has no types for its elements: the server has an error
+  -- on every tag of it, and the fold line shows them as the open lines do)
+  vim.wait(20000, function()
+    return #vim.diagnostic.get(0, { lnum = 17 }) > 0 and #vim.diagnostic.get(0, { lnum = 58 }) > 0
+  end, 50)
+  check("the server's errors on both tags of the root and inside it: on each tag's text, and on the dots", {
+    #vim.diagnostic.get(0, { lnum = 17 }) > 0,
+    s.underlined(18),
+  }, { true, { '<main className="flex flex-col">', "...", "</main>" } })
   --- The pieces of the closed fold at a line that nothing colours, and how
   --- many pieces there are to see (`<main className="flex flex-col"> ...
   --- </main>` is ten, `<a ... > ... </a>` eight): every visible one should have a colour

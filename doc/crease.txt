@@ -350,6 +350,21 @@ added, that is most languages), and what a language server's semantic
 tokens or another plugin lays on it, each by its priority. A file nothing
 colours has a plain fold line.
 
+A diagnostic shows on a fold line as it does in the open lines. What the
+fold line shows of the fold's first and last lines is underlined where a
+diagnostic underlines it there, in that diagnostic's colour and over the
+text's own, a bracket that is drawn dim included. The dots are underlined
+where a diagnostic is underlined in the lines they hide: of several, in
+the colour of the worst (an error's before a warning's, then a note's,
+then a hint's). >
+    func check(c Confg) error { ... }
+                 ~~~~~          ~~~
+<This follows your settings for diagnostics (|vim.diagnostic.config()|):
+where they are not underlined, or a kind of them is not, nothing of theirs
+is underlined on a fold line. Any other mark that draws a line under text
+or through it shows on the text of a fold line as well; the dots are for
+diagnostics alone.
+
 In Go, an error check of three lines reads as the one line it is: >
     if err != nil { return err }
 <With `line = { go_error_check = false }` it reads as any block,

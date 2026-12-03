@@ -30,6 +30,7 @@ local tree = require("crease.line.tree")
 local unparsed = tree.unparsed
 
 M.build, M.forget, M.cells, M.render = build.build, build.forget, draw.cells, draw.render
+M.diagnosed = build.diagnosed
 
 local text_set ---@type table? what `CreaseText` was last set to here
 
@@ -82,6 +83,8 @@ function M.setup()
       M.forget()
     end,
   })
+  -- (a source of diagnostics may have its first one in the buffer, or its last)
+  vim.api.nvim_create_autocmd("DiagnosticChanged", { group = group, callback = M.diagnosed })
   -- (a parser may have been installed since: a file read again is asked
   -- again, and its fold lines are built again)
   vim.api.nvim_create_autocmd({ "FileType", "BufWipeout" }, {

@@ -65,8 +65,11 @@ return function(t)
   end
 
   --- The pieces 'foldtext' is given for the closed fold at a line, each as
-  --- `{ text, group }` with the topmost of the groups that colour it.
-  function s.pieces(l)
+  --- `{ text, group }` with the topmost of the groups that colour it: a
+  --- diagnostic's underline over that, where the server has a diagnostic
+  --- there, is no colour of the piece (s.underlined tells of those).
+  ---@param under? boolean each as `{ text, whether such an underline is on it }` instead
+  function s.pieces(l, under)
     local got
     _G.crease_test_pieces = function()
       got = crease.foldtext()
@@ -78,13 +81,42 @@ return function(t)
     vim.wo[0][0].foldtext = was
     local out = {}
     for _, piece in ipairs(got or {}) do
-      local group = piece[2]
-      out[#out + 1] = { piece[1], type(group) == "table" and group[#group] or group }
+      local group, underlined = piece[2], false
+      if type(group) == "table" then
+        local top = #group
+        while top > 1 and group[top]:match("^DiagnosticUnderline") do
+          top, underlined = top - 1, true
+        end
+        -- (drawn dim, the underline lies under the group that says so)
+        underlined = underlined or (top > 1 and group[top - 1]:match("^DiagnosticUnderline") ~= nil)
+        group = group[top]
+      end
+      -- (not `under and underlined or group`: that is the group where no underline is)
+      if under then
+        group = underlined
+      end
+      out[#out + 1] = { piece[1], group }
     end
     -- (the blanks a row is filled with are no piece of the line)
-    if out[#out] and out[#out][1]:match("^ +$") and out[#out][2] == "Folded" then
+    local fill = got and got[#got]
+    if fill and fill[1]:match("^ +$") and fill[2] == "Folded" then
       out[#out] = nil
     end
+    return out
+  end
+
+  --- What of that fold line a diagnostic's underline is on: each stretch
+  --- of it as text, in order.
+  function s.underlined(l)
+    local out, run = {}, nil
+    for _, piece in ipairs(s.pieces(l, true)) do
+      if piece[2] then
+        run = (run or "") .. piece[1]
+      elseif run then
+        out[#out + 1], run = run, nil
+      end
+    end
+    out[#out + 1] = run
     return out
   end
 

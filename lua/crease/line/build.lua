@@ -19,11 +19,21 @@ local reading ---@type { [1]: integer, [2]: table[] }[]?
 --- A line of the buffer as chunks in its colours (colours.highlighted),
 --- noted for the build under way.
 local function highlighted(buf, lnum, line, dim)
-  local chunks, hl, marks = colours.highlighted(buf, lnum, line, dim)
+  local chunks, hl, marks, over, plain = colours.highlighted(buf, lnum, line, dim)
   if reading then
     reading[#reading + 1] = { lnum, marks }
   end
-  return chunks, hl
+  return chunks, hl, over, plain
+end
+
+--- What decorates a line of the buffer, by column (colours.decorated),
+--- noted for the build under way.
+local function decorated(buf, lnum, line)
+  local over, marks = colours.decorated(buf, lnum, line)
+  if reading then
+    reading[#reading + 1] = { lnum, marks }
+  end
+  return over
 end
 local pairs_of, unmatched_openers, closer = shape.pairs_of, shape.unmatched_openers, shape.closer
 local trailing_openers, hidden_brackets = shape.trailing_openers, shape.hidden_brackets
@@ -337,14 +347,17 @@ end
 --- dim when that opener is one the fold hides behind. What is no bracket
 --- (a word that closes a block, a string's quotes, a directive, a fence)
 --- reads as it does on its own line. Each is marked as the end of what
---- the fold hides, whatever its colour.
+--- the fold hides, whatever its colour. A bracket keeps what is drawn
+--- under it where it stands (a diagnostic's underline), and takes none
+--- from the opener.
 ---@param f crease.line.Fold
 ---@param lnum integer the line before the dots
 ---@param line string and its text
 ---@param closers string
 local function closers_in_colour(f, lnum, line, closers)
   local chunks = f.chunks
-  local _, hl = highlighted(f.buf, lnum, line)
+  local _, hl, _, plain = highlighted(f.buf, lnum, line)
+  local over = decorated(f.buf, f.last, f.foot)
   local dim_from = select(2, trailing_openers(line, f.filetype))
   local openers = unmatched_openers(line, f.filetype)
   local indent = #f.foot:match("^%s*")
@@ -362,8 +375,13 @@ local function closers_in_colour(f, lnum, line, closers)
       if pairs_of[ch] then
         local col = table.remove(openers)
         if col and not (dim_from and col >= dim_from) then
-          groups = hl[col] or "CreaseText"
+          groups = (plain or hl)[col] or "CreaseText"
         end
+      end
+      local under = over and over[indent + i]
+      if under then
+        -- (a dim one is dim by its topmost group)
+        groups = groups == "CreaseEllipsis" and (under .. " " .. groups) or (groups .. " " .. under)
       end
       local group = groups:match("%S+$")
       chunks[#chunks + 1] = { ch, group, f.last, indent + i - 1, ch, group ~= groups and groups or nil }
@@ -498,6 +516,138 @@ local function construct(buf, first_lnum, last_lnum)
   return imports(f) or block_comment(f) or (own and own(f, highlighted)) or tail(f, walk(f))
 end
 
+--- The sources that have a diagnostic in a buffer, each by its
+--- namespace: asked for when they are wanted, until a diagnostic of the
+--- buffer changes (M.diagnosed). A buffer none has one in asks nothing
+--- of any mark. Where a source underlines is asked of it at every use:
+--- it may come to underline with no word to anybody (its diagnostics
+--- shown when Insert mode is left, a setting changed).
+local sources = {} ---@type table<integer, integer[]>
+
+--- The underlines of diagnostics, the worst kind first.
+local kinds = {
+  DiagnosticUnderlineError = 1,
+  DiagnosticUnderlineWarn = 2,
+  DiagnosticUnderlineInfo = 3,
+  DiagnosticUnderlineHint = 4,
+}
+
+--- The underline of the worst diagnostic that is underlined in a stretch
+--- of the buffer, from one place up to another (0-based; an end column
+--- of -1 is the line's end): its group. A diagnostic that ends where the
+--- stretch begins, or begins where it ends, is none of its own.
+---@param stretch integer[] `{ row, col, end row, end col }`
+---@return string?
+local function underlined(buf, stretch)
+  local row, col, end_row, end_col = stretch[1], stretch[2], stretch[3], stretch[4]
+  local worst
+  local mine = sources[buf]
+  if not mine then
+    local seen = {}
+    mine = {}
+    for _, diagnostic in ipairs(vim.diagnostic.get(buf)) do
+      local source = diagnostic.namespace
+      if source and not seen[source] then
+        seen[source], mine[#mine + 1] = true, source
+      end
+    end
+    sources[buf] = mine
+  end
+  for _, source in ipairs(mine) do
+    local space = vim.diagnostic.get_namespace(source).user_data.underline_ns
+    local marks = space
+        and vim.api.nvim_buf_get_extmarks(buf, space, { row, col }, { end_row, end_col }, {
+          details = true,
+          overlap = true,
+        })
+      or {}
+    for _, mark in ipairs(marks) do
+      local details = mark[4]
+      local kind = kinds[details.hl_group]
+      if kind and details.end_row and not (worst and kinds[worst] <= kind) then
+        local ends_after = details.end_row > row or (details.end_row == row and details.end_col > col)
+        local begins_before = mark[2] < end_row or (mark[2] == end_row and (end_col == -1 or mark[3] < end_col))
+        if ends_after and begins_before then
+          worst = details.hl_group
+        end
+      end
+    end
+  end
+  return worst
+end
+
+--- The pieces of a fold line that stand for what is hidden, each with
+--- the stretch of the buffer it stands for: a piece that is only drawn
+--- (the dots; what a language draws of its own, as Go's `{ return err }`)
+--- hides what lies between the piece with a place before it and the one
+--- after it, or the fold's first place and its last where there is none.
+---@param chunks crease.line.Chunk[]
+---@return { [1]: integer, [2]: integer[] }[] the piece's index and its stretch
+local function hides(first, last, chunks)
+  local out = {}
+  for index, c in ipairs(chunks) do
+    if not c[3] and c[1]:find("%S") then
+      local row, col, end_row, end_col = first - 1, 0, last - 1, -1
+      for before = index - 1, 1, -1 do
+        local b = chunks[before]
+        if b[3] then
+          row, col = b[3] - 1, b[4] + #b[5]
+          break
+        end
+      end
+      for after = index + 1, #chunks do
+        local a = chunks[after]
+        if a[3] then
+          end_row, end_col = a[3] - 1, a[4]
+          break
+        end
+      end
+      if end_row > row or (end_row == row and (end_col == -1 or end_col > col)) then
+        out[#out + 1] = { index, { row, col, end_row, end_col } }
+      end
+    end
+  end
+  return out
+end
+
+--- The fold line with a diagnostic's underline on each piece that hides
+--- one: the underline of the worst that is underlined there, under the
+--- piece's own group (by its topmost group a piece is what it is), and
+--- not under the blanks it begins or ends with. Returns the line, and
+--- for each such piece its stretch and the underline found there, to see
+--- later whether the line stands.
+---@param chunks crease.line.Chunk[]
+---@return crease.line.Chunk[] chunks
+---@return { [1]: integer[], [2]: string? }[] hidden
+local function with_diagnostics(buf, first, last, chunks)
+  local hidden, under = {}, {}
+  for _, h in ipairs(hides(first, last, chunks)) do
+    local found = underlined(buf, h[2])
+    hidden[#hidden + 1] = { h[2], found }
+    under[h[1]] = found
+  end
+  if next(under) == nil then
+    return chunks, hidden
+  end
+  local out = {}
+  for index, c in ipairs(chunks) do
+    local found = under[index]
+    if found then
+      local lead, text, trail = c[1]:match("^(%s*)(.-)(%s*)$")
+      if lead ~= "" then
+        out[#out + 1] = { lead, c[2] }
+      end
+      out[#out + 1] = { text, c[2], nil, nil, nil, found .. " " .. (c[6] or c[2]) }
+      if trail ~= "" then
+        out[#out + 1] = { trail, c[2] }
+      end
+    else
+      out[#out + 1] = c
+    end
+  end
+  return out, hidden
+end
+
 ---@class crease.line.Kept the fold lines built for a buffer as it stands
 ---@field tick integer the buffer's changedtick
 ---@field levels table? the levels of the server's folds, the very table: an answer makes new folds and new levels with no change of text
@@ -505,7 +655,7 @@ end
 ---@field filetype string its filetype: whose fold line it is, and whose parser
 ---@field tabstop integer how wide its tabs are drawn
 ---@field vartabstop string
----@field lines table<string, { chunks: crease.line.Chunk[], read: { [1]: integer, [2]: table[] }[] }> by "first:last"
+---@field lines table<string, { chunks: crease.line.Chunk[], read: { [1]: integer, [2]: table[] }[], hidden: { [1]: integer[], [2]: string? }[] }> by "first:last"
 
 local kept = {} ---@type table<integer, crease.line.Kept>
 
@@ -514,8 +664,9 @@ local kept = {} ---@type table<integer, crease.line.Kept>
 --- long as nothing it was built from is another: the buffer's text, its
 --- folds, what colours it, and the extmarks on the lines it was coloured
 --- from, which come and go with no change of text (a server's semantic
---- tokens) and are read again each time; and its filetype and the width
---- of its tabs, which may be set with no event. Nobody changes a line
+--- tokens) and are read again each time, as is the underline of the worst
+--- diagnostic in what each run of dots hides; and its filetype and the
+--- width of its tabs, which may be set with no event. Nobody changes a line
 --- handed out. Colours and options that change with no word to the
 --- buffer have the lines forgotten (M.forget).
 ---@return crease.line.Chunk[]
@@ -543,6 +694,14 @@ function M.build(buf, first_lnum, last_lnum)
       end
     end
     if stands then
+      for _, h in ipairs(line.hidden) do
+        if underlined(buf, h[1]) ~= h[2] then
+          stands = false
+          break
+        end
+      end
+    end
+    if stands then
       return line.chunks
     end
   end
@@ -561,7 +720,9 @@ function M.build(buf, first_lnum, last_lnum)
       once[#once + 1] = r
     end
   end
-  k.lines[key] = { chunks = chunks, read = once }
+  local hidden
+  chunks, hidden = with_diagnostics(buf, first_lnum, last_lnum, chunks)
+  k.lines[key] = { chunks = chunks, read = once, hidden = hidden }
   return chunks
 end
 
@@ -570,9 +731,20 @@ end
 --- colourscheme, an option).
 function M.forget(buf)
   if buf then
-    kept[buf] = nil
+    kept[buf], sources[buf] = nil, nil
   else
-    kept = {}
+    kept, sources = {}, {}
+  end
+end
+
+--- A diagnostic of a buffer has changed: which sources have one in it
+--- is asked again.
+---@param ev? { buf: integer } the event, as an autocommand has it
+function M.diagnosed(ev)
+  if ev and ev.buf then
+    sources[ev.buf] = nil
+  else
+    sources = {}
   end
 end
 

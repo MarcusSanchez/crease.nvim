@@ -12,6 +12,9 @@ local parsed = tree.parsed
 ---@field [2] integer first column (1-based byte)
 ---@field [3] integer last column
 ---@field [4] string highlight group
+---@field [5] integer? where it stood among the layers read
+---@field [6] true? it decorates the text: an underline of any kind, a line through
+---@field [7] true? it sets a colour for the text (of an extmark; a capture is not asked)
 
 --- How wide a tab is at a display column of the buffer's lines (0-based).
 ---@return fun(vcol: integer): integer
@@ -145,32 +148,96 @@ local function same_marks(a, b)
   return true
 end
 
---- Add what extmarks colour on the line: rainbow brackets, a language
---- server's semantic tokens, another plugin's marks. Each has its own
---- priority, and may have begun on a line above. Only groups that set a
---- colour for text: an underline (a diagnostic) cannot blank one.
+local decorations = { "underline", "undercurl", "underdouble", "underdotted", "underdashed", "strikethrough" }
+
+--- Whether a group, as it is defined, decorates text: draws a line under
+--- it or through it.
+local function decorates(def)
+  local cterm = def.cterm or {}
+  for _, name in ipairs(decorations) do
+    if def[name] or cterm[name] then
+      return true
+    end
+  end
+  return false
+end
+
+--- Add what extmarks lay on the line: rainbow brackets, a language
+--- server's semantic tokens, a diagnostic's underline, another plugin's
+--- marks. Each has its own priority, and may have begun on a line above.
+--- Only groups that set a colour for text or decorate it: one that does
+--- neither (a background, bold alone) is left out.
 ---@param layers crease.line.Layer[]
 ---@return table[] marks the extmarks read
 local function extmarks(buf, lnum, line, layers)
   local marks = marks_on(buf, lnum)
-  local coloured = {} ---@type table<string, boolean>
+  local laid = {} ---@type table<string, false|"colours"|"decorates"|"both">
   for _, mark in ipairs(marks) do
     local row, scol, details = mark[2], mark[3], mark[4]
     local group = details.hl_group
     -- (a mark with no end is a place, and colours nothing)
     if group and details.end_row and details.end_col then
-      if coloured[group] == nil then
+      if laid[group] == nil then
         local ok, def = pcall(vim.api.nvim_get_hl, 0, { name = group, link = false })
-        coloured[group] = ok and (def.fg ~= nil or def.ctermfg ~= nil)
+        local coloured = ok and (def.fg ~= nil or def.ctermfg ~= nil)
+        local lined = ok and decorates(def)
+        laid[group] = (lined and (coloured and "both" or "decorates")) or (coloured and "colours") or false
       end
-      if coloured[group] then
+      if laid[group] then
         local first = row < lnum - 1 and 1 or scol + 1
         local last = details.end_row > lnum - 1 and #line or math.min(details.end_col, #line)
-        layers[#layers + 1] = { details.priority or 4096, first, last, group }
+        local how = laid[group]
+        layers[#layers + 1] =
+          { details.priority or 4096, first, last, group, nil, how ~= "colours" or nil, how ~= "decorates" or nil }
       end
     end
   end
   return marks
+end
+
+--- The layers as the screen lays them: by priority, and of two alike the
+--- later one on top (an extmark over a capture).
+---@param layers crease.line.Layer[]
+local function ordered(layers)
+  for index, layer in ipairs(layers) do
+    layer[5] = index
+  end
+  table.sort(layers, function(x, y)
+    return x[1] < y[1] or (x[1] == y[1] and x[5] < y[5])
+  end)
+end
+
+--- A column's groups with one more laid on them (lowest first, a blank
+--- between; a group already on top is not laid twice).
+local function with(under, group)
+  if not under then
+    return group
+  elseif under ~= group and under:sub(-#group - 1) ~= " " .. group then
+    return under .. " " .. group
+  end
+  return under
+end
+
+--- What decorates the line's columns and where: the groups that draw a
+--- line under the text or through it, by column, or nothing where no
+--- mark does. For a column that is drawn in a colour not its own (the
+--- bracket that closes a fold), which keeps what is drawn under it.
+---@return table<integer, string>? over column (1-based) -> groups
+---@return table[] marks the extmarks read on the line
+local function decorated(buf, lnum, line)
+  local layers = {} ---@type crease.line.Layer[]
+  local marks = extmarks(buf, lnum, line, layers)
+  ordered(layers)
+  local over
+  for _, layer in ipairs(layers) do
+    if layer[6] then
+      over = over or {}
+      for col = layer[2], layer[3] do
+        over[col] = with(over[col], layer[4])
+      end
+    end
+  end
+  return over, marks
 end
 
 --- What colours the buffer's text when it is open: "treesitter", or the
@@ -215,6 +282,8 @@ end
 ---@param dim? table<integer, boolean> 1-based columns drawn dim (the brackets the fold hides behind)
 ---@return crease.line.Chunk[] chunks, table<integer, string> hl per byte column: its groups, lowest first
 ---@return table[] marks the extmarks read on the line
+---@return table<integer, string>? over where a mark decorates the line: the groups that do, by column
+---@return table<integer, string>? plain and then the groups of each column without those
 local function highlighted(buf, lnum, line, dim)
   local hl = {} ---@type table<integer, string> column (1-based) -> groups
   local layers = {} ---@type crease.line.Layer[]
@@ -222,17 +291,24 @@ local function highlighted(buf, lnum, line, dim)
     syntax(buf, lnum, line, hl)
   end
   local marks = extmarks(buf, lnum, line, layers)
-  -- laid on as the screen lays them: by priority, and of two alike the
-  -- later one on top (an extmark over a capture)
-  for index, layer in ipairs(layers) do
-    layer[5] = index
+  ordered(layers)
+  -- (what decorates is kept apart as well, where anything does: a column
+  -- drawn in a colour not its own keeps the one, and a closer takes its
+  -- bracket's colour without the other)
+  local over, plain
+  for _, layer in ipairs(layers) do
+    if layer[6] then
+      over, plain = {}, {}
+      for col, groups in pairs(hl) do
+        plain[col] = groups
+      end
+      break
+    end
   end
-  table.sort(layers, function(x, y)
-    return x[1] < y[1] or (x[1] == y[1] and x[5] < y[5])
-  end)
   -- A column keeps every group laid on it, lowest first: Neovim draws
   -- them one over the other, each setting only what it sets, and the
-  -- topmost may set no colour (a mark that hides a backtick, bold alone).
+  -- topmost may set no colour (a mark that hides a backtick, bold alone,
+  -- a diagnostic's underline).
   for _, layer in ipairs(layers) do
     local group = layer[4]
     for col = layer[2], layer[3] do
@@ -243,11 +319,24 @@ local function highlighted(buf, lnum, line, dim)
         hl[col] = under .. " " .. group
       end
     end
+    if over then
+      -- (a group that does both is of both: a closer has its bracket's
+      -- colour from it, and a dim bracket its underline)
+      for col = layer[2], layer[3] do
+        if layer[6] then
+          over[col] = with(over[col], group)
+        end
+        if layer[7] or not layer[6] then
+          plain[col] = with(plain[col], group)
+        end
+      end
+    end
   end
   -- the opening bracket(s) the fold hides behind read as part of the drawn
-  -- ` ... }` tail, so they take its colour rather than a rainbow one
+  -- ` ... }` tail, so they take its colour rather than a rainbow one (over
+  -- whatever is drawn under them: by its topmost group a piece is dim)
   for col in pairs(dim or {}) do
-    hl[col] = "CreaseEllipsis"
+    hl[col] = over and over[col] and (over[col] .. " CreaseEllipsis") or "CreaseEllipsis"
   end
   -- columns above are byte offsets into the real line; tabs are expanded
   -- per chunk afterwards so they display at their width
@@ -259,9 +348,10 @@ local function highlighted(buf, lnum, line, dim)
       from, cur = col, hl[col]
     end
   end
-  return chunks, hl, marks
+  return chunks, hl, marks, over, plain
 end
 
 M.highlighted, M.marks_on, M.same_marks, M.by = highlighted, marks_on, same_marks, by
+M.decorated = decorated
 
 return M

@@ -114,17 +114,87 @@ lib.run(function(t)
     chunks(23, 24)[1][2],
   }, { "-- one ...", "@comment.lua" })
 
-  -- what else colours the open line: extmarks, by priority, if they set a colour
+  -- what else colours the open line: extmarks, by priority, if they set a
+  -- colour or draw a line under the text or through it
   local ns = vim.api.nvim_create_namespace("crease_test")
   vim.api.nvim_set_hl(0, "CreaseTestColour", { fg = "#ff0000" })
   vim.api.nvim_set_hl(0, "CreaseTestLine", { underline = true })
   vim.api.nvim_buf_set_extmark(lua, ns, 0, 15, { end_col = 16, hl_group = "CreaseTestColour", priority = 200 })
   vim.api.nvim_buf_set_extmark(lua, ns, 0, 0, { end_col = 5, hl_group = "CreaseTestLine", priority = 200 })
   built = chunks(1, 3)
-  check("an extmark that sets a colour colours the fold line too; one that only underlines does not", {
+  check("an extmark that sets a colour colours the fold line too; one that only underlines is laid over the colour", {
     piece(built, "f"),
-    piece(built, "local"),
-  }, { { "CreaseTestColour", 1, 15 }, { "@keyword.lua", 1, 0 } })
+    built[1],
+  }, { { "CreaseTestColour", 1, 15 }, { "local", "CreaseTestLine", 1, 0, "local", "@keyword.lua CreaseTestLine" } })
+  vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+  vim.api.nvim_set_hl(0, "CreaseTestBack", { bg = "#000001" })
+  vim.api.nvim_set_hl(0, "CreaseTestBold", { bold = true })
+  vim.api.nvim_buf_set_extmark(lua, ns, 0, 0, { end_col = 5, hl_group = "CreaseTestBack", priority = 200 })
+  vim.api.nvim_buf_set_extmark(lua, ns, 0, 6, { end_col = 14, hl_group = "CreaseTestBold", priority = 200 })
+  check("one that sets a background alone, or bold alone, is not laid", {
+    piece(chunks(1, 3), "local"),
+    piece(chunks(1, 3), "function"),
+  }, { { "@keyword.lua", 1, 0 }, { "@keyword.function.lua", 1, 6 } })
+  vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+  vim.api.nvim_set_hl(0, "CreaseTestCurl", { undercurl = true, sp = "#ff0000" })
+  vim.api.nvim_set_hl(0, "CreaseTestThrough", { strikethrough = true })
+  vim.api.nvim_set_hl(0, "CreaseTestPlainTerminal", { cterm = { underline = true } })
+  vim.api.nvim_buf_set_extmark(lua, ns, 0, 0, { end_col = 5, hl_group = "CreaseTestCurl", priority = 200 })
+  vim.api.nvim_buf_set_extmark(lua, ns, 0, 6, { end_col = 14, hl_group = "CreaseTestThrough", priority = 200 })
+  vim.api.nvim_buf_set_extmark(lua, ns, 0, 15, { end_col = 16, hl_group = "CreaseTestPlainTerminal", priority = 200 })
+  built = chunks(1, 3)
+  check("a curl under the text, a line through it, an underline for terminals of 256 colours only: each is laid", {
+    built[1][6],
+    piece(built, "function"),
+    piece(built, "f"),
+  }, { "@keyword.lua CreaseTestCurl", { "CreaseTestThrough", 1, 6 }, { "CreaseTestPlainTerminal", 1, 15 } })
+  vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+  local others = {}
+  for _, kind in ipairs({ "underdouble", "underdotted", "underdashed" }) do
+    vim.api.nvim_set_hl(0, "CreaseTestKind", { [kind] = true })
+    vim.api.nvim_buf_set_extmark(lua, ns, 0, 0, { end_col = 5, hl_group = "CreaseTestKind", priority = 200 })
+    line.forget()
+    others[#others + 1] = chunks(1, 3)[1][2]
+    vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+  end
+  check("and the other lines Neovim draws under text: doubled, dotted, dashed", others, {
+    "CreaseTestKind",
+    "CreaseTestKind",
+    "CreaseTestKind",
+  })
+  -- (under treesitter's own colour by its priority: the colour is on top, the line under the text all the same)
+  vim.api.nvim_buf_set_extmark(lua, ns, 0, 0, { end_col = 5, hl_group = "CreaseTestLine", priority = 95 })
+  check("one of lower priority than the colour is laid under it", chunks(1, 3)[1], {
+    "local",
+    "@keyword.lua",
+    1,
+    0,
+    "local",
+    "CreaseTestLine @keyword.lua",
+  })
+  vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+  -- (the bracket a fold hides behind, and its closer: dim by their topmost group)
+  vim.api.nvim_set_hl(0, "CreaseTestBoth", { fg = "#0000ff", underline = true })
+  vim.api.nvim_buf_set_extmark(lua, ns, 10, 10, { end_col = 11, hl_group = "CreaseTestBoth", priority = 200 })
+  vim.api.nvim_buf_set_extmark(lua, ns, 12, 0, { end_col = 1, hl_group = "CreaseTestColour", priority = 200 })
+  check("on a bracket drawn dim, a group that underlines is kept under the dim one; one that only colours is not", {
+    chunks(11, 13)[#chunks(11, 13) - 2],
+    chunks(11, 13)[#chunks(11, 13)],
+  }, {
+    { "{", "CreaseEllipsis", 11, 10, "{", "CreaseTestBoth CreaseEllipsis" },
+    { "}", "CreaseEllipsis", 13, 0, "}" },
+  })
+  vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+  -- (a bracket in mid-line coloured by such a group: its closer has that colour, as with any group that colours)
+  vim.api.nvim_buf_set_extmark(lua, ns, 13, 4, { end_col = 5, hl_group = "CreaseTestBoth", priority = 200 })
+  local closer
+  for _, c in ipairs(chunks(14, 16)) do
+    closer = (c[1] == ")" and c[3] == 16) and c or closer
+  end
+  check("a closer takes its bracket's colour from a group that colours and underlines", closer[2], "CreaseTestBoth")
+  vim.api.nvim_buf_clear_namespace(lua, ns, 0, -1)
+  vim.api.nvim_buf_set_extmark(lua, ns, 0, 15, { end_col = 16, hl_group = "CreaseTestColour", priority = 200 })
+  vim.api.nvim_buf_set_extmark(lua, ns, 0, 0, { end_col = 5, hl_group = "CreaseTestLine", priority = 200 })
   vim.api.nvim_set_hl(0, "CreaseTestOther", { fg = "#00ff00" })
   vim.api.nvim_buf_set_extmark(lua, ns, 0, 15, { end_col = 16, hl_group = "CreaseTestOther", priority = 100 })
   check("of two that colour the same place, the one with the higher priority wins", piece(chunks(1, 3), "f"), {
