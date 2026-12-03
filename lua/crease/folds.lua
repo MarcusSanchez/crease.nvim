@@ -46,6 +46,13 @@ M.fold_key = nil
 ---@type (fun(win: integer, key: string))?
 M.fold_read = nil
 
+--- Told of a window in which the plugin has closed folds again that it
+--- had opened for a while (for Insert mode, for Visual mode): later than
+--- whoever works at Vim's idle moment has done its work. Whoever shows
+--- something for a closed fold sets this.
+---@type (fun(win: integer))?
+M.reclosed = nil
+
 --- A way to close a fold that no line reaches: one with no line of its
 --- own, every line of it lying in a fold inside it (the chain of an if and
 --- its else). Whoever makes such folds sets this: called in the fold's

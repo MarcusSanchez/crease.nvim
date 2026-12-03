@@ -20,7 +20,8 @@ import ...
 - **A fold line that reads as code**: the first line in its own
   highlighting, three dots for what is hidden, and what closes it.
 - **Diagnostics show on a closed fold**: underlined on the text of the fold
-  line, and under the dots for one in the lines they hide.
+  line, under the dots for one in the lines they hide, and with their sign
+  in the sign column.
 - **`} else {` goes with the branch you fold.** `zc` on an else closes the
   else and leaves the if alone.
 - **A cursor on the fold line.** `h`, `l`, `w`, `b`, `$` and the rest walk a

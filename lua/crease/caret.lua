@@ -1051,6 +1051,9 @@ local function close_again(win, buf, r, again)
       end
     end
   end)
+  if folds.reclosed then
+    folds.reclosed(win)
+  end
 end
 
 --- The row of the current window the cursor's line begins on: the

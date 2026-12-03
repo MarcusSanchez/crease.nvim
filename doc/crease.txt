@@ -365,6 +365,15 @@ is underlined on a fold line. Any other mark that draws a line under text
 or through it shows on the text of a fold line as well; the dots are for
 diagnostics alone.
 
+A closed fold hides the signs of its lines too. The sign of the worst
+diagnostic in what a closed fold hides is shown on the fold's line, as
+Neovim shows it on the diagnostic's own line: your sign in its colour, and
+none where signs are off for diagnostics. Where the fold's first line has
+a diagnostic of its own that is as bad, its sign stands and none is added.
+The sign is the window's: a fold that is open in another window on the
+same file has none there. (A status column that a plugin draws may read a
+buffer's signs for itself, and then shows it in every window on the file.)
+
 In Go, an error check of three lines reads as the one line it is: >
     if err != nil { return err }
 <With `line = { go_error_check = false }` it reads as any block,

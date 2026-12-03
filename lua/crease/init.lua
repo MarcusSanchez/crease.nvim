@@ -18,6 +18,7 @@ local options = require("crease.options")
 local persist = require("crease.persist")
 local ranges = require("crease.ranges")
 local search = require("crease.search")
+local signs = require("crease.signs")
 
 --- Configure the plugin and switch it on. Every option is optional; see
 --- |crease-options|.
@@ -31,6 +32,7 @@ function M.setup(opts)
   caret.setup()
   search.setup()
   keys.setup()
+  signs.setup()
   require("crease.integrations.flash").setup()
 end
 
