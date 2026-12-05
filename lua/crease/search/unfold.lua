@@ -5,17 +5,21 @@
 -- search begins, goes on or ends (typed, `n`, `*`, `:nohlsearch` typed
 -- or in a mapping), Vim is idle after it and then draws: it is done
 -- then, in one step, by holding what is highlighted against what the
--- step last did.
+-- step last did. A search that is still being typed is followed as well,
+-- a moment after each key of it. And here is said which folds count as
+-- closed though a search has them open, the visit's among them.
 local M = {}
 
 local config = require("crease.config")
 local folds = require("crease.folds")
 local guard = require("crease.guard")
+local finding = require("crease.search.matches")
+local opening = require("crease.search.open")
 local pattern = require("crease.search.pattern")
-local visit = require("crease.search.visit")
-local matches = require("crease.search.matches").matches
-local matches_typed = require("crease.search.matches").matches_typed
-local visits, watch, linked, open_for = visit.visits, visit.watch, visit.linked, visit.open_for
+local the_visit = require("crease.search.visit")
+local matches, matches_typed = finding.matches, finding.matches_typed
+local linked, open_for = opening.linked, opening.open_for
+local visits, watch = the_visit.visits, the_visit.watch
 
 -- (`typed` asks its own module for the cut of a pattern)
 M.pattern = pattern.pattern
@@ -578,14 +582,13 @@ end
 --- The keys after `z` that open or close a fold, or make or take away
 --- one: the others (`zz`, `zt` ...) leave the folds as they are.
 local fold_keys = {} ---@type table<string, true>
-
 for key in ("oOcCaAvxXmMrRnNifFdDE"):gmatch(".") do
   fold_keys[key] = true
 end
 
 --- What the reader of keys is told of: a fold command read in a window,
---- and a search made there. Given their functions here, and handed to the
---- reader below.
+--- and a search made there. Given their functions here, and handed below
+--- to the reader of keys (crease.search.visit, by its `tell`).
 local stir, made
 
 stir = function(win, key)
@@ -604,7 +607,7 @@ made = function(win)
   end
 end
 
-visit.tell(stir, made)
+the_visit.tell(stir, made)
 
 --- When Vim is idle: the current window brought to what is highlighted.
 local function unfold()

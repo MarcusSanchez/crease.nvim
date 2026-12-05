@@ -6,7 +6,6 @@
 local M = {}
 
 local classes = {} ---@type string[] the names a `[:name:]` may have, with what ends one
-
 for name in
   ("alnum alpha backspace blank cntrl digit escape fname graph ident keyword lower print punct return space tab upper xdigit"):gmatch(
     "%a+"
