@@ -98,17 +98,19 @@ end
 
 local line = require("crease.line")
 local ranges = require("crease.ranges")
+local the_cells = require("crease.caret.cells")
+local the_copy = require("crease.caret.copy")
+local cells_of, visible, dim = the_cells.cells_of, the_cells.visible, the_cells.dim
+local hides_nothing, column_of = the_cells.hides_nothing, the_cells.column_of
+local cell_in, nearest = the_cells.cell_in, the_cells.nearest
+local first_text, segments = the_cells.first_text, the_cells.segments
+local copy_with, run_in_copy, drawn = the_copy.copy_with, the_copy.run_in_copy, the_copy.drawn
 
 --- Whether the caret is at work in a window: it is switched on, and the
 --- fold line there is the plugin's. Elsewhere there is no caret, and the
 --- keys are Vim's own.
 local function active(win)
   return config.options.caret.enabled and vim.wo[win].foldtext == require("crease.options").foldtext
-end
-
---- The fold line's cells (crease.line) for the closed fold.
-local function cells_of(buf, start, stop)
-  return line.cells(line.build(buf, start, stop))
 end
 
 --- The caret cell to draw in the fold starting at `start` of the window,
@@ -166,202 +168,9 @@ local function current_cell(win, buf, start, cells)
   return best or 1, best ~= nil
 end
 
-local function visible(c)
-  return c.lnum ~= nil
-end
-
---- A cell drawn as part of the hidden text: the ` ... ` itself, or the
---- closer behind it: one drawn dim (the `}` of `func main() { ... }`),
---- or one in a colour of its own (the `end` of `function f() ... end`).
-local function dim(c)
-  return not visible(c) or c.hl == "CreaseEllipsis" or c.closes == true
-end
-
---- Whether the drawn cell at index i hides nothing: it is in a run of
---- blanks, with no dots. The fold line draws one where the line it goes
---- on with is the very next: it stands for the line break.
-local function hides_nothing(cells, i)
-  local from, to = i, i
-  while cells[from - 1] and not visible(cells[from - 1]) do
-    from = from - 1
-  end
-  while cells[to + 1] and not visible(cells[to + 1]) do
-    to = to + 1
-  end
-  for k = from, to do
-    if not cells[k].ch:match("^%s$") then
-      return false
-    end
-  end
-  return true
-end
-
---- The screen column the cell at index i starts in, from 0. A cell is a
---- character, and a character may be two columns wide.
-local function column_of(cells, i)
-  local col = 0
-  for k = 1, i - 1 do
-    col = col + (#cells[k].ch == 1 and 1 or vim.fn.strdisplaywidth(cells[k].ch))
-  end
-  return col
-end
-
---- The index of the cell that holds a screen column (from 0): the last
---- one for a column past the end.
-local function cell_in(cells, col)
-  local at = 0
-  for i, c in ipairs(cells) do
-    at = at + (#c.ch == 1 and 1 or vim.fn.strdisplaywidth(c.ch))
-    if col < at then
-      return i
-    end
-  end
-  return #cells
-end
-
---- Nearest visible cell at or after/before index i, stepping by dir.
-local function nearest(cells, i, dir)
-  while cells[i] and not visible(cells[i]) do
-    i = i + dir
-  end
-  return cells[i] and i or nil
-end
-
---- The first drawn cell of a fold line that is no blank: where `^` and
---- `_` go, and a caret with no character of its own to stand on.
-local function first_text(cells)
-  local i = 1
-  while cells[i] and cells[i].ch:match("^%s$") do
-    i = i + 1
-  end
-  return nearest(cells, i, 1)
-end
-
 -- the drawn line and what it hides ---------------------------------------------------
 
-local scratch ---@type integer? a buffer the word motions run in
-
----@class crease.caret.Drawn a closed fold as the word motions see it
----@field start integer
----@field stop integer
----@field text string the fold line
----@field cells crease.line.Cell[]
-
---- The buffer with each of the closed folds replaced by its drawn line,
---- and the line mappings both ways (`to_copy` gives the copy's line for
---- a buffer line, `from_copy` a buffer line or the fold drawn there).
----@param folds crease.caret.Drawn[] sorted by start
-local function copy_with(buf, folds)
-  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
-  local copy, at = {}, 1
-  for _, f in ipairs(folds) do
-    vim.list_extend(copy, lines, at, f.start - 1)
-    copy[#copy + 1] = f.text
-    at = f.stop + 1
-  end
-  vim.list_extend(copy, lines, at, #lines)
-  local function to_copy(lnum)
-    local off = 0
-    for _, f in ipairs(folds) do
-      if lnum > f.stop then
-        off = off + f.stop - f.start
-      elseif lnum >= f.start then
-        return f.start - off
-      end
-    end
-    return lnum - off
-  end
-  local function from_copy(lnum)
-    local off = 0
-    for _, f in ipairs(folds) do
-      if lnum == f.start - off then
-        return nil, f
-      elseif lnum > f.start - off then
-        off = off + f.stop - f.start
-      end
-    end
-    return lnum + off
-  end
-  return copy, to_copy, from_copy
-end
-
---- Run a word motion (`run`, acting on the current window) in the copy,
---- from buffer position (lnum, col), or the fold line's byte `col` when
---- lnum is a drawn fold's, and return where it lands, in the copy's
---- lines.
-local function run_in_copy(buf, run, copy, lnum, col)
-  if not (scratch and api.nvim_buf_is_valid(scratch)) then
-    scratch = api.nvim_create_buf(false, true)
-    vim.bo[scratch].bufhidden = "hide"
-  end
-  api.nvim_buf_set_lines(scratch, 0, -1, false, copy)
-  vim.bo[scratch].iskeyword = vim.bo[buf].iskeyword
-  local c = api.nvim_buf_call(scratch, function()
-    -- (the copy is plain text. Its window may fold all the same, by the
-    -- options of the window it was made from, and a motion goes over a
-    -- closed fold as over one line.)
-    vim.cmd("noautocmd setlocal nofoldenable")
-    api.nvim_win_set_cursor(0, { lnum, col })
-    run()
-    return api.nvim_win_get_cursor(0)
-  end)
-  return c[1], c[2]
-end
-
---- A closed fold as the word motions see it (cells computed unless given).
---- Where a motion is not to open what it meets (`opens` false: it crosses
---- over) the dots are blanks to it: no word to land on, and it passes
---- them by.
----@return crease.caret.Drawn
-local function drawn(buf, start, stop, cells, opens)
-  cells = cells or cells_of(buf, start, stop)
-  local chars = {}
-  for i, c in ipairs(cells) do
-    chars[i] = (opens == false and not visible(c)) and (" "):rep(#c.ch) or c.ch
-  end
-  return { start = start, stop = stop, text = table.concat(chars), cells = cells }
-end
-
 local place ---@type fun(win: integer, buf: integer, start: integer, stop: integer, cells: crease.line.Cell[], target: integer, curswant?: integer) defined below
-
----@class crease.caret.Segment a ` ... ` of the fold line and what it hides
----@field from integer first cell of the drawn run
----@field to integer last cell of it
----@field first integer first hidden buffer line
----@field last integer last hidden buffer line
----@field fold_s integer the fold hiding them runs from this line...
----@field fold_e integer ...to this one (the visible lines either side)
-
---- The fold line's hidden runs, each with the lines it stands for: the
---- lines between the visible cells either side of it (the fold's edges
---- when there's none).
----@return crease.caret.Segment[]
-local function segments(cells, start, stop)
-  local out, i = {}, 1
-  while i <= #cells do
-    if visible(cells[i]) then
-      i = i + 1
-    else
-      local j = i
-      while cells[j + 1] and not visible(cells[j + 1]) do
-        j = j + 1
-      end
-      local before, after = cells[i - 1], cells[j + 1]
-      if not hides_nothing(cells, i) then
-        out[#out + 1] = {
-          from = i,
-          to = j,
-          first = before and before.lnum + 1 or start,
-          last = after and after.lnum - 1 or stop,
-          fold_s = before and before.lnum or start,
-          fold_e = after and after.lnum or stop,
-        }
-      end
-      i = j + 1
-    end
-  end
-  return out
-end
 
 --- Stepping onto a ` ... `: open what it hides and nothing else. The
 --- closed fold opens; of the line's other hidden runs each gets its own
