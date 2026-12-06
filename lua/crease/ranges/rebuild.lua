@@ -9,7 +9,7 @@ local expr = require("crease.ranges.expr")
 local folds = require("crease.window.folds")
 local state = require("crease.ranges.state")
 local toggle = require("crease.toggle")
-local windows = require("crease.window.windows")
+local windows = require("crease.ranges.windows")
 local states, relevel, typing = state.states, state.relevel, state.typing
 local foldupdate = windows.foldupdate
 
