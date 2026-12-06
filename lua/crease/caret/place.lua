@@ -7,8 +7,8 @@ local api = vim.api
 local config = require("crease.config")
 local record = require("crease.caret.record")
 local the_cells = require("crease.caret.cells")
-local column_of = the_cells.column_of
 local states, trace, cell_at = record.states, record.tracing, record.cell_at
+local column_of = the_cells.column_of
 
 -- Vim's own cursor sits in the fold line's first column whatever the
 -- caret does; while the caret is drawn it's a beam in the line's colour.

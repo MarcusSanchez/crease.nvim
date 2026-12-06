@@ -35,16 +35,20 @@ local motion = require("crease.caret.motion")
 local placing = require("crease.caret.place")
 local record = require("crease.caret.record")
 local the_cells = require("crease.caret.cells")
+local arrive, caret_at_cursor = arriving.arrive, arriving.caret_at_cursor
+local operator_began = edit.operator_began
+local float_made = float.float_made
+local opens, rest, settled, forget_places = home.opens, home.rest, home.settled, home.forget_places
+local visual_ended, insert_enter, insert_leave = modes.visual_ended, modes.insert_enter, modes.insert_leave
+local take_hor, give_hor = motion.take_hor, motion.give_hor
+local place, show_cursor, show_or_hide_cursor = placing.place, placing.show_cursor, placing.show_or_hide_cursor
 local states, left, homes = record.states, record.left, record.homes
 local cells_of = the_cells.cells_of
-local place, show_cursor, show_or_hide_cursor = placing.place, placing.show_cursor, placing.show_or_hide_cursor
-local arrive, caret_at_cursor = arriving.arrive, arriving.caret_at_cursor
-local take_hor, give_hor = motion.take_hor, motion.give_hor
-local operator_began, float_made = edit.operator_began, float.float_made
-local visual_ended, insert_enter, insert_leave = modes.visual_ended, modes.insert_enter, modes.insert_leave
-local opens, rest, settled, forget_places = home.opens, home.rest, home.settled, home.forget_places
 
--- What the parts of this are known by from outside.
+-- What the plugin, its users and the commands of its keys ask for by the
+-- caret's name. (Two parts come back here by that name as they run: the
+-- motions for `reached`, in the command a key is run with, and the
+-- editing for `again`, which is the 'operatorfunc'.)
 M.cell_at, M.hidden = record.cell_at, placing.hidden
 M.motion, M.reached, M.plain = motion.motion, motion.reached, motion.plain
 M.edit, M.again = edit.edit, edit.again

@@ -7,10 +7,10 @@ local placing = require("crease.caret.place")
 local record = require("crease.caret.record")
 local revealing = require("crease.caret.reveal")
 local the_cells = require("crease.caret.cells")
-local cells_of, visible, nearest = the_cells.cells_of, the_cells.visible, the_cells.nearest
-local homes, active, current_cell = record.homes, record.active, record.current_cell
 local place, head_for = placing.place, placing.head_for
+local homes, active, current_cell = record.homes, record.active, record.current_cell
 local reveal, close_again = revealing.reveal, revealing.close_again
+local cells_of, visible, nearest = the_cells.cells_of, the_cells.visible, the_cells.nearest
 
 --- Whether what was typed after r is no character to put into a line: a
 --- special key (an arrow, Backspace) or a control character, but a tab.

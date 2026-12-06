@@ -7,11 +7,11 @@ local api = vim.api
 local placing = require("crease.caret.place")
 local record = require("crease.caret.record")
 local the_cells = require("crease.caret.cells")
-local cells_of, cell_in = the_cells.cells_of, the_cells.cell_in
-local nearest, first_text = the_cells.nearest, the_cells.first_text
+local place = placing.place
 local states, left, homes = record.states, record.left, record.homes
 local active, cell_at, current_cell = record.active, record.cell_at, record.current_cell
-local place = placing.place
+local cells_of, cell_in = the_cells.cells_of, the_cells.cell_in
+local nearest, first_text = the_cells.nearest, the_cells.first_text
 
 --- Arriving on a closed fold from another line (`j`, `k`, a jump): the
 --- caret takes the column the cursor was heading for, as on any line,

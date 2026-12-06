@@ -7,9 +7,10 @@ local placing = require("crease.caret.place")
 local ranges = require("crease.ranges")
 local record = require("crease.caret.record")
 local the_cells = require("crease.caret.cells")
+local place = placing.place
+local homes = record.homes
 local cells_of, first_text, nearest = the_cells.cells_of, the_cells.first_text, the_cells.nearest
 local segments, visible = the_cells.segments, the_cells.visible
-local homes, place = record.homes, placing.place
 
 --- Stepping onto a ` ... `: open what it hides and nothing else. The
 --- closed fold opens; of the line's other hidden runs each gets its own

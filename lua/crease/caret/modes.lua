@@ -1,6 +1,11 @@
--- Insert and Visual mode begun on a closed fold: the folds over the
--- cursor open for the mode, and close again when it ends, the caret back
--- where the cursor is.
+-- Insert and Visual mode begun on a closed fold. Insert mode opens the
+-- folds under the cursor (Vim does, on entering it), and v opens them to
+-- show the selection; what the caret was on closes again when that mode
+-- ends, with the caret back where the cursor is. The folds are opened
+-- one level at a time so each is known and can be put back exactly,
+-- innermost first. The cursor's line stays on its row of the window both
+-- times, the window scrolled for it: the text under the eye does not
+-- move down as the fold opens.
 local M = {}
 
 local api = vim.api
@@ -8,17 +13,12 @@ local arriving = require("crease.caret.arrive")
 local ranges = require("crease.ranges")
 local record = require("crease.caret.record")
 local revealing = require("crease.caret.reveal")
-local active, caret_at_cursor = record.active, arriving.caret_at_cursor
+local caret_at_cursor = arriving.caret_at_cursor
+local active = record.active
 local marks, close_again, reveal_in_place = revealing.marks, revealing.close_again, revealing.reveal_in_place
 local row_of, to_row = revealing.row_of, revealing.to_row
 
--- Insert mode opens the folds under the cursor (Vim does, on entering
--- it), and v opens them to show the selection; what the caret was on
--- closes again when that mode ends, with the caret back where the
--- cursor is. The folds are opened one level at a time so each is known
--- and can be put back exactly, innermost first. The cursor's line stays
--- on its row of the window both times, the window scrolled for it: the
--- text under the eye does not move down as the fold opens.
+--- The folds opened for a mode, by window, to close again when it ends.
 local reclose = {} ---@type table<integer, crease.caret.Reclose> after insert mode
 local reclose_visual = {} ---@type table<integer, crease.caret.Reclose> after visual mode
 

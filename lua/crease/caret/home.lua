@@ -7,8 +7,9 @@ local api = vim.api
 local arriving = require("crease.caret.arrive")
 local placing = require("crease.caret.place")
 local record = require("crease.caret.record")
+local caret_at_cursor = arriving.caret_at_cursor
+local head_for = placing.head_for
 local states, homes = record.states, record.homes
-local caret_at_cursor, head_for = arriving.caret_at_cursor, placing.head_for
 
 --- The place just given back, until the command it was given back for is
 --- done: if that leaves the cursor in a closed fold still (`zC`, then `zo`

@@ -1,7 +1,8 @@
 -- The caret's record: by window, where the caret stands (and the record
 -- dropped when a key of Vim's own moved the cursor along its fold line,
 -- and the place a fold command is to go back to); whether the caret is
--- at work in a window; and the cell the fold line is to draw it on.
+-- at work in a window; the cell the fold line is to draw it on, and the
+-- cell it is on now. And `trace`, by which its decisions can be watched.
 local M = {}
 
 local api = vim.api
@@ -97,7 +98,6 @@ local function cell_at(win, buf, start)
   end
   return st.cell, st.shift
 end
-M.cell_at = cell_at
 
 --- The caret's cell: the one it was left on, else the cell standing for
 --- the real cursor's position (or the last one before it on that line),
@@ -123,6 +123,6 @@ M.states, M.left, M.homes = states, left, homes
 -- (the function that says a thing to whoever watches: `trace` is the
 -- watcher's own name here)
 M.tracing = trace
-M.active, M.current_cell = active, current_cell
+M.active, M.cell_at, M.current_cell = active, cell_at, current_cell
 
 return M

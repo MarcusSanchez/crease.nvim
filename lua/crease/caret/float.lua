@@ -6,8 +6,8 @@ local M = {}
 local api = vim.api
 local record = require("crease.caret.record")
 local the_cells = require("crease.caret.cells")
-local cells_of, column_of = the_cells.cells_of, the_cells.column_of
 local states, cell_at = record.states, record.cell_at
+local cells_of, column_of = the_cells.cells_of, the_cells.column_of
 
 --- How many columns right of where Vim has the cursor of a window the
 --- caret is drawn; 0 where the window has no caret.

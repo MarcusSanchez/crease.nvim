@@ -1,6 +1,8 @@
 -- The motions along a fold line: a step from cell to cell, a place of
--- the line gone to, a word motion run over the buffer as it is drawn.
--- And `hor`, which the caret takes out of 'foldopen' for them.
+-- the line gone to, a word motion run over the buffer as it is drawn; a
+-- key that fails as Vim's own does; and whether the caret has any part
+-- in a motion at all (`plain`). And `hor`, which the caret takes out of
+-- 'foldopen' for them.
 local M = {}
 
 local api = vim.api
@@ -10,12 +12,13 @@ local placing = require("crease.caret.place")
 local record = require("crease.caret.record")
 local the_cells = require("crease.caret.cells")
 local the_copy = require("crease.caret.copy")
+local open_segment, open_end = dots.open_segment, dots.open_end
+local place = placing.place
+local states, active, current_cell = record.states, record.active, record.current_cell
 local cells_of, visible, dim = the_cells.cells_of, the_cells.visible, the_cells.dim
 local hides_nothing, cell_in = the_cells.hides_nothing, the_cells.cell_in
 local nearest, first_text = the_cells.nearest, the_cells.first_text
 local copy_with, run_in_copy, drawn = the_copy.copy_with, the_copy.run_in_copy, the_copy.drawn
-local states, active, current_cell = record.states, record.active, record.current_cell
-local place, open_segment, open_end = placing.place, dots.open_segment, dots.open_end
 
 --- Whether 'whichwrap' lets the key cross a line boundary.
 local function wraps(key)

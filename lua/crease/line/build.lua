@@ -10,10 +10,6 @@ local diagnostics = require("crease.line.diagnostics")
 local states = require("crease.ranges.state").states
 local underlined, with_diagnostics = diagnostics.underlined, diagnostics.with_diagnostics
 
--- (`forget` asks its own module to have the sources of diagnostics asked
--- again; and the fold line's door asks here for it)
-M.diagnosed = diagnostics.diagnosed
-
 ---@class crease.line.Kept the fold lines built for a buffer as it stands
 ---@field tick integer the buffer's changedtick
 ---@field levels table? the levels of the server's folds, the very table: an answer makes new folds and new levels with no change of text
@@ -26,15 +22,15 @@ M.diagnosed = diagnostics.diagnosed
 local kept = {} ---@type table<integer, crease.line.Kept>
 
 --- The fold line for lines first_lnum..last_lnum of the buffer (see
---- crease.line.construct). It is built once and handed out again, the very table, as
---- long as nothing it was built from is another: the buffer's text, its
---- folds, what colours it, and the extmarks on the lines it was coloured
---- from, which come and go with no change of text (a server's semantic
---- tokens) and are read again each time, as is the underline of the worst
---- diagnostic in what each run of dots hides; and its filetype and the
---- width of its tabs, which may be set with no event. Nobody changes a line
---- handed out. Colours and options that change with no word to the
---- buffer have the lines forgotten (M.forget).
+--- crease.line.construct). It is built once and handed out again, the
+--- very table, as long as nothing it was built from is another: the
+--- buffer's text, its folds, what colours it, and the extmarks on the
+--- lines it was coloured from, which come and go with no change of text
+--- (a server's semantic tokens) and are read again each time, as is the
+--- underline of the worst diagnostic in what each run of dots hides; and
+--- its filetype and the width of its tabs, which may be set with no
+--- event. Nobody changes a line handed out. Colours and options that
+--- change with no word to the buffer have the lines forgotten (M.forget).
 ---@return crease.line.Chunk[]
 function M.build(buf, first_lnum, last_lnum)
   buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
@@ -98,5 +94,8 @@ function M.forget(buf)
   end
   M.diagnosed(buf and { buf = buf } or nil)
 end
+
+-- (the fold line's door asks here for it, as `forget` above does)
+M.diagnosed = diagnostics.diagnosed
 
 return M

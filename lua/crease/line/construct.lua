@@ -1,5 +1,7 @@
 -- The builder: a fold's first line, the lines it goes on with, the dots
--- for what is hidden and what closes it, as chunks.
+-- for what is hidden and what closes it, as chunks. A line is built
+-- here and kept by crease.line.build, which asks `constructed` for it
+-- and for the lines it was coloured from.
 local M = {}
 
 local chunks_of = require("crease.line.chunks")
