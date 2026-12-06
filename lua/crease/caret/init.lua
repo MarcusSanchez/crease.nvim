@@ -205,6 +205,12 @@ local function show_cursor()
   end
 end
 
+--- The hidden-cursor state, for tests: the 'guicursor' value it will go
+--- back to, nil while shown.
+function M.hidden()
+  return shown_as
+end
+
 --- Whether the current window's cursor is on a caret it drew.
 local function on_caret()
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
@@ -213,10 +219,10 @@ local function on_caret()
 end
 
 --- Vim's cursor after an event: back as soon as the caret is gone (moved
---- off, the text edited, the window or the buffer left), and hidden
---- again in a window come back to whose caret is still there.
+--- off, the text under it edited, the window or the buffer left), and
+--- hidden again in a window come back to whose caret is still there.
 ---@param ev { event: string } the event, as an autocommand has it
-local function cursor_after(ev)
+local function show_or_hide_cursor(ev)
   if shown_as and (ev.event == "WinLeave" or ev.event == "BufLeave" or not on_caret()) then
     show_cursor()
   elseif not shown_as and ev.event == "WinEnter" and config.options.caret.hide_cursor and on_caret() then
@@ -560,8 +566,8 @@ end
 --- Whether `hor` was taken out of 'foldopen' here, to be given back.
 local took_hor = false
 
---- `hor` out of 'foldopen', where it is there: the caret walks the fold
---- line instead.
+--- Take `hor` out of 'foldopen', if it is there: the caret walks the
+--- fold line instead.
 local function take_hor()
   if vim.list_contains(vim.opt.foldopen:get(), "hor") then
     vim.opt.foldopen:remove("hor")
@@ -569,7 +575,7 @@ local function take_hor()
   end
 end
 
---- And back in it, if it was taken out.
+--- Give `hor` back to 'foldopen', if it was taken out here.
 local function give_hor()
   if took_hor then
     vim.opt.foldopen:append("hor")
@@ -1464,12 +1470,6 @@ function M.state(win)
   return states[win]
 end
 
---- The hidden-cursor state, for tests: the 'guicursor' value it will go
---- back to, nil while shown.
-function M.hidden()
-  return shown_as
-end
-
 function M.setup()
   local group = api.nvim_create_augroup("crease_caret", { clear = true })
   forget_places()
@@ -1503,7 +1503,6 @@ function M.setup()
   if not config.options.caret.hide_cursor then
     show_cursor() -- (hidden before this setup(), by a caret that still shows)
   end
-  -- the caret walks the fold line instead
   take_hor()
   api.nvim_create_autocmd("WinClosed", {
     group = group,
@@ -1513,8 +1512,6 @@ function M.setup()
       homes[tonumber(ev.match)] = nil
     end,
   })
-  -- the cursor comes back as soon as the caret is gone: moved off, the
-  -- text edited, the window or mode left
   api.nvim_create_autocmd("ModeChanged", {
     group = group,
     pattern = "*:no*",
@@ -1559,7 +1556,7 @@ function M.setup()
   api.nvim_create_autocmd(events, {
     group = group,
     callback = function(ev)
-      cursor_after(ev)
+      show_or_hide_cursor(ev)
       if ev.event == "CursorMoved" then
         arrive()
         rest()
