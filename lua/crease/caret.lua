@@ -11,6 +11,8 @@
 -- across it open the fold and go on into the text, as JetBrains' do,
 -- while a motion that says so skips over it. The caret is drawn by the
 -- fold line (crease.line); Vim's own cursor stays in the first column.
+-- What is asked of a fold line's cells is in crease.caret.cells, and the
+-- copy of the buffer the word motions run in is in crease.caret.copy.
 local M = {}
 local api = vim.api
 local config = require("crease.config")

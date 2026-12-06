@@ -2,7 +2,8 @@
 -- stand for a place in the buffer and which are only drawn, where a cell
 -- is on the screen, the nearest one a caret can stand on, and the runs of
 -- drawn cells that hide lines. Cells in, an answer out: no window, no
--- cursor, nothing kept.
+-- cursor, nothing kept. (`cells_of` has the fold line built for them
+-- first.)
 local M = {}
 
 local line = require("crease.line")

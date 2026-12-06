@@ -12,8 +12,9 @@ M.pause = 120
 local api = vim.api
 local folds = require("crease.folds")
 local rebuild = require("crease.rebuild")
-local states = require("crease.state").states
-local apply = require("crease.server").apply
+local server = require("crease.server")
+local state = require("crease.state")
+local states, apply = state.states, server.apply
 local shift, reread = rebuild.shift, rebuild.reread
 
 --- Whether every fold the server gave stands where it stood, in a text

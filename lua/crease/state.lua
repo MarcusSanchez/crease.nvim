@@ -48,7 +48,7 @@ end
 
 --- Whether the rows s..e are a run of ranges each of which ends on the
 --- line the next begins on: some branches of a chain, one after another.
---- A fold may be made of such a run (the toggle makes it).
+--- A fold may be made of such a run (crease.fold.make makes it).
 ---@param ranges crease.Range[]
 local function run(ranges, s, e)
   for _, x in ipairs(ranges) do
@@ -77,7 +77,7 @@ end
 
 --- The chains among the buffer's folds: each set of ranges one of which
 --- ends on the line another begins on (an if, its else ifs and its
---- else; the two folded together, where the toggle made them one).
+--- else; the two folded together, where a fold was made of them).
 ---@return crease.Chain[]
 local function chains(st)
   local ranges, dealt = live(st), {}

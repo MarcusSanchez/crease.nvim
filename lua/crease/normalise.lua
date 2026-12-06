@@ -25,7 +25,7 @@
 -- a line to one fold. M.resolve hands each shared line to one of the two,
 -- as an owners table says, and M.levels turns what is left into the levels
 -- the fold expression returns. The owner is decided when a fold is made
--- (M.fold): fold the if branch and it reads `if x { ... } else {`; fold the
+-- (crease.fold.make): fold the if branch and it reads `if x { ... } else {`; fold the
 -- else branch instead and it reads `} else { ... }` with the if body open.
 -- When the neighbour is already closed, the fold grows to the chain:
 -- `if x { ... } else { ... }`, `fn f( ... ) -> R { ... }`.

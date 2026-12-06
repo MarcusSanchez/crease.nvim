@@ -638,7 +638,7 @@ lib.run(function(t)
   local made, parser_of = 0, vim.treesitter.get_parser
   vim.treesitter.get_parser = function(...)
     -- (Neovim's own fold expression asks for one, where it folds a file)
-    made = made + (debug.traceback():find("crease/server.lua", 1, true) and 1 or 0)
+    made = made + (debug.traceback():find("crease/ranges/regions.lua", 1, true) and 1 or 0)
     return parser_of(...)
   end
   vim.fn.writefile({ "function! F()", "  return 1", "endfunction" }, dir .. "/plain.vim")

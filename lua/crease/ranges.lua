@@ -11,7 +11,8 @@
 -- Server ranges are normalised first (crease.normalise): a fold takes its
 -- closing bracket, a wrapped head and its body get folds of their own, and
 -- neighbours that share a line get one fold for the chain of them. Which of
--- two neighbours has a shared line is decided when a fold is made (M.fold):
+-- two neighbours has a shared line is decided when a fold is made
+-- (crease.fold.make):
 -- fold the if branch and it reads `if x { ... } else {`; fold the else branch
 -- instead and it reads `} else { ... }` with the if body open.
 --
@@ -25,23 +26,22 @@ local M = {}
 
 local api = vim.api
 
+local events = require("crease.ranges.events")
 local expr = require("crease.expr")
-local normalise = require("crease.normalise")
 local listening = require("crease.ranges.listen")
+local normalise = require("crease.normalise")
 local rebuild = require("crease.rebuild")
-local servers = require("crease.ranges.servers")
 local state = require("crease.state")
 local toggle = require("crease.toggle")
 local windows = require("crease.windows")
 local states, state_of = state.states, state.of
 local treesitter, reach = expr.treesitter, windows.reach
 local gone, update, reread, autofolded = rebuild.gone, rebuild.update, rebuild.reread, rebuild.autofolded
-local attach, attach_those_there, grown = servers.attach, servers.attach_those_there, servers.grown
-local told, left, shown, loading = servers.told, servers.left, servers.shown, servers.loading
-
-M.pause = listening.pause
+local attach, attach_those_there, grown = events.attach, events.attach_those_there, events.grown
+local told, left, shown, loading = events.told, events.left, events.shown, events.loading
 
 -- What the other parts of this are known by from outside.
+M.pause = listening.pause
 M.closing_keyword, M.opens_block = normalise.closing_keyword, normalise.opens_block
 M.normalize, M.resolve, M.levels = normalise.normalize, normalise.resolve, normalise.levels
 M.foldexpr, M.fold, M.toggle, M.left = expr.foldexpr, toggle.fold, toggle.toggle, toggle.left
@@ -54,7 +54,7 @@ function M.ranges(buf)
   if not (st and st.levels) then -- (ranges kept while someone types fold nothing yet)
     return nil
   end
-  -- (the server's: not the folds the toggle makes of a run of them)
+  -- (the server's: not the folds made of a run of them)
   return vim.tbl_map(
     function(r)
       return { r.s + 1, r.e + 1 }
@@ -125,7 +125,7 @@ function M.setup()
       end
     end,
   })
-  -- (a fold the toggle made of a run of branches, opened since: gone;
+  -- (a fold made of a run of branches, opened since: gone;
   -- and what a fold command of Vim's own left of a range, put right)
   folds.fold_read = toggle.read
   api.nvim_create_autocmd("SafeState", { group = expression, callback = toggle.settle })

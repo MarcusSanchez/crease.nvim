@@ -99,7 +99,8 @@ local function apply(buf, st)
   end, st.ranges or {})
   st.ranges = normalise.shallow(normalise.normalize(ranges, lines, vim.bo[buf].filetype))
   -- (a fold made of a run of a chain's branches is kept while the answer
-  -- still has that run: the toggle drops one no window holds closed)
+  -- still has that run: one no window holds closed is dropped where a
+  -- fold is next made, crease.fold.make)
   st.joins = false
   for _, j in ipairs(joined) do
     if state.run(st.ranges, j.s, j.e) then

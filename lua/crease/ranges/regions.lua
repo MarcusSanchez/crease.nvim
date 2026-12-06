@@ -185,6 +185,8 @@ function M.alone(buf)
   return ok and parser ~= nil
 end
 
+--- What the buffer's syntax tree adds to its servers' folds, as ranges
+--- that run through their closers: read once for a text.
 ---@param st crease.State the buffer's: what is read is kept on it
 local function treesitter_ranges(buf, st)
   local ok, parser = pcall(vim.treesitter.get_parser, buf, nil, { error = false })

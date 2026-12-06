@@ -6,13 +6,15 @@ local M = {}
 
 local api = vim.api
 local folds = require("crease.folds")
+local listening = require("crease.ranges.listen")
 local rebuild = require("crease.rebuild")
+local regions = require("crease.ranges.regions")
 local server = require("crease.server")
-local states = require("crease.state").states
-local kept = require("crease.ranges.listen").kept
+local state = require("crease.state")
+local states, kept, alone = state.states, listening.kept, regions.alone
 local gone, text_of, update = rebuild.gone, rebuild.text_of, rebuild.update
 local autofolded, autofold = rebuild.autofolded, rebuild.autofold
-local apply, ask, supports, alone = server.apply, server.ask, server.supports, server.alone
+local apply, ask, supports = server.apply, server.ask, server.supports
 
 --- A server that folds has the buffer: keep its ranges for it from here
 --- on, and ask for them.
@@ -25,6 +27,8 @@ local function attach(buf, client)
 end
 
 --- The buffers that are being read and that no window has shown yet.
+--- (Noted as a file begins to be read, and forgotten as its buffer is
+--- unloaded, by what crease.ranges registers.)
 local loading = {} ---@type table<integer, true?>
 
 --- A buffer in a language whose regions fold a file by themselves, read

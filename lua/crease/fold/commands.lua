@@ -7,7 +7,8 @@ local M = {}
 local api = vim.api
 local folds = require("crease.folds")
 local making = require("crease.fold.make")
-local states = require("crease.state").states
+local state = require("crease.state")
+local states = state.states
 
 -- (`close` asks its own module for the making of a fold)
 M.fold = making.fold

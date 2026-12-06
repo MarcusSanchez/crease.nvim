@@ -1,8 +1,10 @@
--- What is put right after a fold command of Vim's own (`zc`, `zo`, `zM`
+-- What is put right after a fold command of Vim's own (`zo`, `zM`, `zx`
 -- and their like, which ask no region): a chain a fold level left half
 -- closed, the comments a level key is to leave open, and a fold that is
 -- what is left of a region whose first line its neighbour has. Read as
--- the command is typed, and settled when Vim is idle after it.
+-- the command is typed, and settled when Vim is idle after it; and at
+-- every idle moment a fold made of a run of branches that has been
+-- opened is dropped.
 local M = {}
 
 local api = vim.api
@@ -38,12 +40,12 @@ end
 --- Give each range of a list its first line, where what is left of it is
 --- closed in the current window, and close it whole; with it the
 --- neighbour that had the line, if it was closed: it stays closed, a
---- line shorter. (Beside a fold the toggle made of a run of branches the
---- range is closed as by the toggle: one fold with them.)
+--- line shorter. (Beside a fold made of a run of branches the range is
+--- closed as a fold key closes it: one fold with them.)
 ---@param list crease.Range[]
 local function put_right(st, buf, list)
   local again = {} ---@type integer[][] the folds to close once the levels are new
-  local beside = {} ---@type crease.Range[] the ranges to close as the toggle does
+  local beside = {} ---@type crease.Range[] the ranges to close as a fold key does
   for _, r in ipairs(list) do
     local closed = vim.fn.foldclosed(r.s + 2) == r.s + 2 and vim.fn.foldclosedend(r.s + 2) == r.e + 1
     if closed and st.owners[r.s] ~= "start" then
@@ -297,8 +299,8 @@ local function comments_open(st, buf, held)
 end
 
 --- When Vim is idle: a fold made of a run of branches that has been
---- opened is gone, as soon as it is (the toggle would drop it at its next
---- call; until then the commands that close by level would count it).
+--- opened is gone, as soon as it is (it would be dropped where a fold is
+--- next made; until then the commands that close by level would count it).
 ---
 --- And after a fold command of Vim's own was read in the window: a
 --- chain that a fold level left half closed is all open or on its one

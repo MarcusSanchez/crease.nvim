@@ -1,7 +1,7 @@
--- Folds made and commanded: what the rest of the plugin asks of the
--- making of a fold (crease.fold.make), of the fold commands a key is
--- mapped to (crease.fold.commands) and of what is put right after a
--- fold command of Vim's own (crease.fold.settle) is asked here.
+-- Folds made and commanded. The rest of the plugin asks here for the
+-- making of a fold (crease.fold.make), for the fold commands a key is
+-- mapped to (crease.fold.commands), and for what is put right after a
+-- fold command of Vim's own (crease.fold.settle).
 local M = {}
 
 local commands = require("crease.fold.commands")
