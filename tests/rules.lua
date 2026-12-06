@@ -1,5 +1,5 @@
--- crease.ranges, rule by rule: the conditions the captured server answers
--- in normalise.lua never reach, each on the smallest input that turns on it.
+-- crease.ranges, rule by rule: the conditions the server answers captured
+-- in tests/ranges.lua never reach, each on the smallest input that turns on it.
 local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
 local ranges = require("crease.ranges")
 local function span(list)

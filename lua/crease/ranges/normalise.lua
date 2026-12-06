@@ -42,7 +42,8 @@ local open_conditionals = the_text.open_conditionals
 
 local M = {}
 
--- What the other parts of this are known by from outside.
+-- What the other parts of this are known by from outside; and the
+-- stages below ask this table for the two of the directives.
 M.closing_keyword, M.ends_head, M.keyword_blocks = the_text.closing_keyword, the_text.ends_head, the_text.keyword_blocks
 M.closing_directive, M.opens_conditional = the_text.closing_directive, the_text.opens_conditional
 M.resolve, M.shallow, M.levels = levels.resolve, levels.shallow, levels.levels

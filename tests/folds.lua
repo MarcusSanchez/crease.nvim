@@ -1,4 +1,4 @@
--- crease.folds: the closed folds of a window, closing one by its exact
+-- crease.window.folds: the closed folds of a window, closing one by its exact
 -- lines, and carrying the closed ones across a rebuild. On indent folds,
 -- which need nothing but text.
 local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")

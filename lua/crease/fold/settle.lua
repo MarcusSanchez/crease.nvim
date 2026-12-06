@@ -145,7 +145,7 @@ function M.read(win, key)
   end
 end
 
--- A chain is folds one in another (see crease.normalise): the chain
+-- A chain is folds one in another (see crease.ranges.normalise): the chain
 -- whole; in it the first branch, and the rest; in the rest the second
 -- branch, and the rest of that. So a fold level closes its branches at
 -- two or three depths, and Vim's commands that close or open by level

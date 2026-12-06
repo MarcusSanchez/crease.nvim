@@ -15,7 +15,8 @@ local function in_window(win, fn)
 end
 
 --- Where the fold's text now lives: its saved lines if unchanged, else the
---- first place the same text occurs, else nil.
+--- first place the same text occurs, else nil. (The same text by its
+--- hash, made as `fold_entry` of crease.persist.file makes it.)
 ---@param fold crease.persist.Fold
 ---@return integer? start
 local function locate(fold, lines)

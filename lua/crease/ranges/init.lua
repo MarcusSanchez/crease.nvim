@@ -8,7 +8,7 @@
 -- with no parser. Treesitter also supplements servers that are thin: JSX
 -- elements, Gleam's blocks, C's `#include` runs and `#ifdef` regions.
 --
--- Server ranges are normalised first (crease.normalise): a fold takes its
+-- Server ranges are normalised first (crease.ranges.normalise): a fold takes its
 -- closing bracket, a wrapped head and its body get folds of their own, and
 -- neighbours that share a line get one fold for the chain of them. Which of
 -- two neighbours has a shared line is decided when a fold is made

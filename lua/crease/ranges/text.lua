@@ -1,7 +1,9 @@
--- What the normaliser and the fold line ask of one line's text: its
--- code, with what is in a string or a comment blanked; the word or the
--- bracket it begins by closing; the tag it opens, closes or ends; the
--- directive of the preprocessor's it begins with.
+-- What the normaliser asks of a line's text: its code, with what is in
+-- a string or a comment blanked; the word or the bracket it begins by
+-- closing; the tag it opens, closes or ends; the directive of the
+-- preprocessor's it begins with, and how many conditionals a run of
+-- lines leaves open. The fold line asks some of it too, by filetype,
+-- through crease.ranges.normalise.
 local M = {}
 
 local languages = require("crease.languages")
