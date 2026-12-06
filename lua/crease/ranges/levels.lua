@@ -4,6 +4,27 @@
 -- crease.Range, in crease.ranges.normalise.)
 local M = {}
 
+--- A range's rows as one word, for a table of ranges by their rows:
+--- "s:e".
+---@param s integer
+---@param e integer
+---@return string
+function M.key(s, e)
+  return s .. ":" .. e
+end
+
+--- The order of ranges by their first row, and of those that begin on
+--- one row the wider first: a range before those inside it.
+---@param a crease.Range
+---@param b crease.Range
+---@return boolean
+function M.by_start(a, b)
+  if a.s ~= b.s then
+    return a.s < b.s
+  end
+  return a.e > b.e
+end
+
 --- The ranges as folds Vim can hold: every shared row goes to the range
 --- the owners table names (the one ending there unless told otherwise),
 --- and the other one gives up that row. Where `dealt` is given it is
@@ -27,7 +48,7 @@ function M.resolve(ranges, owners, dealt)
     if ends[s] and owners[s] ~= "start" then
       s = s + 1 -- the range ending on our first row owns it
     end
-    local key = s .. ":" .. e
+    local key = M.key(s, e)
     if e > s and not seen[key] then
       seen[key] = true
       out[#out + 1] = { s = s, e = e, kind = r.kind }
@@ -49,12 +70,7 @@ end
 function M.shallow(ranges, most)
   most = most or 20
   local order = vim.list_slice(ranges)
-  table.sort(order, function(a, b)
-    if a.s ~= b.s then
-      return a.s < b.s
-    end
-    return a.e > b.e
-  end)
+  table.sort(order, M.by_start)
   local holding, deep = {}, {} ---@type integer[], table<crease.Range, true>
   for _, r in ipairs(order) do
     local around = 0

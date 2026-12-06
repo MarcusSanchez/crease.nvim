@@ -3,10 +3,12 @@
 local M = {}
 
 local api = vim.api
+local guard = require("crease.guard")
 local placing = require("crease.caret.place")
 local record = require("crease.caret.record")
 local revealing = require("crease.caret.reveal")
 local the_cells = require("crease.caret.cells")
+local say = guard.say
 local place, head_for = placing.place, placing.head_for
 local homes, active, current_cell = record.homes, record.active, record.current_cell
 local reveal, close_again = revealing.reveal, revealing.close_again
@@ -17,14 +19,6 @@ local cells_of, visible, nearest = the_cells.cells_of, the_cells.visible, the_ce
 local function no_character(ch)
   local byte = ch:byte()
   return not byte or byte == 128 or (#ch == 1 and (byte < 32 or byte == 127) and ch ~= "\t")
-end
-
---- An error of Vim's own key, said as Vim words it. (Raised from a
---- mapping it would come with a traceback.)
-local function say(err)
-  -- (an error message of Vim's stops what was typed ahead, a macro with
-  -- it. vim.notify may have been given to something that does not.)
-  api.nvim_echo({ { (tostring(err):gsub("^.-Vim%(normal%):", "")) } }, true, { err = true })
 end
 
 --- The register named with the key, as the start of a Normal command:

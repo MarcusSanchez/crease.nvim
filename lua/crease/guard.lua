@@ -58,4 +58,14 @@ function M.call(what, fallback, fn, ...)
   return fallback
 end
 
+--- An error said as Vim says its own: an error message, which stops what
+--- was typed ahead, a macro with it (vim.notify may have been given to
+--- something that does not). Of an error Vim raised for a key that was
+--- run for the user, what Vim worded is said, and nothing of what led to
+--- it. (Raised from a mapping it would come with a traceback.)
+---@param err any
+function M.say(err)
+  vim.api.nvim_echo({ { (tostring(err):gsub("^.-Vim%(normal%):", "")) } }, true, { err = true })
+end
+
 return M

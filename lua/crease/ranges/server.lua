@@ -9,6 +9,7 @@ local M = {}
 M.again = { 250, 500, 1000, 2000, 4000, 8000 }
 
 local api = vim.api
+local levels = require("crease.ranges.levels")
 local normalise = require("crease.ranges.normalise")
 local rebuild = require("crease.ranges.rebuild")
 local regions = require("crease.ranges.regions")
@@ -92,7 +93,7 @@ local function apply(buf, st)
   local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
   local shown = {} ---@type table<string, crease.Range> the ranges there were, by their rows
   for _, r in ipairs(st.ranges or {}) do
-    shown[r.s .. ":" .. r.e] = r
+    shown[levels.key(r.s, r.e)] = r
   end
   local joined = vim.tbl_filter(function(r)
     return r.joined
@@ -108,7 +109,7 @@ local function apply(buf, st)
     end
   end
   for _, r in ipairs(st.ranges) do
-    local was = shown[r.s .. ":" .. r.e]
+    local was = shown[levels.key(r.s, r.e)]
     r.fresh = (was == nil or was.fresh) and true or nil -- not there before, or not shown to Vim yet
     r.head, r.tail = lines[r.s + 1], lines[r.e + 1]
   end

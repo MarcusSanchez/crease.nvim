@@ -293,9 +293,7 @@ function M.motion(key)
   local typed = vim.api.nvim_replace_termcodes(key, true, false, true)
   local ok, err = pcall(vim.cmd, ("normal! %d%s"):format(vim.v.count1, typed))
   if not ok then
-    -- (an error message of Vim's stops what was typed ahead, a macro with
-    -- it. vim.notify may have been given to something that does not.)
-    vim.api.nvim_echo({ { (tostring(err):gsub("^.-Vim%(normal%):", "")) } }, true, { err = true })
+    guard.say(err)
     return
   end
   if config.options.search.visit then

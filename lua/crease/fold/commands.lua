@@ -6,8 +6,11 @@ local M = {}
 
 local api = vim.api
 local folds = require("crease.window.folds")
+local guard = require("crease.guard")
 local making = require("crease.fold.make")
 local state = require("crease.ranges.state")
+-- (what a fold command that cannot be carried out says, as Vim says its own)
+local refuse = guard.say
 local states = state.states
 
 -- (`close` asks its own module for the making of a fold)
@@ -39,18 +42,12 @@ local function parent_of(st, r)
   return best
 end
 
---- What Vim says of a fold command that finds no fold, said as Vim says
---- its own: an error message, which stops what was typed ahead.
-local function refuse(message)
-  api.nvim_echo({ { message } }, true, { err = true })
-end
-
 --- Vim's own fold key with its count, where the folds are not a server's
 --- (treesitter's, or by indentation): there is no region to choose.
 local function vims(key, count)
   local ok, err = pcall(vim.cmd, ("normal! %d%s"):format(count, key))
   if not ok then
-    refuse((tostring(err):gsub("^.-Vim%(normal%):", "")))
+    refuse(err)
   end
 end
 

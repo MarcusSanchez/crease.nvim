@@ -243,13 +243,6 @@ function M.opens_block(text, filetype)
   return kw ~= nil and balance({ text }, 0, 0, kw, languages.syntax(filetype)) > 0
 end
 
-local function by_start(a, b)
-  if a.s ~= b.s then
-    return a.s < b.s
-  end
-  return a.e > b.e
-end
-
 --- Ranges indexed by one of their rows ("s" or "e").
 local function index_by(list, field)
   local by = {} ---@type table<integer, crease.Range[]>
@@ -266,7 +259,7 @@ local function grow(list, lines, kw, syn)
   local lists = {} -- the attribute lists made into their tags, by the rows they were given with
   local given = {} -- how many ranges were given with the same rows
   for _, r in ipairs(list) do
-    given[r.s .. ":" .. r.e] = (given[r.s .. ":" .. r.e] or 0) + 1
+    given[levels.key(r.s, r.e)] = (given[levels.key(r.s, r.e)] or 0) + 1
   end
   for _, r in ipairs(list) do
     local n = r.e + 1
@@ -311,7 +304,7 @@ local function grow(list, lines, kw, syn)
       -- first line opens, on that line or on one inside it. A range that
       -- never does is what the bracket holds, unless the server gave
       -- those rows twice: then the first is the list
-      local above, rows = lines[r.s] or "", r.s .. ":" .. r.e
+      local above, rows = lines[r.s] or "", levels.key(r.s, r.e)
       local attributes = tag_end(text) or (given[rows] > 1 and not lists[rows])
       for row = r.s, attributes and -1 or r.e do
         attributes = attributes or balance(lines, r.s, row, kw, syn) == 0
@@ -554,13 +547,13 @@ function M.normalize(ranges, lines, filetype)
   once = nil
   local out, seen = {}, {}
   for _, r in ipairs(list) do
-    local key = r.s .. ":" .. r.e
+    local key = levels.key(r.s, r.e)
     if not seen[key] then
       seen[key] = true
       out[#out + 1] = { s = r.s, e = r.e, kind = r.kind }
     end
   end
-  table.sort(out, by_start)
+  table.sort(out, levels.by_start)
   return out
 end
 
