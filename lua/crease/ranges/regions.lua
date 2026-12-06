@@ -8,8 +8,16 @@ local api = vim.api
 local config = require("crease.config")
 local languages = require("crease.languages")
 
---- The rows each capture of the query spans, 0-based and sorted; a node
---- ending at column 0 ends on the row before.
+--- The row a node ends on, of where its range ends (a row and a column,
+--- both from 0): a node that ends at column 0 ends on the row before.
+---@param e integer
+---@param ecol integer
+---@return integer
+local function last_row(e, ecol)
+  return ecol == 0 and e - 1 or e
+end
+
+--- The rows each capture of the query spans, 0-based and sorted.
 local function captured_rows(buf, parser, lang, query_text)
   local ok, query = pcall(vim.treesitter.query.parse, lang, query_text)
   if not ok then
@@ -19,10 +27,7 @@ local function captured_rows(buf, parser, lang, query_text)
   for _, tree in ipairs(parser:trees()) do
     for _, node in query:iter_captures(tree:root(), buf) do
       local s, _, e, ecol = node:range()
-      if ecol == 0 then
-        e = e - 1
-      end
-      out[#out + 1] = { s = s, e = e }
+      out[#out + 1] = { s = s, e = last_row(e, ecol) }
     end
   end
   table.sort(out, function(a, b)
@@ -48,7 +53,7 @@ local function spanned_rows(buf, parser, lang, query_text)
           from = node:range()
         elseif query.captures[id] == "to" then
           local _, _, e, ecol = node:range()
-          to = ecol == 0 and e - 1 or e
+          to = last_row(e, ecol)
         end
       end
       if from and to then
@@ -87,7 +92,7 @@ local function section_rows(buf, parser, lang, query_text)
     last = after and code or last
     if last then
       local _, _, e, ecol = last:range()
-      out[#out + 1] = { s = s, e = ecol == 0 and e - 1 or e }
+      out[#out + 1] = { s = s, e = last_row(e, ecol) }
     end
   end
   return out
@@ -136,10 +141,7 @@ local function comment_runs(buf, parser, lang)
   for _, tree in ipairs(parser:trees()) do
     for _, node in query:iter_captures(tree:root(), buf) do
       local s, scol, e, ecol = node:range()
-      if ecol == 0 then
-        e = e - 1
-      end
-      found[#found + 1] = { s = s, e = e, scol = scol, ecol = ecol }
+      found[#found + 1] = { s = s, e = last_row(e, ecol), scol = scol, ecol = ecol }
     end
   end
   table.sort(found, function(a, b)
@@ -185,6 +187,20 @@ function M.alone(buf)
   return ok and parser ~= nil
 end
 
+--- Add to `out` each of `rows` that is more than one line, as a range
+--- that is whole: it runs through its closer as it is (a node ends on
+--- its closer), and is not grown.
+---@param out lsp.FoldingRange[]
+---@param rows { s: integer, e: integer }[]
+---@param kind? string the fold kind they are given, if any
+local function add_whole(out, rows, kind)
+  for _, r in ipairs(rows) do
+    if r.e > r.s then
+      out[#out + 1] = { startLine = r.s, endLine = r.e, kind = kind, whole = true }
+    end
+  end
+end
+
 --- What the buffer's syntax tree adds to its servers' folds, as ranges
 --- that run through their closers: read once for a text.
 ---@param st crease.State the buffer's: what is read is kept on it
@@ -210,30 +226,16 @@ local function treesitter_ranges(buf, st)
   -- asked of it, the languages inside it are left unparsed)
   parser:parse(spec ~= nil)
   local out = {}
-  for _, r in ipairs(comment_runs(buf, parser, lang)) do
-    out[#out + 1] = { startLine = r.s, endLine = r.e, kind = "comment", whole = true }
-  end
+  add_whole(out, comment_runs(buf, parser, lang), "comment")
   local own = spec or {}
   if own.nodes then
-    for _, r in ipairs(captured_rows(buf, parser, lang, own.nodes)) do
-      if r.e > r.s then
-        out[#out + 1] = { startLine = r.s, endLine = r.e, whole = true } -- (a node ends on its closer)
-      end
-    end
+    add_whole(out, captured_rows(buf, parser, lang, own.nodes))
   end
   if own.spans then
-    for _, r in ipairs(spanned_rows(buf, parser, lang, own.spans)) do
-      if r.e > r.s then
-        out[#out + 1] = { startLine = r.s, endLine = r.e, whole = true }
-      end
-    end
+    add_whole(out, spanned_rows(buf, parser, lang, own.spans))
   end
   if own.sections then
-    for _, r in ipairs(section_rows(buf, parser, lang, own.sections)) do
-      if r.e > r.s then
-        out[#out + 1] = { startLine = r.s, endLine = r.e, whole = true }
-      end
-    end
+    add_whole(out, section_rows(buf, parser, lang, own.sections))
   end
   if own.runs then
     local runs, run = {}, nil
@@ -245,11 +247,7 @@ local function treesitter_ranges(buf, st)
         runs[#runs + 1] = run
       end
     end
-    for _, r in ipairs(runs) do
-      if r.e > r.s then
-        out[#out + 1] = { startLine = r.s, endLine = r.e, kind = own.runs.kind, whole = true }
-      end
-    end
+    add_whole(out, runs, own.runs.kind)
   end
   st.added = { tick = tick, lang = lang, spec = spec, ranges = out }
   return out
