@@ -129,7 +129,7 @@ function M.read(win, key)
     for _, r in ipairs(st.ranges) do
       if r.kind == "comment" then
         for _, f in ipairs(folds.closed(win, true)) do
-          closed[f.start .. ":" .. f.stop] = true
+          closed[folds.key(f.start, f.stop)] = true
         end
         break
       end
@@ -194,7 +194,7 @@ local function levels_of(c, list)
   local base = vim.fn.foldlevel(c.first) - holders(list[1])
   local out = {}
   for _, f in ipairs(list) do
-    out[f.start .. ":" .. f.stop] = base + holders(f)
+    out[folds.key(f.start, f.stop)] = base + holders(f)
   end
   return out
 end
@@ -207,7 +207,7 @@ local function open_branches(c, list, fl)
   for _, f in ipairs(list) do
     for _ = 1, #list do
       local s, e = vim.fn.foldclosed(f.start), vim.fn.foldclosedend(f.start)
-      local level = levels[s .. ":" .. e]
+      local level = levels[folds.key(s, e)]
       if s ~= f.start or not level or level <= fl then
         break
       end
@@ -230,7 +230,7 @@ local function to_level(c, fl)
   for _, f in ipairs(list) do
     for _ = 1, #list do
       local s, e = vim.fn.foldclosed(f.start), vim.fn.foldclosedend(f.start)
-      if s ~= f.start or not levels[s .. ":" .. e] then
+      if s ~= f.start or not levels[folds.key(s, e)] then
         break -- (open; or hidden in a closed fold that is not the chain's)
       end
       vim.cmd(("silent! %dfoldopen"):format(f.start))
@@ -241,13 +241,11 @@ local function to_level(c, fl)
   end
   local shut = {} ---@type crease.Fold[] a fold before those inside it
   for _, f in ipairs(list) do
-    if levels[f.start .. ":" .. f.stop] > fl then
+    if levels[folds.key(f.start, f.stop)] > fl then
       shut[#shut + 1] = { start = f.start, stop = f.stop }
     end
   end
-  table.sort(shut, function(a, b)
-    return a.start < b.start or (a.start == b.start and a.stop > b.stop)
-  end)
+  table.sort(shut, folds.by_start)
   folds.close_all(shut)
 end
 
@@ -289,7 +287,7 @@ end
 local function comments_open(st, buf, held)
   local open = {} ---@type { [1]: integer, [2]: integer }[]
   for _, r in ipairs(st.ranges) do
-    if r.kind == "comment" and not (held and held[(r.s + 1) .. ":" .. (r.e + 1)]) then
+    if r.kind == "comment" and not (held and held[folds.key(r.s + 1, r.e + 1)]) then
       open[#open + 1] = { r.s + 1, r.e + 1 }
     end
   end

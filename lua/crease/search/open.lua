@@ -5,6 +5,7 @@
 local M = {}
 
 local expr = require("crease.ranges.expr")
+local folds = require("crease.window.folds")
 local state = require("crease.ranges.state")
 
 --- The chains among the folds of the current window (state.chains), by
@@ -15,7 +16,7 @@ local function linked()
   if st and st.ranges and st.levels and expr.folds(vim.api.nvim_get_current_win()) then
     for _, chain in ipairs(state.chains(st)) do
       for _, f in ipairs(chain.folds) do
-        of[f.start .. ":" .. f.stop] = chain
+        of[folds.key(f.start, f.stop)] = chain
       end
     end
   end
@@ -47,10 +48,10 @@ local function open_for(lines, each, kept)
   local function open(lnum, fold)
     for _ = 1, 20 do -- one nesting level at a time
       local start, stop = vim.fn.foldclosed(lnum), vim.fn.foldclosedend(lnum)
-      if start == -1 or (fold and stop < fold.stop) or (kept and kept[start .. ":" .. stop]) then
+      if start == -1 or (fold and stop < fold.stop) or (kept and kept[folds.key(start, stop)]) then
         return
       end
-      local chain = of[start .. ":" .. stop]
+      local chain = of[folds.key(start, stop)]
       if chain and not met[chain] then
         met[chain], hit[#hit + 1] = true, chain
       end

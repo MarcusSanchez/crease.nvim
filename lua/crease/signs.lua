@@ -240,7 +240,7 @@ local function refresh(win)
   local seen = {}
   for _, fold in ipairs(expr.folds(win) and in_sight(win) or {}) do
     local first, last = fold[1], fold[2]
-    local sign, key = now.signs[first], first .. ":" .. last
+    local sign, key = now.signs[first], folds.key(first, last)
     seen[first] = true
     if sign and not (sign.last == last and stands(buf, first, sign)) then
       api.nvim_buf_del_extmark(buf, spaces[win], sign.id)

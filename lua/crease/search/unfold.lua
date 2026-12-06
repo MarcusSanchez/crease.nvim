@@ -84,7 +84,7 @@ local function note(s, list)
       vim.api.nvim_buf_set_extmark(s.buf, marks, f.start - 1, 0, {}),
       vim.api.nvim_buf_set_extmark(s.buf, marks, f.stop - 1, 0, {}),
     }
-    s.note[#s.note + 1], s.by[f.start .. ":" .. f.stop] = n, n
+    s.note[#s.note + 1], s.by[folds.key(f.start, f.stop)] = n, n
   end
 end
 
@@ -129,10 +129,10 @@ local function renote(s, list)
   for _, n in ipairs(s.note) do
     local start, stop = span(s.buf, n)
     if n.kept and start then
-      kept[start .. ":" .. stop] = true
+      kept[folds.key(start, stop)] = true
     end
     if n.visit and start then
-      visit[start .. ":" .. stop] = true
+      visit[folds.key(start, stop)] = true
     end
   end
   note(s, list)
@@ -177,7 +177,7 @@ local function noted_for(s)
   for _, n in ipairs(s.note) do
     local start, stop = span(s.buf, n)
     if start then
-      list[#list + 1], as[start .. ":" .. stop] = { start = start, stop = stop }, n
+      list[#list + 1], as[folds.key(start, stop)] = { start = start, stop = stop }, n
     end
   end
   note(copy, list)
@@ -241,16 +241,11 @@ local function put_back(s, shut)
       list[#list + 1] = { start = start, stop = stop, noted = n }
     end
   end
-  table.sort(list, function(a, b)
-    if a.start ~= b.start then
-      return a.start < b.start
-    end
-    return a.stop > b.stop
-  end)
+  table.sort(list, folds.by_start)
   local of = (#list > 0 or s.given_up) and linked() or {}
   for i = #list, 1, -1 do
     local f = list[i]
-    local chain = of[f.start .. ":" .. f.stop]
+    local chain = of[folds.key(f.start, f.stop)]
     local first, last = chain and chain.first or f.start, chain and chain.last or f.stop
     local at, to = vim.fn.foldclosed(f.start), vim.fn.foldclosedend(f.start)
     if at == f.start and to == f.stop then
@@ -270,7 +265,7 @@ local function put_back(s, shut)
       end
     elseif folds.close_exact(f.start, f.stop) then
       if shut then
-        shut[f.start .. ":" .. f.stop] = true
+        shut[folds.key(f.start, f.stop)] = true
       end
     else
       -- (a fold no more: noted no more)
@@ -285,18 +280,13 @@ local function put_back(s, shut)
     local back = {} ---@type crease.search.Fold[]
     for _, n in ipairs(s.note) do
       local start, stop = span(s.buf, n)
-      local chain = start and of[start .. ":" .. stop]
+      local chain = start and of[folds.key(start, stop)]
       local first, last = chain and chain.first or start, chain and chain.last or stop
       if n.visit and start and cursor >= first and cursor <= last then
         back[#back + 1] = { start = start, stop = stop, first = first, last = last, noted = n }
       end
     end
-    table.sort(back, function(a, b)
-      if a.start ~= b.start then
-        return a.start < b.start
-      end
-      return a.stop > b.stop
-    end)
+    table.sort(back, folds.by_start)
     for _, f in ipairs(back) do
       if vim.fn.foldclosed(f.start) == f.start and vim.fn.foldclosedend(f.start) == f.stop then
         vim.cmd(("silent! %dfoldopen"):format(f.start))
@@ -353,16 +343,11 @@ local function part(win, s)
   local was = {}
   for _, n in ipairs(had) do
     local start, stop = span(s.buf, n)
-    if start and closed[start .. ":" .. stop] then
+    if start and closed[folds.key(start, stop)] then
       was[#was + 1] = { start = start, stop = stop, noted = n }
     end
   end
-  table.sort(was, function(a, b)
-    if a.start ~= b.start then
-      return a.start < b.start
-    end
-    return a.stop > b.stop
-  end)
+  table.sort(was, folds.by_start)
   parted = { win = win, s = s, was = was, key = key }
 end
 
@@ -464,11 +449,11 @@ local function show(pat, key, find, again, holds)
   if again or #visited > 0 or s.tick ~= vim.api.nvim_buf_get_changedtick(buf) then
     renote(s, folds.closed(win, true))
     for _, f in ipairs(vim.list_extend(held, visited)) do
-      opened_for(s, f.start .. ":" .. f.stop)
+      opened_for(s, folds.key(f.start, f.stop))
     end
     -- (taken over for a search that is only being typed: see `visit`)
     for _, f in ipairs(holds and {} or visited) do
-      local n = s.by[f.start .. ":" .. f.stop]
+      local n = s.by[folds.key(f.start, f.stop)]
       if n then
         n.visit = true
       end
@@ -476,7 +461,7 @@ local function show(pat, key, find, again, holds)
   end
   visits[win] = nil
   open_for(found, function(start, stop)
-    local was = start .. ":" .. stop
+    local was = folds.key(start, stop)
     opened_for(s, was)
     opened = opened or not shut[was]
     shut[was] = nil
@@ -514,7 +499,7 @@ local function by_hand(win, s)
   local ok, really = pcall(folds.closed, win, true)
   folds.visiting = asked
   for _, f in ipairs(ok and really or {}) do
-    shut[f.start .. ":" .. f.stop] = true
+    shut[folds.key(f.start, f.stop)] = true
   end
 
   for _, n in ipairs(s.note) do
@@ -524,10 +509,10 @@ local function by_hand(win, s)
     -- search has open may be a line longer or shorter for it. It is the
     -- fold of the chain a line off, where its own lines are a fold no more.
     for _, by in
-      ipairs(start and n.open and not of[start .. ":" .. stop] and { { 0, -1 }, { 1, 0 }, { -1, 0 }, { 0, 1 } } or {})
+      ipairs(start and n.open and not of[folds.key(start, stop)] and { { 0, -1 }, { 1, 0 }, { -1, 0 }, { 0, 1 } } or {})
     do
       local first, last = start + by[1], stop + by[2]
-      if of[first .. ":" .. last] then
+      if of[folds.key(first, last)] then
         if folds.close_exact(start, stop) then
           vim.cmd(("silent! %dfoldopen"):format(start)) -- (a fold still: as it was)
         else
@@ -541,7 +526,7 @@ local function by_hand(win, s)
       end
     end
     if start then
-      local lines = start .. ":" .. stop
+      local lines = folds.key(start, stop)
       was[lines] = true
       if n.open and shut[lines] then
         kept[lines] = true
@@ -556,7 +541,7 @@ local function by_hand(win, s)
   end
   local list, listed = folds.closed(win, true), {}
   for _, f in ipairs(list) do
-    local lines = f.start .. ":" .. f.stop
+    local lines = folds.key(f.start, f.stop)
     listed[lines] = true
     kept[lines] = kept[lines] or not was[lines] or nil
   end

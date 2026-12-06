@@ -80,6 +80,27 @@ end
 
 M.seeing = seeing
 
+--- A fold's lines as one word, for a table of folds by their lines:
+--- "start:stop".
+---@param start integer
+---@param stop integer
+---@return string
+function M.key(start, stop)
+  return start .. ":" .. stop
+end
+
+--- The order of folds by their first line, and of those that begin on
+--- one line the wider first: a fold before those inside it.
+---@param a crease.Fold
+---@param b crease.Fold
+---@return boolean
+function M.by_start(a, b)
+  if a.start ~= b.start then
+    return a.start < b.start
+  end
+  return a.stop > b.stop
+end
+
 --- The closed folds in a window, as "start:stop" keys. (Closed as Vim
 --- keeps them: in a window with folding switched off too.)
 ---@return table<string, true>
@@ -92,7 +113,7 @@ function M.closed_set(win)
         local s = vim.fn.foldclosed(line)
         if s ~= -1 then
           local e = vim.fn.foldclosedend(line)
-          set[s .. ":" .. e] = true
+          set[M.key(s, e)] = true
           line = e + 1
         else
           line = line + 1
@@ -115,7 +136,7 @@ local close_exact
 function M.closed(win, deep)
   local folds, listed = {}, {}
   local function add(start, stop)
-    local key = start .. ":" .. stop
+    local key = M.key(start, stop)
     if not listed[key] then
       listed[key] = true
       folds[#folds + 1] = { start = start, stop = stop }
@@ -127,12 +148,7 @@ function M.closed(win, deep)
   for _, v in ipairs(M.visiting and M.visiting(win) or {}) do
     counted[#counted + 1] = v
   end
-  table.sort(counted, function(a, b)
-    if a.start ~= b.start then
-      return a.start < b.start
-    end
-    return a.stop > b.stop
-  end)
+  table.sort(counted, M.by_start)
   for _, v in ipairs(counted) do
     first_at[v.start] = first_at[v.start] or v
   end
