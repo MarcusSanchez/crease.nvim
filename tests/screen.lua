@@ -11,7 +11,7 @@ return function(t, standin)
   local crease = require("crease")
   local line = require("crease.line")
   local guard = require("crease.guard")
-  local ours, vims = require("crease.options").foldtext, "foldtext()"
+  local ours, vims = require("crease.window.options").foldtext, "foldtext()"
   crease.setup()
   vim.o.columns, vim.o.lines = 60, 16
   local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")

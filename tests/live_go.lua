@@ -3,7 +3,7 @@
 -- unfolds, and an edit is followed.
 local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
 local ranges = require("crease.ranges")
-local folds = require("crease.folds")
+local folds = require("crease.window.folds")
 
 -- as someone's config would, before any file is open
 require("crease").setup()

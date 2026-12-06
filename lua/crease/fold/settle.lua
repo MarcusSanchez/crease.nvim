@@ -9,11 +9,11 @@ local M = {}
 
 local api = vim.api
 local config = require("crease.config")
-local expr = require("crease.expr")
-local folds = require("crease.folds")
+local expr = require("crease.ranges.expr")
+local folds = require("crease.window.folds")
 local making = require("crease.fold.make")
-local state = require("crease.state")
-local windows = require("crease.windows")
+local state = require("crease.ranges.state")
+local windows = require("crease.window.windows")
 local states, state_of, relevel = state.states, state.of, state.relevel
 local foldupdate = windows.foldupdate
 local prune = making.prune

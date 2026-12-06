@@ -581,7 +581,7 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
     for _, r in ipairs(ranges.ranges(0)) do
       vim.cmd("normal! zR")
       local from, to = ranges.fold(b, vim.api.nvim_get_current_win(), r[1] - 1, r[2] - 1)
-      if not (from == r[1] and to == r[2] and require("crease.folds").close_exact(from, to)) then
+      if not (from == r[1] and to == r[2] and require("crease.window.folds").close_exact(from, to)) then
         out[#out + 1] = r[1] .. ".." .. r[2]
       end
     end

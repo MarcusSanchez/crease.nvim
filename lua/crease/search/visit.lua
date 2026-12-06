@@ -9,7 +9,7 @@
 local M = {}
 
 local config = require("crease.config")
-local folds = require("crease.folds")
+local folds = require("crease.window.folds")
 local guard = require("crease.guard")
 local open_for = require("crease.search.open").open_for
 

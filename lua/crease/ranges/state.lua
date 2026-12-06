@@ -4,7 +4,7 @@
 local M = {}
 
 local api = vim.api
-local normalise = require("crease.normalise")
+local normalise = require("crease.ranges.normalise")
 
 ---@class crease.State
 ---@field ranges crease.Range[]? the server's ranges, normalised; neighbours may share a line. Among them the folds made of a run of a chain's branches (`joined`), for as long as one is closed

@@ -6,7 +6,7 @@ local M = {}
 local api = vim.api
 local config = require("crease.config")
 local guard = require("crease.guard")
-local state = require("crease.state")
+local state = require("crease.ranges.state")
 local states, relevel = state.states, state.relevel
 
 local function indent_level(lnum)
@@ -72,7 +72,7 @@ end
 --- fold the next its own way, with no word of the change. (Forgotten for
 --- a window when it is told to fold another way, and when it closes.)
 local asked = {} ---@type table<integer, integer>
-local theirs = require("crease.options").foldexpr
+local theirs = require("crease.window.options").foldexpr
 
 --- 'foldexpr': server levels, else treesitter's, else indentation, as far
 --- as the `sources` option allows. An error in here would be swallowed by

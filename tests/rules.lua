@@ -99,7 +99,7 @@ lib.run(function(t)
     shapes({ { 0, 1 } }, { "x = f([[git log --oneline]])", "y = 1", "}" }, "lua"),
     "1..2"
   )
-  local opens_block = require("crease.normalise").opens_block
+  local opens_block = require("crease.ranges.normalise").opens_block
   check("whether a line opens a block is asked of its code: not of a comment, not of a string", {
     opens_block("x = 1 -- then", "lua"),
     opens_block("print('do')", "lua"),
@@ -216,7 +216,7 @@ lib.run(function(t)
     end
   end
   check("a keyword inside a longer name is no keyword", named, {})
-  local closing_keyword = require("crease.normalise").closing_keyword
+  local closing_keyword = require("crease.ranges.normalise").closing_keyword
   check("nor does a line that starts with such a name start with a closing word, or open a block", {
     closing_keyword("end_row = 1", "lua") == nil,
     closing_keyword("  end1()", "lua") == nil,
@@ -763,7 +763,7 @@ lib.run(function(t)
   end
   check("a fold's end is marked when the next row is as deep", table.concat(out, " "), ">1 <1 >1 1")
   -- more ranges one inside another than Vim holds levels
-  local normalise = require("crease.normalise")
+  local normalise = require("crease.ranges.normalise")
   local nest = {}
   for i = 1, 23 do
     nest[i] = { s = i, e = 100 - i }

@@ -21,7 +21,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   t.wait(400)
   t.check("it is not asked for its ranges", asked, 0)
   t.check("the buffer has no server folds", ranges.has(0), false)
-  t.check("its fold expression is still the plugin's", vim.wo.foldexpr, require("crease.options").foldexpr)
+  t.check("its fold expression is still the plugin's", vim.wo.foldexpr, require("crease.window.options").foldexpr)
   -- with or without a Go parser on this machine, the function is a fold:
   -- treesitter's, or the indentation's
   vim.cmd("normal! zR")

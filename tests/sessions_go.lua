@@ -20,7 +20,7 @@ lib.suite({ dir = "go" }, function(t)
   end
   local closed = [[
     local out = {}
-    for _, fold in ipairs(require("crease.folds").closed(0)) do
+    for _, fold in ipairs(require("crease.window.folds").closed(0)) do
       out[#out + 1] = fold.start .. ".." .. fold.stop
     end
     return table.concat(out, " ")

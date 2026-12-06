@@ -19,7 +19,7 @@ lib.run(function(t)
   t.check("bash is sh", keywords("bash") == sh, true)
   t.check("zsh is sh", keywords("zsh") == sh, true)
   -- the words that end a statement's head where the head wrapped before them
-  local ends_head = require("crease.normalise").ends_head
+  local ends_head = require("crease.ranges.normalise").ends_head
   local said = {}
   for _, case in ipairs({
     { "then", "lua" },
@@ -104,7 +104,7 @@ lib.run(function(t)
 
   -- a language of the user's: the same tables, given to setup() by filetype
   local crease = require("crease")
-  local normalise = require("crease.normalise")
+  local normalise = require("crease.ranges.normalise")
   local helpers = dofile(here .. "/line_helpers.lua")(t)
   local fish = {
     keywords = {

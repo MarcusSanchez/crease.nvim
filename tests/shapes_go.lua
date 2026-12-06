@@ -317,7 +317,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   vim.cmd("normal! zR")
   local ranges_go = require("crease.ranges")
   local first_line, last_line = ranges_go.fold(buf, vim.api.nvim_get_current_win(), 4, 8)
-  require("crease.folds").close_exact(first_line, last_line)
+  require("crease.window.folds").close_exact(first_line, last_line)
   check(
     "a clause with a statement and then a block, closed whole",
     s.span(5) .. " " .. s.text(5),
@@ -352,7 +352,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
     t.skip("no Go standard library source at " .. source)
     return
   end
-  local line, folds, ranges = require("crease.line"), require("crease.folds"), require("crease.ranges")
+  local line, folds, ranges = require("crease.line"), require("crease.window.folds"), require("crease.ranges")
   buf = file("real.go", vim.fn.readfile(source))
   local wrong, count = {}, 0
   for _, r in ipairs(ranges.ranges(0)) do

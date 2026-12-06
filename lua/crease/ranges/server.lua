@@ -9,10 +9,10 @@ local M = {}
 M.again = { 250, 500, 1000, 2000, 4000, 8000 }
 
 local api = vim.api
-local normalise = require("crease.normalise")
-local rebuild = require("crease.rebuild")
+local normalise = require("crease.ranges.normalise")
+local rebuild = require("crease.ranges.rebuild")
 local regions = require("crease.ranges.regions")
-local state = require("crease.state")
+local state = require("crease.ranges.state")
 local states, relevel, typing = state.states, state.relevel, state.typing
 local update = rebuild.update
 local treesitter_ranges = regions.treesitter_ranges

@@ -3,7 +3,7 @@
 -- which a rebuild of the window's folds is told.
 local M = {}
 
-local folds = require("crease.folds")
+local folds = require("crease.window.folds")
 local toggle = require("crease.toggle")
 
 --- Call `fn` in the window, its folds and their levels to be seen whether

@@ -4,7 +4,7 @@
 local M = {}
 
 local languages = require("crease.languages")
-local normalise = require("crease.normalise")
+local normalise = require("crease.ranges.normalise")
 
 -- closer -> opener; quotes close themselves (multi-line strings fold too)
 local pairs_of = { [")"] = "(", ["]"] = "[", ["}"] = "{", ['"'] = '"', ["'"] = "'", ["`"] = "`" }

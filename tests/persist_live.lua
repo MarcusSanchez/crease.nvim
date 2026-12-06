@@ -8,7 +8,7 @@ local standin = dofile(here .. "/server.lua")
 lib.run(function(t)
   local check = t.check
   local ranges = require("crease.ranges")
-  local folds = require("crease.folds")
+  local folds = require("crease.window.folds")
   local persist = require("crease.persist")
   require("crease").setup()
   local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")

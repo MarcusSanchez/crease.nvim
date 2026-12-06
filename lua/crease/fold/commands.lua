@@ -5,9 +5,9 @@
 local M = {}
 
 local api = vim.api
-local folds = require("crease.folds")
+local folds = require("crease.window.folds")
 local making = require("crease.fold.make")
-local state = require("crease.state")
+local state = require("crease.ranges.state")
 local states = state.states
 
 -- (`close` asks its own module for the making of a fold)
@@ -98,7 +98,7 @@ local function at_cursor(key, count, act)
   local st = states[buf]
   -- (the regions are of use only where the window folds by them: one
   -- that folds another way, by its differences say, has Vim's own key)
-  local ours = vim.wo[win].foldmethod == "expr" and vim.wo[win].foldexpr == require("crease.options").foldexpr
+  local ours = vim.wo[win].foldmethod == "expr" and vim.wo[win].foldexpr == require("crease.window.options").foldexpr
   if not (st and st.levels and ours) then
     vims(key, count)
   else

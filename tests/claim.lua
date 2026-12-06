@@ -5,7 +5,7 @@
 local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
 lib.run(function(t)
   local check = t.check
-  local ours = require("crease.options").foldexpr
+  local ours = require("crease.window.options").foldexpr
   local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")
   local function write(name, lines)
     vim.fn.writefile(lines, dir .. "/" .. name)
@@ -440,7 +440,7 @@ lib.run(function(t)
   -- switched off by a later setup(): what was taken is given back --------------------------------
 
   local way = "return { vim.wo.foldmethod, vim.wo.foldexpr, vim.wo.foldtext, vim.wo.foldlevel }"
-  local text = require("crease.options").foldtext
+  local text = require("crease.window.options").foldtext
   local taken, vims = { "expr", ours, text, 99 }, { "manual", "0", "foldtext()", 0 }
   child = lib.child({ cwd = dir, init = setup, args = { "b.txt" } })
   child.lua("vim.cmd('tab split c.txt') vim.cmd('tabfirst')")

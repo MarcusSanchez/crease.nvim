@@ -6,7 +6,7 @@ local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
 local lib = dofile(here .. "/lib.lua")
 local crease = require("crease")
 local ranges = require("crease.ranges")
-local folds = require("crease.folds")
+local folds = require("crease.window.folds")
 
 crease.setup()
 lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)

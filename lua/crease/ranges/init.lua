@@ -20,20 +20,20 @@
 -- opens (JetBrains does the same), and a fold Vim creates closed after an
 -- edit (it does, whenever another fold is closed) is opened again.
 local config = require("crease.config")
-local folds = require("crease.folds")
+local folds = require("crease.window.folds")
 
 local M = {}
 
 local api = vim.api
 
 local events = require("crease.ranges.events")
-local expr = require("crease.expr")
+local expr = require("crease.ranges.expr")
 local listening = require("crease.ranges.listen")
-local normalise = require("crease.normalise")
-local rebuild = require("crease.rebuild")
-local state = require("crease.state")
+local normalise = require("crease.ranges.normalise")
+local rebuild = require("crease.ranges.rebuild")
+local state = require("crease.ranges.state")
 local toggle = require("crease.toggle")
-local windows = require("crease.windows")
+local windows = require("crease.window.windows")
 local states, state_of = state.states, state.of
 local treesitter, reach = expr.treesitter, windows.reach
 local gone, update, reread, autofolded = rebuild.gone, rebuild.update, rebuild.reread, rebuild.autofolded

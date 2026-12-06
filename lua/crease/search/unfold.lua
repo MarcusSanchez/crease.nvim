@@ -11,7 +11,7 @@
 local M = {}
 
 local config = require("crease.config")
-local folds = require("crease.folds")
+local folds = require("crease.window.folds")
 local guard = require("crease.guard")
 local finding = require("crease.search.matches")
 local opening = require("crease.search.open")

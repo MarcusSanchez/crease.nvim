@@ -964,7 +964,7 @@ lib.run(function(t)
     "local vim_last = 3",
   }, "tree.lua")
   check("a file its syntax tree folds: the same", {
-    session.lua("return Closed() .. ' ' .. require('crease.expr').source(0)"),
+    session.lua("return Closed() .. ' ' .. require('crease.ranges.expr').source(0)"),
     typed("/vim_<CR>", "G", "<F2>"),
   }, {
     "1..3 4..6 treesitter",
@@ -1484,7 +1484,7 @@ lib.run(function(t)
     -- after every setup, which sets who is told)
     function Listen()
       Told = {}
-      local folds = require("crease.folds")
+      local folds = require("crease.window.folds")
       local told = folds.fold_read
       folds.fold_read = function(win, key)
         Told[#Told + 1] = key

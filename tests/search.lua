@@ -649,7 +649,7 @@ lib.run(function(t)
   check("the first answer with other folds: what is no fold any more is no longer of the visit, nor kept", {
     was,
     visit(),
-    require("crease.folds").closed(vim.api.nvim_get_current_win()),
+    require("crease.window.folds").closed(vim.api.nvim_get_current_win()),
   }, { 2, 0, {} })
   -- a visit that has ended, the cursor then on another closed fold, and
   -- the first answer: nothing is opened
@@ -840,7 +840,7 @@ lib.run(function(t)
   check("y, then / to a match in a closed fold: Vim's own, the fold closed, nothing visited, nothing awaited", {
     at(),
     visited(),
-    require("crease.folds").opening(vim.api.nvim_get_current_win()),
+    require("crease.window.folds").opening(vim.api.nvim_get_current_win()),
   }, { { "1:0", 2, 5 }, 0, false })
   -- gn, mapped the same way: the fold opens for the selection, and as the
   -- motion of an operator the match is changed and the fold left open,
@@ -985,7 +985,7 @@ lib.run(function(t)
   vim.api.nvim_win_set_cursor(0, { 2, 0 })
   key("/gamma<C-c>")
   vim.api.nvim_exec_autocmds("CursorMoved", {})
-  local awaited = require("crease.folds").opening(vim.api.nvim_get_current_win())
+  local awaited = require("crease.window.folds").opening(vim.api.nvim_get_current_win())
   t.wait(50)
   check("a search given up on a closed fold: nothing is awaited, and the fold stays closed", {
     at(),
@@ -1402,7 +1402,7 @@ lib.run(function(t)
     visited,
     has_search(),
     listening(),
-    require("crease.folds").visiting == nil and require("crease.folds").opening == nil,
+    require("crease.window.folds").visiting == nil and require("crease.window.folds").opening == nil,
     #search.visiting(vim.api.nvim_get_current_win()),
   }, { 1, true, 0, true, 0 })
   -- (the visit off alone: the folds ask the search still, for the folds a
@@ -1411,8 +1411,8 @@ lib.run(function(t)
   check(
     "the visit off alone: the folds ask the search for what a highlighted search unfolded, and nobody opens for a visit",
     {
-      require("crease.folds").visiting == search.visiting,
-      require("crease.folds").opening == nil,
+      require("crease.window.folds").visiting == search.visiting,
+      require("crease.window.folds").opening == nil,
     },
     { true, true }
   )

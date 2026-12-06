@@ -522,7 +522,7 @@ lib.run(function(t)
     local out = {}
     for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
       local spans = {}
-      for _, fold in ipairs(require("crease.folds").closed(win)) do
+      for _, fold in ipairs(require("crease.window.folds").closed(win)) do
         spans[#spans + 1] = fold.start .. ".." .. fold.stop
       end
       out[#out + 1] = table.concat(spans, " ")

@@ -3,14 +3,14 @@
 local M = {}
 
 local languages = require("crease.languages")
-local normalise = require("crease.normalise")
+local normalise = require("crease.ranges.normalise")
 local ranges = require("crease.ranges")
 local chunks_of = require("crease.line.chunks")
 local colours = require("crease.line.colours")
 local shape = require("crease.line.shape")
 local tree = require("crease.line.tree")
 local slice, between, trimmed, dots = chunks_of.slice, chunks_of.between, chunks_of.trimmed, chunks_of.dots
-local states = require("crease.state").states
+local states = require("crease.ranges.state").states
 
 --- The lines a build under way has had coloured, each with the extmarks
 --- that were read on it then.

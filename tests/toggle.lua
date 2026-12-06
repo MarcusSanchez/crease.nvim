@@ -11,7 +11,7 @@ lib.run(function(t)
   local check = t.check
   local crease = require("crease")
   local ranges = require("crease.ranges")
-  local folds = require("crease.folds")
+  local folds = require("crease.window.folds")
   crease.setup()
   local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")
   local text = {
@@ -794,7 +794,7 @@ lib.run(function(t)
     chain(three, {
       [[
         local s, e = require("crease.ranges").fold(0, vim.api.nvim_get_current_win(), 0, 4)
-        require("crease.folds").close_exact(s, e)
+        require("crease.window.folds").close_exact(s, e)
       ]],
     }),
     chain(three, { [[return require("crease.ranges").fold(0, vim.api.nvim_get_current_win(), 0, 3)]] }), -- (no run of branches)

@@ -6,7 +6,7 @@
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
 local lib = dofile(here .. "/lib.lua")
 local ranges = require("crease.ranges")
-local folds = require("crease.folds")
+local folds = require("crease.window.folds")
 
 require("crease").setup()
 local rebuilt = {}
@@ -109,7 +109,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
       out[#out + 1] = r[1] .. ".." .. r[2]
     end
     local closed = {}
-    for _, fold in ipairs(require("crease.folds").closed(0)) do
+    for _, fold in ipairs(require("crease.window.folds").closed(0)) do
       closed[#closed + 1] = fold.start .. ".." .. fold.stop
     end
     return { table.concat(out, " "), table.concat(closed, " "), vim.wo.foldexpr }
@@ -117,7 +117,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   check(
     "a late setup() asks gopls: the same folds, the imports closed, the window folding the plugin's way",
     late,
-    { normalised, "3..6", require("crease.options").foldexpr }
+    { normalised, "3..6", require("crease.window.options").foldexpr }
   )
   child.stop()
 end)

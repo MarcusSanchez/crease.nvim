@@ -10,7 +10,7 @@ lib.run(function(t)
   local check = t.check
   local crease = require("crease")
   local ranges = require("crease.ranges")
-  local folds = require("crease.folds")
+  local folds = require("crease.window.folds")
   crease.setup()
   local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")
   local text = {
@@ -122,7 +122,7 @@ lib.run(function(t)
     parsed = parsed + 1
     return parse(...)
   end
-  require("crease.server").apply(buf, require("crease.state").states[buf])
+  require("crease.ranges.server").apply(buf, require("crease.ranges.state").states[buf])
   check("an answer for a text whose tree has been read: it is not read again, and the folds are the same", {
     parsed,
     known(),
@@ -292,7 +292,7 @@ lib.run(function(t)
   buf = open("lua", { { 3, 4 } }, { "-- one", "-- two", "", "local t = {", "  1,", "}" })
   local as_lua = known()
   vim.cmd("noautocmd setlocal filetype=vim")
-  require("crease.server").apply(buf, require("crease.state").states[buf])
+  require("crease.ranges.server").apply(buf, require("crease.ranges.state").states[buf])
   check("a text read as Lua, then told to be Vim script: at its next answer the comments are read anew, and are none", {
     as_lua,
     known(),
@@ -568,7 +568,7 @@ lib.run(function(t)
   -- (a change with that server there: it is asked for the new text, its
   -- answer is kept, and nothing is made of it. The folds are worked out
   -- once, from the regions, as with no server.)
-  local normalise = require("crease.normalise")
+  local normalise = require("crease.ranges.normalise")
   local worked, normalize, asked_before = 0, normalise.normalize, #comer.asked()
   normalise.normalize = function(...)
     worked = worked + 1

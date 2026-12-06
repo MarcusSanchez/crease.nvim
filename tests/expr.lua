@@ -4,9 +4,9 @@
 local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
 lib.run(function(t)
   local crease = require("crease")
-  local folds = require("crease.folds")
+  local folds = require("crease.window.folds")
   local guard = require("crease.guard")
-  local ours = require("crease.options").foldexpr
+  local ours = require("crease.window.options").foldexpr
   local check = t.check
   --- How a window folds, and how a buffer opened in it later would: the
   --- fold options are local to a window, which holds both values.
@@ -362,7 +362,7 @@ lib.run(function(t)
     end
   ]])
   local at_first = {
-    tree.lua("return require('crease.expr').source(0)"),
+    tree.lua("return require('crease.ranges.expr').source(0)"),
     tree.lua("return vim.treesitter.highlighter.active[vim.api.nvim_get_current_buf()] == nil"),
     tree.lua("return Levels()"),
   }

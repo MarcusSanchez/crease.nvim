@@ -10,10 +10,10 @@ local M = {}
 M.pause = 120
 
 local api = vim.api
-local folds = require("crease.folds")
-local rebuild = require("crease.rebuild")
-local server = require("crease.server")
-local state = require("crease.state")
+local folds = require("crease.window.folds")
+local rebuild = require("crease.ranges.rebuild")
+local server = require("crease.ranges.server")
+local state = require("crease.ranges.state")
 local states, apply = state.states, server.apply
 local shift, reread = rebuild.shift, rebuild.reread
 

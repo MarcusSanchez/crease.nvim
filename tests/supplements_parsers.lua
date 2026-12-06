@@ -8,7 +8,7 @@ local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
 local lib = dofile(here .. "/lib.lua")
 local standin = dofile(here .. "/server.lua")
 local ranges = require("crease.ranges")
-local folds = require("crease.folds")
+local folds = require("crease.window.folds")
 local languages = require("crease.languages")
 
 require("crease").setup()
@@ -302,11 +302,11 @@ lib.suite({}, function(t)
       return parse(lang, text)
     end
     local buf = vim.api.nvim_get_current_buf()
-    local st = require("crease.state").states[buf]
-    require("crease.server").apply(buf, st)
+    local st = require("crease.ranges.state").states[buf]
+    require("crease.ranges.server").apply(buf, st)
     local same_language = parsed
     vim.cmd("noautocmd setlocal filetype=c")
-    require("crease.server").apply(buf, st)
+    require("crease.ranges.server").apply(buf, st)
     vim.treesitter.query.parse = parse
     check("c++, then the same text as C: the tree is not read again for C++, and is for C", {
       same_language,

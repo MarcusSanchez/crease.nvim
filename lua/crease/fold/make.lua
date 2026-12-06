@@ -5,9 +5,9 @@
 local M = {}
 
 local api = vim.api
-local folds = require("crease.folds")
-local state = require("crease.state")
-local windows = require("crease.windows")
+local folds = require("crease.window.folds")
+local state = require("crease.ranges.state")
+local windows = require("crease.window.windows")
 local state_of, relevel, run = state.of, state.relevel, state.run
 local foldupdate = windows.foldupdate
 

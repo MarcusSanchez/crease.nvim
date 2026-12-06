@@ -40,7 +40,7 @@ end
 --- (lowest first, a blank between), its tabs drawn as wide as they are
 --- where they stand. A stretch whose tabs differ in width is cut in two,
 --- so in any one chunk every tab is as wide as the next (which is how
---- `slice`, `between` and `M.cells` find a tab's width again).
+--- `slice`, `between` and crease.line.draw's `cells` find a tab's width again).
 ---@return fun(chunks: crease.line.Chunk[], raw: string, groups: string, col: integer)
 local function expanding(buf, lnum)
   local width_at, vcol = tab_widths(buf), 0

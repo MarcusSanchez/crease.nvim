@@ -112,7 +112,7 @@ local copy_with, run_in_copy, drawn = the_copy.copy_with, the_copy.run_in_copy, 
 --- fold line there is the plugin's. Elsewhere there is no caret, and the
 --- keys are Vim's own.
 local function active(win)
-  return config.options.caret.enabled and vim.wo[win].foldtext == require("crease.options").foldtext
+  return config.options.caret.enabled and vim.wo[win].foldtext == require("crease.window.options").foldtext
 end
 
 --- The caret cell to draw in the fold starting at `start` of the window,
@@ -209,7 +209,7 @@ local function open_segment(win, buf, start, stop, cells, target, dir)
       end
       vim.cmd(("silent! %dfoldopen"):format(mine.first))
     end
-    local folds = require("crease.folds")
+    local folds = require("crease.window.folds")
     for _, seg in ipairs(segs) do
       local closed = vim.fn.foldclosed(seg.first)
       if seg ~= mine and (closed == -1 or closed > seg.fold_s) then
@@ -729,7 +729,7 @@ local function arrive()
   end
   -- (a search has brought the cursor into this fold and is about to open
   -- it for its visit: the cursor stays on the match)
-  local opening = require("crease.folds").opening
+  local opening = require("crease.window.folds").opening
   if opening and opening(win) then
     return
   end
@@ -838,7 +838,7 @@ end
 ---@param again? boolean
 local function close_again(win, buf, r, again)
   local delta = api.nvim_buf_line_count(buf) - r.lines
-  local folds = require("crease.folds")
+  local folds = require("crease.window.folds")
   local function now(mark)
     local row = api.nvim_buf_get_extmark_by_id(buf, marks, mark, {})[1]
     if not again then
@@ -1425,7 +1425,7 @@ end
 function M.setup()
   local group = api.nvim_create_augroup("crease_caret", { clear = true })
   homes, resting = {}, nil
-  local folds = require("crease.folds")
+  local folds = require("crease.window.folds")
   folds.fold_key, folds.acting, folds.acted = nil, nil, nil
   if config.options.caret.enabled then
     folds.fold_key = function(win, key)

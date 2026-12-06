@@ -256,7 +256,7 @@ lib.suite({ server = "rust_analyzer", dir = "rust", file = "src/lib.rs", timeout
   vim.fn.writefile(vim.fn.readfile(source), "src/real.rs")
   vim.cmd.edit("src/real.rs")
   check("the real file's folds come from rust-analyzer", s.ranges(60000), true)
-  local line, folds, ranges = require("crease.line"), require("crease.folds"), require("crease.ranges")
+  local line, folds, ranges = require("crease.line"), require("crease.window.folds"), require("crease.ranges")
   local buf = vim.api.nvim_get_current_buf()
   local wrong, count = {}, 0
   for _, r in ipairs(ranges.ranges(0)) do

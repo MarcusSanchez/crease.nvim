@@ -4,8 +4,8 @@
 -- for the unfolding, which opens every fold that hides a match.
 local M = {}
 
-local expr = require("crease.expr")
-local state = require("crease.state")
+local expr = require("crease.ranges.expr")
+local state = require("crease.ranges.state")
 
 --- The chains among the folds of the current window (state.chains), by
 --- the lines of each of their folds ("start:stop").

@@ -245,7 +245,7 @@ lib.suite({ server = "zls", dir = "zig", file = "src/main.zig", timeout = 90000 
     return
   end
   buf = file("src/real.zig", vim.fn.readfile(source))
-  local folds = require("crease.folds")
+  local folds = require("crease.window.folds")
   local count
   wrong, count = {}, 0
   for _, r in ipairs(ranges.ranges(0)) do

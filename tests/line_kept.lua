@@ -317,7 +317,7 @@ lib.run(function(t)
   before = now(sent, 1, 5)
   tick = vim.api.nvim_buf_get_changedtick(sent)
   server.ranges = standin.ranges({ { 0, 4 }, { 0, 2 } })
-  require("crease.server").ask(sent, vim.lsp.get_client_by_id(server.client_id))
+  require("crease.ranges.server").ask(sent, vim.lsp.get_client_by_id(server.client_id))
   vim.wait(2000, function()
     return #(require("crease.ranges").ranges(sent) or {}) > 1
   end, 5)

@@ -5,12 +5,12 @@
 local M = {}
 
 local api = vim.api
-local folds = require("crease.folds")
+local folds = require("crease.window.folds")
 local listening = require("crease.ranges.listen")
-local rebuild = require("crease.rebuild")
+local rebuild = require("crease.ranges.rebuild")
 local regions = require("crease.ranges.regions")
-local server = require("crease.server")
-local state = require("crease.state")
+local server = require("crease.ranges.server")
+local state = require("crease.ranges.state")
 local states, kept, alone = state.states, listening.kept, regions.alone
 local gone, text_of, update = rebuild.gone, rebuild.text_of, rebuild.update
 local autofolded, autofold = rebuild.autofolded, rebuild.autofold

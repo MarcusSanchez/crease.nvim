@@ -5,9 +5,9 @@
 local M = {}
 
 local api = vim.api
-local expr = require("crease.expr")
-local folds = require("crease.folds")
-local state = require("crease.state")
+local expr = require("crease.ranges.expr")
+local folds = require("crease.window.folds")
+local state = require("crease.ranges.state")
 local states, relevel, typing = state.states, state.relevel, state.typing
 
 --- Have Vim work a window's folds out again, every line. Neovim's own
@@ -31,7 +31,7 @@ local function fresh_folds(st)
   if not (st and st.ranges and st.levels) then
     return out
   end
-  -- (who has a shared row, as M.resolve deals them out)
+  -- (who has a shared row, as crease.ranges.levels deals them out)
   local ends, starts = {}, {}
   for _, r in ipairs(st.ranges) do
     ends[r.e], starts[r.s] = true, true

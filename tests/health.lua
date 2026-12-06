@@ -416,7 +416,7 @@ lib.run(function(t)
     says(report(), "It folds by `manual`: `options.foldexpr` is off"),
     "said"
   )
-  vim.cmd("setlocal foldmethod=expr foldexpr=" .. require("crease.options").foldexpr)
+  vim.cmd("setlocal foldmethod=expr foldexpr=" .. require("crease.window.options").foldexpr)
   check(
     "one set to the plugin's expression by hand is the plugin's way, and it says whose doing",
     says(report(), "It folds the plugin's way: set so by hand, `options.foldexpr` being off"),

@@ -13,8 +13,8 @@
 -- which stands is the very mark it was.
 local M = {}
 local api = vim.api
-local expr = require("crease.expr")
-local folds = require("crease.folds")
+local expr = require("crease.ranges.expr")
+local folds = require("crease.window.folds")
 local guard = require("crease.guard")
 
 --- Neovim's signs for diagnostics, the worst kind first.

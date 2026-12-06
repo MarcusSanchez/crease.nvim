@@ -12,7 +12,7 @@ lib.suite({ server = "ruff", dir = "python", file = "main.py", timeout = 90000 }
   t.check("the file is in the run's copy of the fixtures", vim.startswith(file, t.fixtures .. "/"), true)
   t.check("the server says it does not fold", t.client:supports_method("textDocument/foldingRange"), false)
   t.wait(1500)
-  local st = require("crease.state").states[vim.api.nvim_get_current_buf()]
+  local st = require("crease.ranges.state").states[vim.api.nvim_get_current_buf()]
   local parsed = select(2, pcall(vim.treesitter.language.add, "python")) == true
   t.check(
     "and the plugin holds no answer of a server's for the file: its regions are the syntax tree's, where it has a parser",

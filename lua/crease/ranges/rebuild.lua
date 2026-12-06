@@ -5,11 +5,11 @@ local M = {}
 
 local api = vim.api
 local config = require("crease.config")
-local expr = require("crease.expr")
-local folds = require("crease.folds")
-local state = require("crease.state")
+local expr = require("crease.ranges.expr")
+local folds = require("crease.window.folds")
+local state = require("crease.ranges.state")
 local toggle = require("crease.toggle")
-local windows = require("crease.windows")
+local windows = require("crease.window.windows")
 local states, relevel, typing = state.states, state.relevel, state.typing
 local foldupdate = windows.foldupdate
 

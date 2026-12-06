@@ -9,7 +9,7 @@ local standin = dofile(here .. "/server.lua")
 lib.run(function(t)
   local check = t.check
   local ranges = require("crease.ranges")
-  local folds = require("crease.folds")
+  local folds = require("crease.window.folds")
   require("crease").setup()
   local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")
   local text = {
@@ -103,7 +103,7 @@ lib.run(function(t)
   -- holds them (the fold of all three is none of them: no line of it is
   -- shared)
   local function chains()
-    local state, out = require("crease.state"), {}
+    local state, out = require("crease.ranges.state"), {}
     for _, chain in ipairs(state.chains(state.states[buf])) do
       out[#out + 1] = chain.first .. ".." .. chain.last .. ": " .. spans(chain.folds)
     end
@@ -114,13 +114,13 @@ lib.run(function(t)
     chains(),
     "2..10: 2..4 5..10 5..7 8..10"
   )
-  require("crease.state").states[buf].owners[3] = "start"
+  require("crease.ranges.state").states[buf].owners[3] = "start"
   check(
     "a shared line given to the fold that begins on it: the chain's folds as Vim holds them then",
     chains(),
     "2..10: 2..3 4..10 4..7 8..10"
   )
-  require("crease.state").states[buf].owners[3] = nil
+  require("crease.ranges.state").states[buf].owners[3] = nil
 
   -- from everything open ----------------------------------------------------------------
 

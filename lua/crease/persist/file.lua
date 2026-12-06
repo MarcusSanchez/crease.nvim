@@ -3,7 +3,7 @@
 local M = {}
 
 local config = require("crease.config")
-local folds = require("crease.folds")
+local folds = require("crease.window.folds")
 
 --- The directory of the options, a `~` or a variable in it read.
 local function dir()

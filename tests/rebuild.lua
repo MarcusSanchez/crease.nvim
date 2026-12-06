@@ -9,7 +9,7 @@ local standin = dofile(here .. "/server.lua")
 lib.run(function(t)
   local check = t.check
   local ranges = require("crease.ranges")
-  local folds = require("crease.folds")
+  local folds = require("crease.window.folds")
   require("crease").setup()
   local rebuilt = {}
   vim.api.nvim_create_autocmd("User", {

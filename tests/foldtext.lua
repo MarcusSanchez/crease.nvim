@@ -35,7 +35,7 @@ lib.run(function(t)
   check("a window with a fold line of its own keeps it, and folds the plugin's way all the same", {
     vim.bo.filetype,
     vim.wo.foldtext,
-    vim.wo.foldexpr == require("crease.options").foldexpr,
+    vim.wo.foldexpr == require("crease.window.options").foldexpr,
   }, { "own", "CreaseTestOwn()", true })
   -- one that the configuration gave every window
   vim.cmd("set foldtext=")
@@ -141,7 +141,7 @@ lib.run(function(t)
   check("the fold line set by hand draws a fold made by hand", given(2), "  two ...")
   vim.cmd("normal! zE")
   check("`options.foldexpr` off: neither", after({ options = { foldexpr = false } }), { "manual", vims })
-  vim.cmd("setlocal foldmethod=expr foldexpr=" .. require("crease.options").foldexpr)
+  vim.cmd("setlocal foldmethod=expr foldexpr=" .. require("crease.window.options").foldexpr)
   vim.cmd("doautocmd BufWinEnter")
   check("but a window made to fold the plugin's way by hand gets the fold line with the folds", {
     vim.wo.foldmethod,

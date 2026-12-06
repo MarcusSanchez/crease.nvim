@@ -9,7 +9,7 @@ local standin = dofile(here .. "/server.lua")
 lib.run(function(t)
   local check = t.check
   local ranges = require("crease.ranges")
-  local folds = require("crease.folds")
+  local folds = require("crease.window.folds")
   require("crease").setup()
   local rebuilt = {}
   vim.api.nvim_create_autocmd("User", {
@@ -151,8 +151,8 @@ lib.run(function(t)
   -- answers that are no ranges -----------------------------------------------------------
 
   -- (a server that has no answer yet is asked again: twice here, soon)
-  local again = require("crease.server").again
-  require("crease.server").again = { 5, 5 }
+  local again = require("crease.ranges.server").again
+  require("crease.ranges.server").again = { 5, 5 }
   local before = #server.asked()
   server.error = { code = -32801, message = "content modified" }
   edit(server, buf)
@@ -167,7 +167,7 @@ lib.run(function(t)
   server.error = nil
   -- null is no answer yet: rust-analyzer says it of a file opened while it
   -- loads its workspace, and has the folds a moment later
-  require("crease.server").again = { 80 }
+  require("crease.ranges.server").again = { 80 }
   server.ranges = vim.NIL
   edit(server, buf)
   check("a null answer is no answer yet: the folds there are stay", known(), makes("a", 8))
@@ -177,7 +177,7 @@ lib.run(function(t)
     known(),
     vim.fn.foldlevel(9),
   }, { makes("a", 8), 1 })
-  require("crease.server").again = { 5, 5 }
+  require("crease.ranges.server").again = { 5, 5 }
   before = #server.asked()
   server.ranges = vim.NIL
   edit(server, buf)
@@ -196,14 +196,14 @@ lib.run(function(t)
     innermost(),
     #server.asked() - before,
   }, { "none", 2, 3 })
-  require("crease.server").again = again
+  require("crease.ranges.server").again = again
   server.ranges = sends("a", 10)
   edit(server, buf)
   check("ranges again", { known(), vim.fn.foldlevel(11), innermost() }, { makes("a", 10), 1, 0 })
   -- A retry is waiting when the text changes, and the server has no answer
   -- for the new text either: it is asked again about that one too. (The
   -- retry that was waiting is for a text that is gone, and asks nothing.)
-  require("crease.server").again = { 500 }
+  require("crease.ranges.server").again = { 500 }
   server.ranges = vim.NIL
   edit(server, buf) -- no answer: to be asked again in half a second
   edit(server, buf) -- before that, another text, and no answer for it either
@@ -218,7 +218,7 @@ lib.run(function(t)
     },
     { makes("ab", 12), 1 }
   )
-  require("crease.server").again = again
+  require("crease.ranges.server").again = again
   server.ranges = {}
   edit(server, buf)
   check("an empty answer is an answer too", { known(), innermost() }, { "none", 2 })
@@ -258,7 +258,7 @@ lib.run(function(t)
   buf = open("loading.txt")
   local loading = standin.new()
   loading.ranges = vim.NIL
-  require("crease.server").again = { 400, 400 }
+  require("crease.ranges.server").again = { 400, 400 }
   loading.attach(buf)
   vim.wait(2000, function()
     return #loading.asked() >= 2
@@ -274,7 +274,7 @@ lib.run(function(t)
     known(),
     #loading.asked(),
   }, { makes("abi"), 3 })
-  require("crease.server").again = again
+  require("crease.ranges.server").again = again
   stop(loading)
   buf = open("failing.txt")
   local failing = standin.new()
@@ -639,7 +639,7 @@ lib.run(function(t)
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { "a", "  b", "c" })
   vim.cmd("setlocal foldmethod=expr foldexpr=v:lua.AsksThePlugins() foldlevel=99")
   vim.cmd("normal! zx")
-  local asked_there = require("crease.expr").folds(back_to_its_own)
+  local asked_there = require("crease.ranges.expr").folds(back_to_its_own)
   vim.bo.modified = false
   vim.cmd("buffer " .. buf)
   vim.api.nvim_set_current_win(opened_in)
@@ -694,7 +694,7 @@ lib.run(function(t)
     end)
   end
   check("a file in a floating window alone folds the plugin's way, and its imports are left open there", {
-    vim.wo[float].foldexpr == require("crease.options").foldexpr,
+    vim.wo[float].foldexpr == require("crease.window.options").foldexpr,
     known(previewed),
     closed_of(float),
   }, { true, "1..3 5..9", "" })
@@ -841,7 +841,7 @@ lib.run(function(t)
   check(
     "in a window that folds the plugin's way",
     child.lua("return vim.wo.foldexpr"),
-    require("crease.options").foldexpr
+    require("crease.window.options").foldexpr
   )
   check("which Vim holds", child.lua("return { vim.fn.foldlevel(1), vim.fn.foldlevel(7) }"), { 1, 2 })
   child.stop()

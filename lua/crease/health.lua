@@ -229,7 +229,7 @@ local function window(config)
     )
   )
   -- how it folds
-  local theirs = require("crease.options")
+  local theirs = require("crease.window.options")
   local standing = theirs.standing(win)
   local method = vim.wo[win].foldmethod
   local way = method == "expr" and ("the expression `%s`"):format(vim.wo[win].foldexpr) or ("`%s`"):format(method)
@@ -282,10 +282,10 @@ local function window(config)
     )
   end
   -- where its folds come from
-  local st = require("crease.state").states[buf]
+  local st = require("crease.ranges.state").states[buf]
   local clients = vim.lsp.get_clients({ bufnr = buf })
   if standing == "ours" then
-    local from = require("crease.expr").source(buf)
+    local from = require("crease.ranges.expr").source(buf)
     if from == "server" then
       local names = {}
       for _, client in ipairs(clients) do
@@ -293,7 +293,7 @@ local function window(config)
           names[#names + 1] = ("`%s`"):format(client.name)
         end
       end
-      if #names == 0 or require("crease.server").alone(buf) then
+      if #names == 0 or require("crease.ranges.server").alone(buf) then
         -- (a language whose regions fold a file by themselves)
         vim.health.ok(
           ("Its folds are the regions the plugin reads from its syntax tree: %s (%d)"):format(
@@ -322,7 +322,7 @@ local function window(config)
     vim.health.info("No language server is attached to it")
   end
   for _, client in ipairs(config.options.sources.lsp and clients or {}) do
-    if not require("crease.server").supports(client, buf) then
+    if not require("crease.ranges.server").supports(client, buf) then
       vim.health.info(("`%s` is attached, and has no folding ranges to give"):format(client.name))
     elseif not (st and st.answers[client.id]) then
       vim.health.info(("`%s` gives folding ranges, and has not answered yet"):format(client.name))

@@ -207,7 +207,7 @@ return function(t)
       count = count + 1
       vim.cmd("normal! zR")
       local from, to = ranges.fold(buf, win, r[1] - 1, r[2] - 1)
-      if not (from == r[1] and to == r[2] and require("crease.folds").close_exact(from, to)) then
+      if not (from == r[1] and to == r[2] and require("crease.window.folds").close_exact(from, to)) then
         unclosed[#unclosed + 1] = r[1] .. ".." .. r[2]
       end
       vim.list_extend(unsound, s.unsound(buf, r[1], r[2]))

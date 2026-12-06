@@ -42,7 +42,7 @@ function M.open(lib, here)
       -- every closed fold of the window as Vim has it, those inside closed
       -- ones too: nothing that only counts as closed
       function Closed(win)
-        local folds = require("crease.folds")
+        local folds = require("crease.window.folds")
         local asked = folds.visiting
         folds.visiting = nil
         local ok, found = pcall(folds.closed, win or 0, true)
@@ -56,7 +56,7 @@ function M.open(lib, here)
       -- who has each line two folds share, where it is not the fold that
       -- ends there
       function Holders()
-        local st, out = require("crease.state").states[vim.api.nvim_get_current_buf()], {}
+        local st, out = require("crease.ranges.state").states[vim.api.nvim_get_current_buf()], {}
         for row, who in pairs(st and st.owners or {}) do
           out[#out + 1] = row .. "=" .. who
         end
@@ -67,7 +67,7 @@ function M.open(lib, here)
       -- them: what it would keep of the file
       function Counted()
         local out = {}
-        for _, f in ipairs(require("crease.folds").closed(vim.api.nvim_get_current_win(), true)) do
+        for _, f in ipairs(require("crease.window.folds").closed(vim.api.nvim_get_current_win(), true)) do
           out[#out + 1] = f.start .. ".." .. f.stop
         end
         return table.concat(out, " ")

@@ -3,7 +3,7 @@
 -- which need nothing but text.
 local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
 lib.run(function(t)
-  local folds = require("crease.folds")
+  local folds = require("crease.window.folds")
   local check = t.check
 
   --- Fill the current buffer with one line per level given, each indented
