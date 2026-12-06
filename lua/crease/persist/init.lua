@@ -11,12 +11,18 @@
 --
 -- State lives in the `persist.dir` option's directory, one JSON file per
 -- path.
+--
+-- What is kept of a file is in crease.persist.file, and the closing of
+-- its folds again in crease.persist.apply: here are the windows taken up
+-- for a buffer, and when each is read and closed.
 local M = {}
 
+local applying = require("crease.persist.apply")
 local config = require("crease.config")
-local folds = require("crease.folds")
 local guard = require("crease.guard")
-local toggle = require("crease.toggle")
+local stored = require("crease.persist.file")
+local locate, apply, signature = applying.locate, applying.apply, applying.signature
+local dir, state_file, entries, closed_folds = stored.dir, stored.state_file, stored.entries, stored.closed_folds
 
 local function real_file(buf)
   local name = vim.api.nvim_buf_get_name(buf)
@@ -31,14 +37,6 @@ end
 --- and closed there all the same.
 local function real_window(win)
   return vim.api.nvim_win_is_valid(win) and not config.options.persist.skip_window(win)
-end
-
---- Call `fn` in the window, its folds and their levels to be seen whether
---- or not folding is switched on there.
-local function in_window(win, fn)
-  return vim.api.nvim_win_call(win, function()
-    return folds.seeing(fn)
-  end)
 end
 
 ---@class crease.persist.Window a window taken up for a buffer: by BufWinEnter, or as a copy of another when it was made
@@ -57,144 +55,6 @@ local entered = 0
 --- What was closed in each window of a buffer as it was unloaded to be read
 --- again (`:edit!`): Vim opens every fold then, in every window.
 local reloading = {} ---@type table<integer, { buf: integer, folds: crease.persist.Fold[] }>
-
---- The directory of the options, a `~` or a variable in it read.
-local function dir()
-  return vim.fs.normalize(config.options.persist.dir)
-end
-
---- The file a buffer's folds are kept in: named by the buffer's path, its
---- separators made `%`. By a hash of the path where that name would not do:
---- longer than a file's name may be (255 bytes on most systems), or not
---- telling two paths apart (a `%` in the path; off Windows a `:` or a `\`
---- too, which are separators there and characters of a name elsewhere).
-local function state_file(buf)
-  local path = vim.api.nvim_buf_get_name(buf)
-  local name = path:gsub("[/\\:]", "%%")
-  local mixed = path:find("%", 1, true) or (vim.fn.has("win32") == 0 and path:find("[\\:]"))
-  if mixed or #name > 200 then
-    name = vim.fn.sha256(path)
-  end
-  return dir() .. "/" .. name .. ".json"
-end
-
----@class crease.persist.Fold
----@field start integer 1-based first line
----@field stop integer 1-based last line
----@field head string first line's text (for relocation)
----@field hash string sha256 of the folded lines
-
---- What of a state file's contents is an entry. The rest (another
---- program's, half a write) is passed over.
----@return crease.persist.Fold[]
-local function entries(saved)
-  local whole = {}
-  for _, fold in ipairs(type(saved) == "table" and saved or {}) do
-    if
-      type(fold) == "table"
-      and type(fold.start) == "number"
-      and type(fold.stop) == "number"
-      and fold.start % 1 == 0
-      and fold.stop % 1 == 0
-      and fold.start >= 1
-      and fold.stop >= fold.start
-      and type(fold.head) == "string"
-      and type(fold.hash) == "string"
-    then
-      whole[#whole + 1] = fold
-    end
-  end
-  return whole
-end
-
----@return crease.persist.Fold
-local function fold_entry(start, stop)
-  local lines = vim.api.nvim_buf_get_lines(0, start - 1, stop, false)
-  return { start = start, stop = stop, head = lines[1], hash = vim.fn.sha256(table.concat(lines, "\n")) }
-end
-
---- Closed folds in the window, outermost first, counting a fold a search
---- has opened for the moment as closed.
----@return crease.persist.Fold[]
-local function closed_folds(win)
-  local entries = {}
-  vim.api.nvim_win_call(win, function()
-    for _, fold in ipairs(folds.closed(win)) do
-      entries[#entries + 1] = fold_entry(fold.start, fold.stop)
-    end
-  end)
-  return entries
-end
-
---- Where the fold's text now lives: its saved lines if unchanged, else the
---- first place the same text occurs, else nil.
----@param fold crease.persist.Fold
----@return integer? start
-local function locate(fold, lines)
-  local span = fold.stop - fold.start
-  local function matches(at)
-    if at < 1 or at + span > #lines then
-      return false
-    end
-    return vim.fn.sha256(table.concat(lines, "\n", at, at + span)) == fold.hash
-  end
-  if matches(fold.start) then
-    return fold.start
-  end
-  for at, text in ipairs(lines) do
-    if text == fold.head and matches(at) then
-      return at
-    end
-  end
-end
-
---- Apply the saved folds that can be applied now; `applied[i]` records the
---- ones that found their fold. With `only_pending`, skip those already
---- applied once (the user may have opened them since).
----@param saved crease.persist.Fold[]
----@param applied? table<integer, boolean>
-local function apply(buf, win, saved, applied, only_pending)
-  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-  applied = applied or {}
-  in_window(win, function()
-    for i, fold in ipairs(saved) do
-      if not (only_pending and applied[i]) then
-        local at = locate(fold, lines)
-        if at then
-          local start, stop = at, at + fold.stop - fold.start
-          -- a server fold first claims the rows it shares with a neighbour
-          local s, e = toggle.fold(buf, win, start - 1, stop - 1)
-          if s then
-            start, stop = s, e
-          end
-          if vim.fn.foldlevel(start) > 0 and folds.close_exact(start, stop) then
-            applied[i] = true
-          end
-        end
-      end
-    end
-  end)
-end
-
---- The fold levels over every line a saved fold would cover, as one string.
---- Changes only when the window's fold structure is (re)built.
----@param saved crease.persist.Fold[]
-local function signature(buf, win, saved)
-  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-  local parts = {}
-  in_window(win, function()
-    for _, fold in ipairs(saved) do
-      local at = locate(fold, lines)
-      if at then
-        for l = at, math.min(at + fold.stop - fold.start, #lines) do
-          parts[#parts + 1] = vim.fn.foldlevel(l)
-        end
-      end
-      parts[#parts + 1] = "|"
-    end
-  end)
-  return table.concat(parts, ",")
-end
 
 --- The window whose folds are the file's: of those that show the buffer,
 --- in any tab page, the one entered last (the current one, if it does).

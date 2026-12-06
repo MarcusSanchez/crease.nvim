@@ -1,0 +1,89 @@
+-- The folds kept, closed again in a window: where a fold's text is now,
+-- the closing itself, and the fold levels over where the folds lie, by
+-- which a rebuild of the window's folds is told.
+local M = {}
+
+local folds = require("crease.folds")
+local toggle = require("crease.toggle")
+
+--- Call `fn` in the window, its folds and their levels to be seen whether
+--- or not folding is switched on there.
+local function in_window(win, fn)
+  return vim.api.nvim_win_call(win, function()
+    return folds.seeing(fn)
+  end)
+end
+
+--- Where the fold's text now lives: its saved lines if unchanged, else the
+--- first place the same text occurs, else nil.
+---@param fold crease.persist.Fold
+---@return integer? start
+local function locate(fold, lines)
+  local span = fold.stop - fold.start
+  local function matches(at)
+    if at < 1 or at + span > #lines then
+      return false
+    end
+    return vim.fn.sha256(table.concat(lines, "\n", at, at + span)) == fold.hash
+  end
+  if matches(fold.start) then
+    return fold.start
+  end
+  for at, text in ipairs(lines) do
+    if text == fold.head and matches(at) then
+      return at
+    end
+  end
+end
+
+--- Apply the saved folds that can be applied now; `applied[i]` records the
+--- ones that found their fold. With `only_pending`, skip those already
+--- applied once (the user may have opened them since).
+---@param saved crease.persist.Fold[]
+---@param applied? table<integer, boolean>
+local function apply(buf, win, saved, applied, only_pending)
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  applied = applied or {}
+  in_window(win, function()
+    for i, fold in ipairs(saved) do
+      if not (only_pending and applied[i]) then
+        local at = locate(fold, lines)
+        if at then
+          local start, stop = at, at + fold.stop - fold.start
+          -- a server fold first claims the rows it shares with a neighbour
+          local s, e = toggle.fold(buf, win, start - 1, stop - 1)
+          if s then
+            start, stop = s, e
+          end
+          if vim.fn.foldlevel(start) > 0 and folds.close_exact(start, stop) then
+            applied[i] = true
+          end
+        end
+      end
+    end
+  end)
+end
+
+--- The fold levels over every line a saved fold would cover, as one string.
+--- Changes only when the window's fold structure is (re)built.
+---@param saved crease.persist.Fold[]
+local function signature(buf, win, saved)
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local parts = {}
+  in_window(win, function()
+    for _, fold in ipairs(saved) do
+      local at = locate(fold, lines)
+      if at then
+        for l = at, math.min(at + fold.stop - fold.start, #lines) do
+          parts[#parts + 1] = vim.fn.foldlevel(l)
+        end
+      end
+      parts[#parts + 1] = "|"
+    end
+  end)
+  return table.concat(parts, ",")
+end
+
+M.locate, M.apply, M.signature = locate, apply, signature
+
+return M
