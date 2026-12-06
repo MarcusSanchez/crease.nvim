@@ -1,6 +1,7 @@
 -- The folds a window holds, as Vim keeps them: which are closed, closing
 -- one by its exact lines, and carrying the closed ones across a rebuild of
--- the window's folds. Nothing here knows where folds come from.
+-- the window's folds. And a fold's lines as a key, and the order of
+-- folds (M.key, M.by_start). Nothing here knows where folds come from.
 local M = {}
 
 ---@class crease.Fold 1-based lines, both included

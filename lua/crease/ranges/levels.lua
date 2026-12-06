@@ -1,7 +1,8 @@
 -- A buffer's ranges as the folds Vim can hold: a line two neighbours
 -- share given to one of them, no more folds one in another than Vim
 -- holds, and the levels the fold expression returns. (What a range is:
--- crease.Range, in crease.ranges.normalise.)
+-- crease.Range, in crease.ranges.normalise.) And a range's rows as a
+-- key, and the order of ranges (M.key, M.by_start).
 local M = {}
 
 --- A range's rows as one word, for a table of ranges by their rows:

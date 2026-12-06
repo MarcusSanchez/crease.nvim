@@ -2,6 +2,8 @@
 -- a fold expression or a fold text is swallowed: no message, nothing in
 -- v:errmsg, the folds are just gone. So those run through here: the first
 -- error of each is kept, said once, and shown by :checkhealth.
+--
+-- And an error of Vim's own, said to the user as Vim says it (M.say).
 local M = {}
 
 ---@type table<string, string> what failed -> the first error, with its traceback
@@ -62,7 +64,7 @@ end
 --- was typed ahead, a macro with it (vim.notify may have been given to
 --- something that does not). Of an error Vim raised for a key that was
 --- run for the user, what Vim worded is said, and nothing of what led to
---- it. (Raised from a mapping it would come with a traceback.)
+--- it. (Raised again from a mapping, it would come with a traceback.)
 ---@param err any
 function M.say(err)
   vim.api.nvim_echo({ { (tostring(err):gsub("^.-Vim%(normal%):", "")) } }, true, { err = true })
