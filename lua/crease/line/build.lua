@@ -516,6 +516,22 @@ local function construct(buf, first_lnum, last_lnum)
   return imports(f) or block_comment(f) or (own and own(f, highlighted)) or tail(f, walk(f))
 end
 
+--- The fold line built (construct), and with it the lines it was
+--- coloured from, each with the extmarks read on it then. An error of
+--- the building is raised as it was, and nothing is left noted.
+---@return crease.line.Chunk[] chunks
+---@return { [1]: integer, [2]: table[] }[] read
+local function constructed(buf, first_lnum, last_lnum)
+  reading = {}
+  local ok, chunks = pcall(construct, buf, first_lnum, last_lnum)
+  local read = reading
+  reading = nil
+  if not ok then
+    error(chunks, 0)
+  end
+  return chunks, read
+end
+
 --- The sources that have a diagnostic in a buffer, each by its
 --- namespace: asked for when they are wanted, until a diagnostic of the
 --- buffer changes (M.diagnosed). A buffer none has one in asks nothing
@@ -705,13 +721,7 @@ function M.build(buf, first_lnum, last_lnum)
       return line.chunks
     end
   end
-  reading = {}
-  local ok, chunks = pcall(construct, buf, first_lnum, last_lnum)
-  local read = reading
-  reading = nil
-  if not ok then
-    error(chunks, 0)
-  end
+  local chunks, read = constructed(buf, first_lnum, last_lnum)
   -- (a line coloured twice for one fold line is read once to see it stands)
   local once, seen = {}, {}
   for _, r in ipairs(read) do
@@ -728,13 +738,15 @@ end
 
 --- Forget the fold lines kept for a buffer, or for every buffer: what
 --- they were built from has changed in a way the buffer does not say (a
---- colourscheme, an option).
+--- colourscheme, an option). The sources that have a diagnostic there
+--- are asked again with them.
 function M.forget(buf)
   if buf then
-    kept[buf], sources[buf] = nil, nil
+    kept[buf] = nil
   else
-    kept, sources = {}, {}
+    kept = {}
   end
+  M.diagnosed(buf and { buf = buf } or nil)
 end
 
 --- A diagnostic of a buffer has changed: which sources have one in it

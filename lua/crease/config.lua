@@ -233,7 +233,8 @@ end
 --- takes one: false for no key at all; each command a key, a list of
 --- keys or false; the caret's a table from the key pressed to true, false,
 --- the key it stands for, or a table of that and `cross`.
-local function validate_keys(keys)
+---@param defaults table the default keys: a command is one of theirs
+local function validate_keys(keys, defaults)
   local function wrong(full, wanted, value)
     error(("crease: `%s` is to be %s, not %s"):format(full, wanted, a(value)), 0)
   end
@@ -267,7 +268,7 @@ local function validate_keys(keys)
           wrong(at, "true, false, a key, or { key, cross = true or false }", to)
         end
       end
-    elseif M.defaults.keys[command] == nil then
+    elseif defaults[command] == nil then
       error(("crease: `%s` is not an option"):format(full), 0)
     else
       local list = type(lhs) == "table" and lhs or { lhs }
@@ -306,7 +307,7 @@ local function validate(opts, defaults, path)
         error(("crease: `%s` is to be a full path, not %s"):format(full, a(value)), 0)
       end
     elseif full == "keys" then
-      validate_keys(value)
+      validate_keys(value, default)
     elseif full == "search.limit" then
       if type(value) ~= "number" or value < 0 or value % 1 ~= 0 then
         wrong("a whole number, 0 or more", type(value) == "number" and tostring(value) or a(value))
