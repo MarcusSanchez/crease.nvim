@@ -46,8 +46,7 @@ end
 --- to put on them. In any other window (the caret switched off, a diff, a
 --- fold line of Vim's own) a match is flash's, as flash finds it.
 local function ours(win)
-  return require("crease.config").options.caret.enabled
-    and vim.wo[win].foldtext == require("crease.window.options").foldtext
+  return require("crease.config").options.caret.enabled and require("crease.window.options").draws(win)
 end
 
 --- A match as flash is to see it: one on a drawn character of a closed

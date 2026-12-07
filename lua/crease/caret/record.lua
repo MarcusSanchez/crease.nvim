@@ -7,6 +7,7 @@ local M = {}
 
 local api = vim.api
 local config = require("crease.config")
+local options = require("crease.window.options")
 local the_cells = require("crease.caret.cells")
 local cells_of = the_cells.cells_of
 
@@ -61,7 +62,7 @@ end
 --- fold line there is the plugin's. Elsewhere there is no caret, and the
 --- keys are Vim's own.
 local function active(win)
-  return config.options.caret.enabled and vim.wo[win].foldtext == require("crease.window.options").foldtext
+  return config.options.caret.enabled and options.draws(win)
 end
 
 --- The caret cell to draw in the fold starting at `start` of the window,

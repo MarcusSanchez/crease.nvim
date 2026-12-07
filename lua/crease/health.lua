@@ -345,7 +345,7 @@ local function window(config)
   end
   -- its closed folds
   local text = vim.wo[win].foldtext
-  if text == theirs.foldtext then
+  if theirs.draws(win) then
     local by = require("crease.line.colours").by(buf)
     vim.health.ok(
       "Its closed folds are drawn as a line of code, "

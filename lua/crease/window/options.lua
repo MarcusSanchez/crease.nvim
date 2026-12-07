@@ -13,6 +13,10 @@
 -- The plugin therefore sets nothing in advance. It takes a window over
 -- when a file is shown in it, if the window folds a way nobody chose, and
 -- opens that file's folds once.
+--
+-- And what the rest of the plugin asks of a window: whether it folds the
+-- plugin's way (M.ours), and whether it draws its closed folds the
+-- plugin's way (M.draws).
 local M = {}
 
 local config = require("crease.config")
@@ -33,9 +37,29 @@ local function file()
   return vim.bo.buftype == "" and vim.fn.isdirectory(vim.api.nvim_buf_get_name(0)) == 0
 end
 
-local function ours()
-  return vim.wo.foldmethod == "expr" and vim.wo.foldexpr == M.foldexpr
+--- Whether a window folds the plugin's way: by an expression, and that
+--- expression the plugin's own (the current window, if none is given).
+--- This is what the plugin takes over and gives back, and where its fold
+--- keys act by region. A window whose own expression calls the plugin's
+--- does not fold the plugin's way in this sense, and its folds are the
+--- plugin's to work out all the same: see `folds` of crease.ranges.expr.
+---@param win? integer
+---@return boolean
+local function ours(win)
+  local wo = vim.wo[win or 0]
+  return wo.foldmethod == "expr" and wo.foldexpr == M.foldexpr
 end
+
+--- Whether a window draws its closed folds the plugin's way: its
+--- 'foldtext' is the plugin's (the current window, if none is given).
+--- Only there is the caret at work, and are flash's labels drawn.
+---@param win? integer
+---@return boolean
+local function draws(win)
+  return vim.wo[win or 0].foldtext == M.foldtext
+end
+
+M.ours, M.draws = ours, draws
 
 --- The buffers the plugin has made a window fold its way for, and those
 --- it has given its fold line for. The values go where the buffer goes,
@@ -106,7 +130,7 @@ end
 local function shut(win, buf)
   local shown = false
   for _, other in ipairs(vim.fn.win_findbuf(buf)) do
-    if other ~= win and vim.wo[other].foldmethod == "expr" and vim.wo[other].foldexpr == M.foldexpr then
+    if other ~= win and ours(other) then
       if vim.wo[other].foldlevel == 0 then
         return true
       end

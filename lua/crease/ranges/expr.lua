@@ -6,6 +6,7 @@ local M = {}
 local api = vim.api
 local config = require("crease.config")
 local guard = require("crease.guard")
+local options = require("crease.window.options")
 local state = require("crease.ranges.state")
 local states, relevel = state.states, state.relevel
 
@@ -72,7 +73,6 @@ end
 --- fold the next its own way, with no word of the change. (Forgotten for
 --- a window when it is told to fold another way, and when it closes.)
 local asked = {} ---@type table<integer, integer>
-local theirs = require("crease.window.options").foldexpr
 
 --- 'foldexpr': server levels, else treesitter's, else indentation, as far
 --- as the `sources` option allows. An error in here would be swallowed by
@@ -84,14 +84,15 @@ function M.foldexpr(lnum)
 end
 
 --- Whether a window's folds are the plugin's to have worked out again:
---- it folds by the plugin's expression, or by one that has asked it for
---- the buffer the window shows.
+--- it folds the plugin's way (`ours` of crease.window.options), or by an
+--- expression of its own that has asked the plugin's for the buffer the
+--- window shows.
 ---@param win integer
 function M.folds(win)
   if vim.wo[win].foldmethod ~= "expr" then
     return false
   end
-  return vim.wo[win].foldexpr == theirs or asked[win] == api.nvim_win_get_buf(win)
+  return options.ours(win) or asked[win] == api.nvim_win_get_buf(win)
 end
 
 --- (forgotten for a buffer when its filetype is set: asked again then)
