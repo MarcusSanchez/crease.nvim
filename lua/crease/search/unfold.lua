@@ -16,6 +16,7 @@ local guard = require("crease.guard")
 local finding = require("crease.search.matches")
 local opening = require("crease.search.open")
 local pattern = require("crease.search.pattern")
+local reader = require("crease.reader")
 local the_visit = require("crease.search.visit")
 local matches, matches_typed = finding.matches, finding.matches_typed
 local linked, open_for = opening.linked, opening.open_for
@@ -571,7 +572,7 @@ end
 
 --- What the reader of keys is told of: a fold command read in a window,
 --- and a search made there. Given their functions here, and handed below
---- to the reader of keys (crease.search.visit, by its `tell`).
+--- to the reader of keys (crease.reader, by its `tell`).
 local stir, made
 
 stir = function(win, key)
@@ -590,7 +591,7 @@ made = function(win)
   end
 end
 
-the_visit.tell("the unfolding", stir, made)
+reader.tell("the unfolding", stir, made)
 
 --- When Vim is idle: the current window brought to what is highlighted.
 local function unfold()
