@@ -13,9 +13,11 @@
 -- which stands is the very mark it was.
 local M = {}
 local api = vim.api
+local diagnostics = require("crease.line.diagnostics")
 local expr = require("crease.ranges.expr")
 local folds = require("crease.window.folds")
 local guard = require("crease.guard")
+local sources_of = diagnostics.sources_of
 
 --- Neovim's signs for diagnostics, the worst kind first.
 local kinds = { DiagnosticSignError = 1, DiagnosticSignWarn = 2, DiagnosticSignInfo = 3, DiagnosticSignHint = 4 }
@@ -62,10 +64,9 @@ local function drawn_late(win)
   end, 80)
 end
 
---- By buffer: the sources that have a diagnostic in it, each by its
---- namespace (asked when wanted, until one changes), and how often its
---- diagnostics have changed.
-local sources = {} ---@type table<integer, integer[]>
+--- By buffer: how often its diagnostics have changed. (The sources that
+--- have a diagnostic in it are kept by crease.line.diagnostics, for the
+--- fold line and for the sign.)
 local changes = {} ---@type table<integer, integer>
 
 --- A window is no more: its signs go, and its namespace is for another.
@@ -127,18 +128,6 @@ local function in_sight(win)
     api.nvim_win_call(win, rows)
   end
   return list
-end
-
---- The sources that have a diagnostic in a buffer, by namespace.
-local function diagnosed(buf)
-  local seen, out = {}, {}
-  for _, diagnostic in ipairs(vim.diagnostic.get(buf)) do
-    local source = diagnostic.namespace
-    if source and not seen[source] then
-      seen[source], out[#out + 1] = true, source
-    end
-  end
-  return out
 end
 
 --- How a sign looks, for telling whether it is the same still: Neovim
@@ -205,11 +194,7 @@ local function refresh(win)
     return
   end
   local buf, was = api.nvim_win_get_buf(win), shown[win]
-  local mine = sources[buf]
-  if not mine then
-    mine = diagnosed(buf)
-    sources[buf] = mine
-  end
+  local mine = sources_of(buf)
   if #mine == 0 and not was then
     return
   end
@@ -319,8 +304,11 @@ function M.setup()
       refresh(win)
     end
   end)
+  -- (which sources have a diagnostic in the buffer is asked again: they
+  -- are forgotten at this event by the fold line's handler, which is set
+  -- up before this one and so runs before it)
   on("DiagnosticChanged", nil, function(ev)
-    sources[ev.buf], changes[ev.buf] = nil, (changes[ev.buf] or 0) + 1
+    changes[ev.buf] = (changes[ev.buf] or 0) + 1
     showing(ev.buf)
   end)
   -- (diagnostics that came while text was typed are shown now, with no
@@ -336,7 +324,7 @@ function M.setup()
     release(tonumber(ev.match))
   end)
   on("BufWipeout", nil, function(ev)
-    sources[ev.buf], changes[ev.buf] = nil, nil
+    changes[ev.buf] = nil
   end)
 end
 

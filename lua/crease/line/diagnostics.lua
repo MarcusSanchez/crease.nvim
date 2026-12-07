@@ -1,6 +1,7 @@
 -- The diagnostics a fold hides, on its line: the underline of the worst
 -- one under each piece of the fold line that stands for hidden text,
--- and the sources that have a diagnostic in a buffer.
+-- and the sources that have a diagnostic in a buffer, which the sign of
+-- a closed fold asks for too (crease.signs).
 local M = {}
 
 --- The sources that have a diagnostic in a buffer, each by its
@@ -10,6 +11,25 @@ local M = {}
 --- it may come to underline with no word to anybody (its diagnostics
 --- shown when Insert mode is left, a setting changed).
 local sources = {} ---@type table<integer, integer[]>
+
+--- The sources that have a diagnostic in a buffer: as kept, or asked
+--- of Neovim and kept from here.
+---@return integer[]
+local function sources_of(buf)
+  local mine = sources[buf]
+  if not mine then
+    local seen = {}
+    mine = {}
+    for _, diagnostic in ipairs(vim.diagnostic.get(buf)) do
+      local source = diagnostic.namespace
+      if source and not seen[source] then
+        seen[source], mine[#mine + 1] = true, source
+      end
+    end
+    sources[buf] = mine
+  end
+  return mine
+end
 
 --- The underlines of diagnostics, the worst kind first.
 local kinds = {
@@ -28,19 +48,7 @@ local kinds = {
 local function underlined(buf, stretch)
   local row, col, end_row, end_col = stretch[1], stretch[2], stretch[3], stretch[4]
   local worst
-  local mine = sources[buf]
-  if not mine then
-    local seen = {}
-    mine = {}
-    for _, diagnostic in ipairs(vim.diagnostic.get(buf)) do
-      local source = diagnostic.namespace
-      if source and not seen[source] then
-        seen[source], mine[#mine + 1] = true, source
-      end
-    end
-    sources[buf] = mine
-  end
-  for _, source in ipairs(mine) do
+  for _, source in ipairs(sources_of(buf)) do
     local space = vim.diagnostic.get_namespace(source).user_data.underline_ns
     local marks = space
         and vim.api.nvim_buf_get_extmarks(buf, space, { row, col }, { end_row, end_col }, {
@@ -146,6 +154,7 @@ function M.diagnosed(ev)
   end
 end
 
+M.sources_of = sources_of
 M.underlined, M.with_diagnostics = underlined, with_diagnostics
 
 return M
