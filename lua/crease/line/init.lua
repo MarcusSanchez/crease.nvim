@@ -14,12 +14,14 @@ local M = {}
 --- -> cell index, and the column to draw the line from where the window
 --- does not scroll it into view by itself. Set by whoever keeps a caret
 --- on fold lines.
+--- Set by the setup of crease.caret (to its `cell_at`); called by `M.text`.
 ---@type fun(win: integer, buf: integer, start: integer): integer?, integer?
 M.caret = nil
 
 --- Set to a function returning labels to draw over a fold line's cells
 --- (`{ [cell] = { text, highlight } }`, a cell one past the end allowed):
 --- jump labels, for one.
+--- Set by the setup of crease.integrations.flash; called by `M.text`.
 ---@type (fun(win: integer, buf: integer, start: integer): table<integer, string[]>?)?
 M.labels = nil
 

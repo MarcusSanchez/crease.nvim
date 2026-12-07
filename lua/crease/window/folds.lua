@@ -12,6 +12,8 @@ local M = {}
 --- Folds that are open for the moment but count as closed (a search
 --- visiting a match inside one; the folds a search's matches are shown
 --- in), in any order. Whoever opens such folds sets this.
+--- Set by the setup of crease.search.visit (to the `visiting` of
+--- crease.search.unfold); called by `M.closed` and by crease.fold.make.
 ---@type (fun(win: integer): crease.Fold[])?
 M.visiting = nil
 
@@ -19,6 +21,7 @@ M.visiting = nil
 --- to be opened (by a search, for its visit): nobody is to settle the
 --- cursor on that fold's line meanwhile. Whoever opens such folds sets
 --- this.
+--- Set by the setup of crease.search.visit; called by crease.caret.arrive.
 ---@type (fun(win: integer): boolean)?
 M.opening = nil
 
@@ -26,6 +29,7 @@ M.opening = nil
 --- and after: whoever keeps a caret on fold lines sets these, to give the
 --- cursor back its place first (what is returned goes to the second), and
 --- to give a fold that closed around the cursor its caret.
+--- Both set by the setup of crease.caret; called by crease.fold.commands.
 ---@type (fun(): any)?
 M.acting = nil
 ---@type fun(place: any)?
@@ -34,17 +38,22 @@ M.acted = nil
 --- Told of a fold command of the plugin's that has acted at the cursor of
 --- a window, with the key after its `z`. Whoever has folds open there for
 --- the moment sets this: what the command did was done by hand.
+--- Set by the setup of crease.search.unfold; called by crease.fold.commands.
 ---@type (fun(win: integer, key: string))?
 M.handled = nil
 
 --- Told of a fold command of Vim's own typed in a window (`z` and the key
 --- after it), before it is carried out. Whoever has a place for the cursor
 --- to act from sets this, and whoever reads the keys calls it.
+--- Set by the setup of crease.caret; called by crease.reader, which the
+--- setup of crease.search.visit has listen where this is set.
 ---@type (fun(win: integer, key: string))?
 M.fold_key = nil
 
 --- Told of the same, for what such a command leaves closed: it asks no
 --- region, and whoever puts its folds right sets this.
+--- Set by the setup of crease.ranges (to the `read` of crease.fold.settle);
+--- called by crease.reader, as the one above.
 ---@type (fun(win: integer, key: string))?
 M.fold_read = nil
 
@@ -52,6 +61,7 @@ M.fold_read = nil
 --- had opened for a while (for Insert mode, for Visual mode): later than
 --- whoever works at Vim's idle moment has done its work. Whoever shows
 --- something for a closed fold sets this.
+--- Set by the setup of crease.signs; called by crease.caret.reveal.
 ---@type (fun(win: integer))?
 M.reclosed = nil
 
@@ -60,6 +70,8 @@ M.reclosed = nil
 --- its else). Whoever makes such folds sets this: called in the fold's
 --- window with its first and last line, it closes that fold and nothing
 --- else, and says whether it did.
+--- Set by the setup of crease.ranges (to the `reach` of
+--- crease.ranges.windows); called by `close_exact`.
 ---@type (fun(start: integer, stop: integer): boolean)?
 M.reach = nil
 
