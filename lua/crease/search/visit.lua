@@ -73,8 +73,8 @@ local awaited ---@type integer?
 --- `zR`. Not `zv`: mappings of `n` end in it.)
 local by_hand = { o = true, O = true, R = true, c = true, C = true, a = true, A = true }
 
---- A fold command is read in a window: a visited fold opened or closed
---- by hand stays as it is put.
+--- One of `by_hand` is read in a window: the visit there is over, and
+--- what it opened stays as it is put.
 ---@param key string the key after `z`
 local function over_by_hand(win, key)
   if by_hand[key] then
@@ -278,6 +278,8 @@ function M.setup(group, unfolding)
       end
     end,
   })
+  -- (the reader of keys is told that Vim is idle here and nowhere else:
+  -- it forgets the key read before with the jump, crease.reader)
   vim.api.nvim_create_autocmd("SafeState", {
     group = group,
     callback = function()

@@ -1,12 +1,13 @@
 -- The reader of every key, as Vim reads it and before it is run. It is
--- mapped to no key: it listens (vim.on_key), while somebody has it listen.
--- A fold command of Vim's own read (`z` and the key after it) is told to
--- whoever asked: through two hooks of crease.window.folds (fold_key,
--- fold_read), and to those who asked here (M.tell), who are told of a
--- search made of the word under the cursor as well. And the window a key
--- that jumps by a search was read in is noted, for whoever follows the
--- jump (M.jumped, M.followed, M.idle). A key a script asked for is no
--- command, and is passed over.
+-- mapped to no key: it listens (vim.on_key), while somebody has it listen
+-- (M.listen). A fold command of Vim's own read (`z` and the key after
+-- it) is told to whoever asked: through two hooks of crease.window.folds
+-- (fold_key, fold_read: in Normal mode only), and to those who asked here
+-- (M.tell: in Visual mode too), who are told of a search made of the word
+-- under the cursor as well. And the window a key that jumps by a search
+-- was read in is noted, for whoever follows the jump (M.jumped,
+-- M.followed, M.idle). A key a script asked for is no command, and is
+-- passed over.
 local M = {}
 
 local folds = require("crease.window.folds")
@@ -14,8 +15,8 @@ local guard = require("crease.guard")
 
 --- The window a key that jumps by a search was just read in (`n`, `*`,
 --- `gd` ...: Vim's own, typed or at the end of somebody's mapping), until
---- its jump is followed: at the cursor's next move, as a typed search's.
---- No key is mapped for it.
+--- whoever follows the jump says it is followed (M.followed): the search's
+--- visit does, at the cursor's next move. No key is mapped for it.
 local pending ---@type integer?
 
 --- The key read before, where it says what the next one is: `g` and `z`
@@ -35,7 +36,8 @@ local function followed()
 end
 
 --- Vim waits for a key: no jump is under way, and no key read says what
---- the next one is.
+--- the next one is. (Said by whoever follows the jumps: the search's visit,
+--- and so only while that is switched on.)
 local function idle()
   pending, before = nil, nil
 end
