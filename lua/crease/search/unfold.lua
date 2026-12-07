@@ -512,7 +512,7 @@ local function by_hand(win, s)
     do
       local first, last = start + by[1], stop + by[2]
       if of[folds.key(first, last)] then
-        -- (its own lines a fold still: it is left as it was)
+        -- (its own lines are a fold no more: noted by the chain's from here)
         if not folds.open_exact(start, stop) then
           vim.api.nvim_buf_del_extmark(s.buf, marks, n[1])
           vim.api.nvim_buf_del_extmark(s.buf, marks, n[2])

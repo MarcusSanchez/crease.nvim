@@ -8,8 +8,8 @@ local api = vim.api
 local config = require("crease.config")
 local languages = require("crease.languages")
 
---- The row a node ends on, of where its range ends (a row and a column,
---- both from 0): a node that ends at column 0 ends on the row before.
+--- The row a node ends on, from the row and the column its range ends
+--- at (both from 0): a node that ends at column 0 ends on the row before.
 ---@param e integer
 ---@param ecol integer
 ---@return integer
@@ -188,8 +188,8 @@ function M.alone(buf)
 end
 
 --- Add to `out` each of `rows` that is more than one line, as a range
---- that is whole: it runs through its closer as it is (a node ends on
---- its closer), and is not grown.
+--- that is whole: it is not grown. (A node ends on its closer as it
+--- is, and a run of lines has none.)
 ---@param out lsp.FoldingRange[]
 ---@param rows { s: integer, e: integer }[]
 ---@param kind? string the fold kind they are given, if any

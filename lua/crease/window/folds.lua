@@ -103,8 +103,10 @@ function M.by_start(a, b)
   return a.stop > b.stop
 end
 
---- Whether exactly these lines are a closed fold in the current window:
---- a fold is closed on the first of them, and ends on the last.
+--- Whether exactly these lines are a closed fold in the current window,
+--- as Vim tells it: a fold is closed on the first of them, and ends on
+--- the last. (One closed inside a closed fold is hidden by that one, and
+--- with folding switched off Vim tells of none: see `seeing`.)
 ---@param start integer
 ---@param stop integer
 ---@return boolean
@@ -258,7 +260,8 @@ end
 --- lines. Vim opens the closed fold at a line, whichever it is, and says
 --- of an open fold neither that it is there nor where it ends: so the
 --- fold is closed by its exact lines first (M.close_exact), and then
---- opened. One that is open is left open, and known to be a fold still.
+--- opened. One that is open already is open after it: true says that
+--- its lines are a fold still.
 ---@return boolean
 function M.open_exact(start, stop)
   if M.close_exact(start, stop) then
