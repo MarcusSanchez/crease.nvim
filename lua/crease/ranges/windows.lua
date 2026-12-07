@@ -78,7 +78,7 @@ local function open_fresh(fresh, first, last)
         line = e + 1
       else
         vim.cmd(("silent! %dfoldopen"):format(s))
-        if vim.fn.foldclosed(s) == s and vim.fn.foldclosedend(s) == e then
+        if folds.is_closed(s, e) then
           line = e + 1 -- it would not open
         elseif not new then
           open_fresh(fresh, s, e)
@@ -196,8 +196,7 @@ local function reach(start, stop)
   vim.cmd(("silent! %dfoldclose"):format(stop))
   st.levels[stop - 1], st.levels[stop - 2] = real, above
   reevaluate(win, buf, start - 1, stop)
-  local s, e = vim.fn.foldclosed(start), vim.fn.foldclosedend(start)
-  if s == start and e == stop then
+  if folds.is_closed(start, stop) then
     return true
   elseif vim.fn.foldclosed(stop) ~= was or vim.fn.foldclosedend(stop) ~= was_end then
     vim.cmd(("silent! %dfoldopen"):format(stop)) -- something else closed: undo

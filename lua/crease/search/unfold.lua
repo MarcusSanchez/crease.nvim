@@ -254,8 +254,7 @@ local function put_back(s, shut)
       -- (in a fold closed by hand since: closed inside it, as it was)
       folds.close_all({ { start = f.start, stop = f.stop } })
     elseif cursor >= first and cursor <= last and not s.given_up then
-      if folds.close_exact(f.start, f.stop) then
-        vim.cmd(("silent! %dfoldopen"):format(f.start))
+      if folds.open_exact(f.start, f.stop) then
         table.insert(held, 1, { start = f.start, stop = f.stop, first = first, last = last })
         f.noted.open, kept[#kept + 1] = true, f.noted
       else
@@ -288,7 +287,7 @@ local function put_back(s, shut)
     end
     table.sort(back, folds.by_start)
     for _, f in ipairs(back) do
-      if vim.fn.foldclosed(f.start) == f.start and vim.fn.foldclosedend(f.start) == f.stop then
+      if folds.is_closed(f.start, f.stop) then
         vim.cmd(("silent! %dfoldopen"):format(f.start))
       end
       if vim.fn.foldclosed(f.start) ~= f.start then
@@ -513,9 +512,8 @@ local function by_hand(win, s)
     do
       local first, last = start + by[1], stop + by[2]
       if of[folds.key(first, last)] then
-        if folds.close_exact(start, stop) then
-          vim.cmd(("silent! %dfoldopen"):format(start)) -- (a fold still: as it was)
-        else
+        -- (its own lines a fold still: it is left as it was)
+        if not folds.open_exact(start, stop) then
           vim.api.nvim_buf_del_extmark(s.buf, marks, n[1])
           vim.api.nvim_buf_del_extmark(s.buf, marks, n[2])
           n[1] = vim.api.nvim_buf_set_extmark(s.buf, marks, first - 1, 0, {})

@@ -195,7 +195,7 @@ local from ---@type integer?
 --- it and for the folds inside it.
 local function own(list)
   for i, f in ipairs(list) do
-    if vim.fn.foldclosed(f.start) == f.start and vim.fn.foldclosedend(f.start) == f.stop then
+    if folds.is_closed(f.start, f.stop) then
       return vim.list_slice(list, 1, i - 1)
     end
   end
@@ -272,8 +272,7 @@ local function settle(win, v)
   local kept = {}
   for _, f in ipairs(v.folds) do
     local inside = lnum >= (f.first or f.start) and lnum <= (f.last or f.stop)
-    if inside and folds.close_exact(f.start, f.stop) then
-      vim.cmd(("silent! %dfoldopen"):format(f.start))
+    if inside and folds.open_exact(f.start, f.stop) then
       kept[#kept + 1] = f
     end
   end

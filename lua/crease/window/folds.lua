@@ -1,7 +1,8 @@
 -- The folds a window holds, as Vim keeps them: which are closed, closing
--- one by its exact lines, and carrying the closed ones across a rebuild of
--- the window's folds. And a fold's lines as a key, and the order of
--- folds (M.key, M.by_start). Nothing here knows where folds come from.
+-- or opening one by its exact lines, and carrying the closed ones across
+-- a rebuild of the window's folds. And a fold's lines as a key, and the
+-- order of folds (M.key, M.by_start). Nothing here knows where folds
+-- come from.
 local M = {}
 
 ---@class crease.Fold 1-based lines, both included
@@ -102,6 +103,15 @@ function M.by_start(a, b)
   return a.stop > b.stop
 end
 
+--- Whether exactly these lines are a closed fold in the current window:
+--- a fold is closed on the first of them, and ends on the last.
+---@param start integer
+---@param stop integer
+---@return boolean
+function M.is_closed(start, stop)
+  return vim.fn.foldclosed(start) == start and vim.fn.foldclosedend(start) == stop
+end
+
 --- The closed folds in a window, as "start:stop" keys. (Closed as Vim
 --- keeps them: in a window with folding switched off too.)
 ---@return table<string, true>
@@ -170,7 +180,7 @@ function M.closed(win, deep)
         if deep then
           vim.cmd(("silent! %dfoldopen"):format(start))
           -- (unless it would not open)
-          if vim.fn.foldclosed(start) ~= start or vim.fn.foldclosedend(start) ~= stop then
+          if not M.is_closed(start, stop) then
             walk(start, stop)
             close_exact(start, stop)
           end
@@ -210,10 +220,7 @@ end
 --- same line. A fold none of whose lines is its own is left to `M.reach`.
 ---@return boolean
 function close_exact(start, stop)
-  local function closed()
-    return vim.fn.foldclosed(start) == start and vim.fn.foldclosedend(start) == stop
-  end
-  if closed() then
+  if M.is_closed(start, stop) then
     return true
   end
   local l = start
@@ -221,7 +228,7 @@ function close_exact(start, stop)
     local before, before_end = vim.fn.foldclosed(l), vim.fn.foldclosedend(l)
     vim.cmd(("silent! %dfoldclose"):format(l))
     local s, e = vim.fn.foldclosed(l), vim.fn.foldclosedend(l)
-    if closed() then
+    if M.is_closed(start, stop) then
       return true
     end
     if s == before and e == before_end then
@@ -234,7 +241,7 @@ function close_exact(start, stop)
       l = e + 1
     end
   end
-  return M.reach ~= nil and M.reach(start, stop) == true and closed()
+  return M.reach ~= nil and M.reach(start, stop) == true and M.is_closed(start, stop)
 end
 
 --- As above. In a window with folding switched off the fold is closed all
@@ -244,6 +251,21 @@ function M.close_exact(start, stop)
   return seeing(function()
     return close_exact(start, stop)
   end)
+end
+
+--- Open the fold spanning exactly start..stop in the current window, and
+--- nothing that is closed inside it; false if no fold has exactly those
+--- lines. Vim opens the closed fold at a line, whichever it is, and says
+--- of an open fold neither that it is there nor where it ends: so the
+--- fold is closed by its exact lines first (M.close_exact), and then
+--- opened. One that is open is left open, and known to be a fold still.
+---@return boolean
+function M.open_exact(start, stop)
+  if M.close_exact(start, stop) then
+    vim.cmd(("silent! %dfoldopen"):format(start))
+    return true
+  end
+  return false
 end
 
 --- The closed folds in every window showing the buffer, to put back after

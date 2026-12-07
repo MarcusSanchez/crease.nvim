@@ -47,7 +47,7 @@ local function put_right(st, buf, list)
   local again = {} ---@type integer[][] the folds to close once the levels are new
   local beside = {} ---@type crease.Range[] the ranges to close as a fold key does
   for _, r in ipairs(list) do
-    local closed = vim.fn.foldclosed(r.s + 2) == r.s + 2 and vim.fn.foldclosedend(r.s + 2) == r.e + 1
+    local closed = folds.is_closed(r.s + 2, r.e + 1)
     if closed and st.owners[r.s] ~= "start" then
       local held = vim.fn.foldclosed(r.s + 1)
       held = held ~= -1 and vim.fn.foldclosedend(r.s + 1) == r.s + 1 and held
@@ -171,10 +171,8 @@ local function apart(c, list)
   local first, second = list[1], list[2]
   return second ~= nil
     and first.start == c.first
-    and vim.fn.foldclosed(first.start) == first.start
-    and vim.fn.foldclosedend(first.start) == first.stop
-    and vim.fn.foldclosed(second.start) == second.start
-    and vim.fn.foldclosedend(second.start) == c.last
+    and folds.is_closed(first.start, first.stop)
+    and folds.is_closed(second.start, c.last)
 end
 
 --- The fold level of each of a chain's folds, by its lines
@@ -212,7 +210,7 @@ local function open_branches(c, list, fl)
         break
       end
       vim.cmd(("silent! %dfoldopen"):format(f.start))
-      if vim.fn.foldclosed(f.start) == s and vim.fn.foldclosedend(f.start) == e then
+      if folds.is_closed(s, e) then
         break -- (it would not open)
       end
     end
@@ -234,7 +232,7 @@ local function to_level(c, fl)
         break -- (open; or hidden in a closed fold that is not the chain's)
       end
       vim.cmd(("silent! %dfoldopen"):format(f.start))
-      if vim.fn.foldclosed(f.start) == s and vim.fn.foldclosedend(f.start) == e then
+      if folds.is_closed(s, e) then
         break -- (it would not open)
       end
     end
