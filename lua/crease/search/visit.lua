@@ -78,6 +78,23 @@ local pending ---@type integer?
 --- like the next key is no command but what they act on.
 local before ---@type string?
 
+--- Whether a key that jumps by a search was read in the window, and its
+--- jump is still to be followed.
+local function jumped(win)
+  return pending == win
+end
+
+--- The jump read is followed, or is not to be.
+local function followed()
+  pending = nil
+end
+
+--- Vim waits for a key: no jump is under way, and no key read says what
+--- the next one is.
+local function idle()
+  pending, before = nil, nil
+end
+
 local jumps = { n = true, N = true, ["*"] = true, ["#"] = true }
 
 local after_g = { n = true, N = true, ["*"] = true, ["#"] = true, d = true, D = true }
@@ -91,15 +108,47 @@ for key in ("fFtTrmq@'`\"[]"):gmatch(".") do
   takes[key] = true
 end
 
---- Told of a fold command read in a window (the key after `z`), for the
---- folds a highlighted search has to do with there. Set by the unfolding
---- (M.tell).
-local stir ---@type fun(win: integer, key: string)?
+--- Who is told of the keys read, in the order they first asked to be
+--- (M.tell): of a fold command read in a window (`fold`: the key after
+--- `z`), and of a key read in a window that makes a search of the word
+--- under the cursor (`search`: `*`, `#`, `gd` and their like).
+local told = {} ---@type { fold: (fun(win: integer, key: string))?, search: (fun(win: integer))? }[]
+local askers = {} ---@type table<string, integer> where each asker stands among them, by its name
 
---- Told of a key read in a window that makes a search of the word under
---- the cursor (`*`, `#`, `gd` and their like). Set by the unfolding
---- (M.tell).
-local made ---@type fun(win: integer)?
+--- Told by whoever is to hear of the keys read what to tell it of: a
+--- fold command read in a window, a search made of the word under the
+--- cursor, or both. Whoever asks again under its name is told in place
+--- of what it gave before; each is told in the order of its first asking.
+---@param who string a name for the asker
+---@param of_fold? fun(win: integer, key: string)
+---@param of_search? fun(win: integer)
+function M.tell(who, of_fold, of_search)
+  askers[who] = askers[who] or #told + 1
+  told[askers[who]] = { fold = of_fold, search = of_search }
+end
+
+--- A fold command is read in a window: a visited fold opened or closed
+--- by hand stays as it is put.
+---@param key string the key after `z`
+local function over_by_hand(win, key)
+  if by_hand[key] then
+    visits[win] = nil
+  end
+end
+
+-- (told before the unfolding, which asks after this file is loaded: the
+-- visit is over for the window by the time the unfolding looks)
+M.tell("the visit", over_by_hand)
+
+--- A search of the word under the cursor is made in a window: whoever
+--- asked to be is told.
+local function made(win)
+  for _, to in ipairs(told) do
+    if to.search then
+      to.search(win)
+    end
+  end
+end
 
 --- The functions a script calls a function of Vim's by.
 local calls = { [vim.call] = true, [vim.api.nvim_call_function] = true }
@@ -151,7 +200,7 @@ local function read(key, typed)
   end
   if was == "g" then
     pending = after_g[k] and win or pending
-    if made and after_g[k] and k ~= "n" and k ~= "N" then
+    if after_g[k] and k ~= "n" and k ~= "N" then
       made(win)
     end
   elseif was == "z" then
@@ -162,11 +211,10 @@ local function read(key, typed)
     if folds.fold_read and mode == "n" then
       guard.try("a fold command of Vim's, read", folds.fold_read, win, k)
     end
-    if by_hand[k] then
-      visits[win] = nil -- (a visited fold opened or closed by hand stays as it is put)
-    end
-    if stir then
-      stir(win, k)
+    for _, to in ipairs(told) do
+      if to.fold then
+        to.fold(win, k)
+      end
     end
   elseif (was == "[" or was == "]") and (k == "s" or k == "S") then
     pending = win -- (to a misspelled word: Vim opens a fold for it as for a search)
@@ -174,7 +222,7 @@ local function read(key, typed)
     return -- (what the key before acts on)
   elseif jumps[k] then
     pending = win
-    if made and k ~= "n" and k ~= "N" then
+    if k ~= "n" and k ~= "N" then
       made(win)
     end
   elseif k == "g" or k == "z" or takes[k] or (visual and (k == "i" or k == "a")) then
@@ -184,6 +232,14 @@ local function read(key, typed)
     -- reads for itself is its own, as the key's is)
     before = vim.fn.keytrans(typed)
   end
+end
+
+local keys = vim.api.nvim_create_namespace("crease_search_keys")
+
+--- Have every key read from here on, or none.
+---@param on any
+local function listen(on)
+  vim.on_key(on and read or nil, keys)
 end
 
 --- The window left last: a window made from it (a split) is given its
@@ -298,7 +354,7 @@ function M.motion(key)
   if config.options.search.visit then
     leave() -- the fold the previous match was in, if this one left it
     reveal()
-    pending = nil -- (followed here: the key was run by this function)
+    followed() -- (here: the key was run by this function)
   elseif vim.list_contains(vim.opt.foldopen:get(), "search") then
     -- (the key was not typed here, and 'foldopen' acts on typed keys only)
     vim.cmd("silent! foldopen!")
@@ -308,20 +364,9 @@ end
 --- Whether `search` was taken out of 'foldopen' here, to be given back.
 local took_search = false
 
-local keys = vim.api.nvim_create_namespace("crease_search_keys")
-
 --- The buffers whose folds are being built anew with what is closed kept:
 --- a visited fold is closed in that, and is opened again after it.
 local restoring = {} ---@type table<integer, true>
-
---- Told by whoever unfolds a search's matches what the reader of keys is
---- to tell it of: a fold command read in a window, and a search made of
---- the word under the cursor.
----@param of_fold fun(win: integer, key: string)
----@param of_search fun(win: integer)
-function M.tell(of_fold, of_search)
-  stir, made = of_fold, of_search
-end
 
 --- The visit's part of the plugin's setup(): after the unfolding's.
 ---@param group integer the group of the visit's autocommands, cleared
@@ -334,10 +379,11 @@ function M.setup(group, unfolding)
     for win in pairs(visits) do
       visits[win] = nil
     end
-    awaited, from, pending, before = nil, nil, nil, nil
+    awaited, from = nil, nil
+    idle()
     -- (the keys are read still where somebody is to be told of a fold
     -- command; a jump read is followed by nobody)
-    vim.on_key((unfolding or folds.fold_key or folds.fold_read) and read or nil, keys)
+    listen(unfolding or folds.fold_key or folds.fold_read)
     if took_search then
       vim.opt.foldopen:append("search")
       took_search = false
@@ -346,9 +392,9 @@ function M.setup(group, unfolding)
   end
   folds.visiting = M.visiting
   folds.opening = function(win)
-    return awaited == win or pending == win
+    return awaited == win or jumped(win)
   end
-  vim.on_key(read, keys)
+  listen(true)
   if vim.list_contains(vim.opt.foldopen:get(), "search") then
     vim.opt.foldopen:remove("search")
     took_search = true
@@ -381,8 +427,9 @@ function M.setup(group, unfolding)
     callback = function()
       leave()
       local win = vim.api.nvim_get_current_win()
-      if awaited == win or pending == win then
-        awaited, pending = nil, nil
+      if awaited == win or jumped(win) then
+        awaited = nil
+        followed()
         reveal() -- the search has jumped
       end
     end,
@@ -390,7 +437,7 @@ function M.setup(group, unfolding)
   vim.api.nvim_create_autocmd("SafeState", {
     group = group,
     callback = function()
-      pending, before = nil, nil -- (Vim waits for a key: no jump is under way)
+      idle() -- (Vim waits for a key: no jump is under way)
     end,
   })
   vim.api.nvim_create_autocmd("WinLeave", {

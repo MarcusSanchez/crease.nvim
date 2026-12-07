@@ -590,7 +590,7 @@ made = function(win)
   end
 end
 
-the_visit.tell(stir, made)
+the_visit.tell("the unfolding", stir, made)
 
 --- When Vim is idle: the current window brought to what is highlighted.
 local function unfold()
