@@ -28,6 +28,7 @@ local arriving = require("crease.caret.arrive")
 local config = require("crease.config")
 local edit = require("crease.caret.edit")
 local float = require("crease.caret.float")
+local folds = require("crease.window.folds")
 local home = require("crease.caret.home")
 local line = require("crease.line")
 local modes = require("crease.caret.modes")
@@ -71,7 +72,6 @@ end
 function M.setup()
   local group = api.nvim_create_augroup("crease_caret", { clear = true })
   forget_places()
-  local folds = require("crease.window.folds")
   folds.fold_key, folds.acting, folds.acted = nil, nil, nil
   if config.options.caret.enabled then
     folds.fold_key = function(win, key)

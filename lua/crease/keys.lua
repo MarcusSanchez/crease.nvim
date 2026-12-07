@@ -5,7 +5,9 @@
 -- none, from the `keys` table of setup().
 local M = {}
 
+local caret = require("crease.caret")
 local config = require("crease.config")
+local ranges = require("crease.ranges")
 
 --- What setup() mapped, by the key as Neovim names it: to take back at
 --- the next setup(), if it is the plugin's still.
@@ -40,7 +42,7 @@ end
 --- The fold command a key is mapped to, with the count typed.
 ---@param command "toggle"|"close"|"toggle_all"|"close_all"
 function M.fold(command)
-  require("crease.ranges")[command](vim.v.count1)
+  ranges[command](vim.v.count1)
 end
 
 --- The mappings every window has in Normal mode, by name.
@@ -104,7 +106,6 @@ function M.setup()
   if not (keys.caret and config.options.caret.enabled) then
     return
   end
-  local caret = require("crease.caret")
   -- each key once, by the name Neovim gives it, however it was written:
   -- the defaults, and over them what was asked for. A key a fold command
   -- was given is no default of the caret's.

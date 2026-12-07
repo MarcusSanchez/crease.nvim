@@ -6,10 +6,17 @@
 -- itself labels one match per fold at its first column and opens the
 -- whole fold on the jump.) Covers `s` and the f/F/t/T/;/, motions flash
 -- owns, and any other mode on flash's default matcher.
+--
+-- (Flash's own modules are asked for inside the functions that use
+-- them, and not here: flash may not be installed, and it is loaded by
+-- whoever loads it.)
 local M = {}
 local api = vim.api
 
+local caret = require("crease.caret")
+local config = require("crease.config")
 local line = require("crease.line")
+local options = require("crease.window.options")
 
 ---@class crease.flash.Drawn a closed fold as flash sees it
 ---@field start integer
@@ -46,7 +53,7 @@ end
 --- to put on them. In any other window (the caret switched off, a diff, a
 --- fold line of Vim's own) a match is flash's, as flash finds it.
 local function ours(win)
-  return require("crease.config").options.caret.enabled and require("crease.window.options").draws(win)
+  return config.options.caret.enabled and options.draws(win)
 end
 
 --- A match as flash is to see it: one on a drawn character of a closed
@@ -273,7 +280,7 @@ local function jump(orig, match, state, opts)
   if not (f and cell_for(f.cells, match.pos[1], match.pos[2])) then
     return orig(match, state, opts)
   end
-  require("crease.caret").jump(match.win, match.pos[1], match.pos[2])
+  caret.jump(match.win, match.pos[1], match.pos[2])
 end
 
 -- the wiring ---------------------------------------------------------------------
@@ -396,7 +403,7 @@ end
 --- by whoever loads it. Called by setup(); to be called again after
 --- flash was loaded in a way nothing tells of.
 function M.setup()
-  local want = require("crease.config").options.integrations.flash
+  local want = config.options.integrations.flash
   local group = api.nvim_create_augroup("crease_flash", { clear = true })
   on = false
   line.labels = nil
@@ -404,7 +411,7 @@ function M.setup()
   if want == false then
     M.status = "off"
     return
-  elseif not require("crease.config").options.caret.enabled then
+  elseif not config.options.caret.enabled then
     -- (a jump has no caret to be put on: flash is on its own)
     M.status = "the caret is switched off"
     return

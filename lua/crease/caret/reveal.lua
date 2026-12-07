@@ -3,6 +3,7 @@
 local M = {}
 
 local api = vim.api
+local folds = require("crease.window.folds")
 local ranges = require("crease.ranges")
 local record = require("crease.caret.record")
 local trace = record.tracing
@@ -55,7 +56,6 @@ end
 ---@param again? boolean
 local function close_again(win, buf, r, again)
   local delta = api.nvim_buf_line_count(buf) - r.lines
-  local folds = require("crease.window.folds")
   local function now(mark)
     local row = api.nvim_buf_get_extmark_by_id(buf, marks, mark, {})[1]
     if not again then

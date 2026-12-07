@@ -3,6 +3,7 @@
 local M = {}
 
 local api = vim.api
+local folds = require("crease.window.folds")
 local placing = require("crease.caret.place")
 local ranges = require("crease.ranges")
 local record = require("crease.caret.record")
@@ -47,7 +48,6 @@ local function open_segment(win, buf, start, stop, cells, target, dir)
       end
       vim.cmd(("silent! %dfoldopen"):format(mine.first))
     end
-    local folds = require("crease.window.folds")
     for _, seg in ipairs(segs) do
       local closed = vim.fn.foldclosed(seg.first)
       if seg ~= mine and (closed == -1 or closed > seg.fold_s) then

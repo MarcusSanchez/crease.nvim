@@ -4,6 +4,7 @@
 local M = {}
 
 local api = vim.api
+local folds = require("crease.window.folds")
 local placing = require("crease.caret.place")
 local record = require("crease.caret.record")
 local the_cells = require("crease.caret.cells")
@@ -47,7 +48,7 @@ local function arrive()
   end
   -- (a search has brought the cursor into this fold and is about to open
   -- it for its visit: the cursor stays on the match)
-  local opening = require("crease.window.folds").opening
+  local opening = folds.opening
   if opening and opening(win) then
     return
   end
