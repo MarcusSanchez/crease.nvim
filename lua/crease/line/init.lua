@@ -83,7 +83,9 @@ function M.setup()
       M.forget()
     end,
   })
-  -- (a source of diagnostics may have its first one in the buffer, or its last)
+  -- (a source of diagnostics may have its first one in the buffer, or its
+  -- last. The sign of a closed fold leans on this handler too, and on its
+  -- running before the sign's own: crease.signs)
   vim.api.nvim_create_autocmd("DiagnosticChanged", { group = group, callback = M.diagnosed })
   -- (a parser may have been installed since: a file read again is asked
   -- again, and its fold lines are built again)

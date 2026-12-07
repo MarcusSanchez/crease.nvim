@@ -13,7 +13,8 @@ local M = {}
 local sources = {} ---@type table<integer, integer[]>
 
 --- The sources that have a diagnostic in a buffer: as kept, or asked
---- of Neovim and kept from here.
+--- of Neovim and kept from here. (The very list that is kept: whoever
+--- asks for it changes nothing in it.)
 ---@return integer[]
 local function sources_of(buf)
   local mine = sources[buf]

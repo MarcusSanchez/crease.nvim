@@ -2,7 +2,7 @@
 --
 -- (What is asked of the plugin's other modules is asked for inside the
 -- functions below, and not here: the check is to run, and say so, on a
--- Neovim too old to load them, and before setup() has been called.)
+-- Neovim too old to load them.)
 local M = {}
 
 local api = vim.api

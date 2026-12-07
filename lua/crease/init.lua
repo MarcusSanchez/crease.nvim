@@ -33,6 +33,7 @@ function M.setup(opts)
   caret.setup()
   search.setup()
   keys.setup()
+  -- (after line.setup(): a handler of the signs' leans on the fold line's running first)
   signs.setup()
   flash.setup()
 end
