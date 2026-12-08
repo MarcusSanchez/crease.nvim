@@ -72,22 +72,9 @@ local function options(config)
   end
 end
 
---- Vim's options that the plugin leans on, and what somebody has made of
---- them since.
-local function vims(config)
-  vim.health.start("crease.nvim: Vim's options")
-  local opts = config.options
-  if not opts.options.foldexpr then
-    vim.health.info("`options.foldexpr` is off: no window is made to fold the plugin's way")
-  end
-  if not (opts.options.foldtext and opts.line.enabled) then
-    vim.health.info(
-      ("`%s` is off: closed folds are drawn as Vim draws them"):format(
-        opts.line.enabled and "options.foldtext" or "line.enabled"
-      )
-    )
-  end
-  -- 'foldopen': what the search's visit and the caret each took out of it
+--- 'foldopen': what the search's visit and the caret each took out of it,
+--- and whether it is in it again.
+local function foldopen_option(opts)
   local foldopen = vim.opt.foldopen:get()
   if not opts.search.visit then
     vim.health.info("`search.visit` is off: a search opens folds as 'foldopen' says")
@@ -115,7 +102,10 @@ local function vims(config)
   else
     vim.health.ok("'foldopen' has no `hor`: Vim's sideways motions do not open the fold the caret walks")
   end
-  -- what a session will do to the folds
+end
+
+--- What a session will do to the folds ('sessionoptions').
+local function session_options(opts)
   if not vim.o.sessionoptions:find("folds", 1, true) then
     vim.health.ok("'sessionoptions' has no `folds`: a session leaves the folds alone")
   elseif opts.persist.enabled then
@@ -131,8 +121,11 @@ local function vims(config)
       { "Take it out: `set sessionoptions-=folds`", "Or let the plugin keep the folds: `persist.enabled = true`" }
     )
   end
-  -- Vim's own cursor while the caret shows: hidden by 'guicursor', which a
-  -- terminal has to follow
+end
+
+--- Vim's own cursor while the caret shows: hidden by 'guicursor', which a
+--- terminal has to follow.
+local function hidden_cursor(opts)
   if not opts.caret.enabled then
     return
   elseif not opts.caret.hide_cursor then
@@ -154,6 +147,26 @@ local function vims(config)
         )
     )
   end
+end
+
+--- Vim's options that the plugin leans on, and what somebody has made of
+--- them since.
+local function vims(config)
+  vim.health.start("crease.nvim: Vim's options")
+  local opts = config.options
+  if not opts.options.foldexpr then
+    vim.health.info("`options.foldexpr` is off: no window is made to fold the plugin's way")
+  end
+  if not (opts.options.foldtext and opts.line.enabled) then
+    vim.health.info(
+      ("`%s` is off: closed folds are drawn as Vim draws them"):format(
+        opts.line.enabled and "options.foldtext" or "line.enabled"
+      )
+    )
+  end
+  foldopen_option(opts)
+  session_options(opts)
+  hidden_cursor(opts)
 end
 
 --- The keys: which of the defaults somebody else holds.
@@ -215,24 +228,9 @@ local function flash()
   end
 end
 
---- The window the check was run from: whether it folds the plugin's way,
---- where its folds come from, and what draws and colours them closed.
-local function window(config)
-  vim.health.start("crease.nvim: the window this was run from")
-  local win = whence()
-  if not win then
-    vim.health.info("No window to speak of: run it from the window in question")
-    return
-  end
-  local buf = api.nvim_win_get_buf(win)
-  local name, filetype = api.nvim_buf_get_name(buf), vim.bo[buf].filetype
-  vim.health.info(
-    ("%s, %s"):format(
-      name == "" and "A buffer with no name" or ("`%s`"):format(vim.fn.fnamemodify(name, ":~:.")),
-      filetype == "" and "of no filetype" or ("filetype `%s`"):format(filetype)
-    )
-  )
-  -- how it folds
+--- How the window folds, and how it stands with the plugin for it, which
+--- is returned (`standing` of crease.window.options).
+local function way_of_folding(win, buf, config)
   local theirs = require("crease.window.options")
   local standing = theirs.standing(win)
   local method = vim.wo[win].foldmethod
@@ -285,41 +283,45 @@ local function window(config)
         )
     )
   end
-  -- where its folds come from
-  local st = require("crease.ranges.state").states[buf]
-  local clients = vim.lsp.get_clients({ bufnr = buf })
-  if standing == "ours" then
-    local from = require("crease.ranges.expr").source(buf)
-    if from == "server" then
-      local names = {}
-      for _, client in ipairs(clients) do
-        if st.answers[client.id] then
-          names[#names + 1] = ("`%s`"):format(client.name)
-        end
+  return standing
+end
+
+--- Where the folds of a window that folds the plugin's way come from.
+local function folds_from(buf, st, clients)
+  local from = require("crease.ranges.expr").source(buf)
+  if from == "server" then
+    local names = {}
+    for _, client in ipairs(clients) do
+      if st.answers[client.id] then
+        names[#names + 1] = ("`%s`"):format(client.name)
       end
-      if #names == 0 or require("crease.ranges.server").alone(buf) then
-        -- (a language whose regions fold a file by themselves)
-        vim.health.ok(
-          ("Its folds are the regions the plugin reads from its syntax tree: %s (%d)"):format(
-            #names == 0 and "no language server has given it any"
-              or ("the folding ranges of %s are passed over for this language"):format(table.concat(names, ", ")),
-            #st.ranges
-          )
-        )
-      else
-        vim.health.ok(("Its folds are its language server's (%s): %d"):format(table.concat(names, ", "), #st.ranges))
-      end
-    elseif from == "treesitter" then
-      vim.health.ok("Its folds are treesitter's: no language server has given it any")
-    elseif from == "indent" then
+    end
+    if #names == 0 or require("crease.ranges.server").alone(buf) then
+      -- (a language whose regions fold a file by themselves)
       vim.health.ok(
-        "Its folds are by indentation: no language server has given it any, and there is no parser with a fold query"
+        ("Its folds are the regions the plugin reads from its syntax tree: %s (%d)"):format(
+          #names == 0 and "no language server has given it any"
+            or ("the folding ranges of %s are passed over for this language"):format(table.concat(names, ", ")),
+          #st.ranges
+        )
       )
     else
-      vim.health.info("It has no folds: no language server has given it any, and `sources` allows nothing else")
+      vim.health.ok(("Its folds are its language server's (%s): %d"):format(table.concat(names, ", "), #st.ranges))
     end
+  elseif from == "treesitter" then
+    vim.health.ok("Its folds are treesitter's: no language server has given it any")
+  elseif from == "indent" then
+    vim.health.ok(
+      "Its folds are by indentation: no language server has given it any, and there is no parser with a fold query"
+    )
+  else
+    vim.health.info("It has no folds: no language server has given it any, and `sources` allows nothing else")
   end
-  -- its servers
+end
+
+--- The window's language servers: whether any is asked, and of those
+--- attached which has no folding ranges to give or has not answered yet.
+local function servers(buf, st, clients, config)
   if not config.options.sources.lsp then
     vim.health.info("`sources.lsp` is off: language servers are not asked for folds")
   elseif #clients == 0 then
@@ -332,7 +334,10 @@ local function window(config)
       vim.health.info(("`%s` gives folding ranges, and has not answered yet"):format(client.name))
     end
   end
-  -- its parser
+end
+
+--- Whether there is a treesitter parser for the window's filetype.
+local function parser(filetype)
   local lang = filetype ~= "" and vim.treesitter.language.get_lang(filetype) or nil
   local found, added = pcall(vim.treesitter.language.add, lang or "")
   if lang and found and added == true then
@@ -347,7 +352,11 @@ local function window(config)
       )
     )
   end
-  -- its closed folds
+end
+
+--- What draws the window's closed folds, and what colours them.
+local function closed_folds(win, buf, standing, config)
+  local theirs = require("crease.window.options")
   local text = vim.wo[win].foldtext
   if theirs.draws(win) then
     local by = require("crease.line.colours").by(buf)
@@ -367,6 +376,34 @@ local function window(config)
       )
     )
   end
+end
+
+--- The window the check was run from: whether it folds the plugin's way,
+--- where its folds come from, and what draws and colours them closed.
+local function window(config)
+  vim.health.start("crease.nvim: the window this was run from")
+  local win = whence()
+  if not win then
+    vim.health.info("No window to speak of: run it from the window in question")
+    return
+  end
+  local buf = api.nvim_win_get_buf(win)
+  local name, filetype = api.nvim_buf_get_name(buf), vim.bo[buf].filetype
+  vim.health.info(
+    ("%s, %s"):format(
+      name == "" and "A buffer with no name" or ("`%s`"):format(vim.fn.fnamemodify(name, ":~:.")),
+      filetype == "" and "of no filetype" or ("filetype `%s`"):format(filetype)
+    )
+  )
+  local standing = way_of_folding(win, buf, config)
+  local st = require("crease.ranges.state").states[buf]
+  local clients = vim.lsp.get_clients({ bufnr = buf })
+  if standing == "ours" then
+    folds_from(buf, st, clients)
+  end
+  servers(buf, st, clients, config)
+  parser(filetype)
+  closed_folds(win, buf, standing, config)
 end
 
 function M.check()

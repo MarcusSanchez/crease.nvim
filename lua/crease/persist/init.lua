@@ -135,51 +135,19 @@ function M.save(buf, win)
   vim.fn.writefile({ vim.json.encode(folds_kept) }, file)
 end
 
---- Take the window (the current one if none is given) up for its buffer,
---- and close in it the folds kept for the buffer's file, as soon as the
---- window has folds to close. With `from`, the folds are not read from
---- the file: the window is a copy of another (`from.applied`: what was
---- closed there already, and came across closed or was opened since), or
---- its buffer has been read again and these were closed in it before.
----@param buf integer 0 for the current one
----@param win? integer
----@param from? { folds: crease.persist.Fold[], applied?: table<integer, boolean> }
-function M.load(buf, win, from)
-  buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
-  win = win or vim.api.nvim_get_current_win()
-  local w = { buf = buf, folds = {}, applied = {}, used = 0 }
-  if win == vim.api.nvim_get_current_win() then
-    entered = entered + 1
-    w.used = entered
-  end
-  windows[win] = w
-  if not real_file(buf) or not real_window(win) then
-    return
-  end
-  if from then
-    w.folds, w.applied = from.folds, vim.deepcopy(from.applied or {})
-  else
-    local file = state_file(buf)
-    if vim.fn.filereadable(file) == 1 then
-      local ok, saved = pcall(vim.json.decode, table.concat(vim.fn.readfile(file), "\n"))
-      w.folds = ok and entries(saved) or {}
-    end
-  end
-  local pending = false
-  for i in ipairs(w.folds) do
-    pending = pending or not w.applied[i]
-  end
-  if not pending then
-    return -- nothing to close: the window's state is the user's from the start
-  end
-  -- Treesitter fold levels arrive asynchronously after the buffer opens
-  -- (indent folds are there at once), and its first passes can rebuild the
-  -- window's folds, reopening anything closed in between. So: wait until
-  -- the fold structure where the saved folds go exists, apply, then watch a
-  -- little longer and re-apply only if the structure changes again. A fold
-  -- the user opens meanwhile leaves the structure alone and so is left alone.
-  -- (The window may be saved from all the while: a fold kept that has not
-  -- been closed yet stays kept.)
+--- Close in a window taken up the folds kept for it (`w.folds`), once it
+--- has folds to close, and see that they stay closed.
+--- Treesitter fold levels arrive asynchronously after the buffer opens
+--- (indent folds are there at once), and its first passes can rebuild the
+--- window's folds, reopening anything closed in between. So: wait until
+--- the fold structure where the saved folds go exists, apply, then watch a
+--- little longer and re-apply only if the structure changes again. A fold
+--- the user opens meanwhile leaves the structure alone and so is left alone.
+--- (The window may be saved from all the while: a fold kept that has not
+--- been closed yet stays kept.)
+---@param w crease.persist.Window the window's record
+---@param copied boolean the window is a copy of another: only what has yet to be closed is closed
+local function close_when_ready(buf, win, w, copied)
   local deadline = vim.uv.now() + 10000
   local checks = { 500, 1000, 2000 } -- after applying: watch at these offsets
   local function alive()
@@ -220,7 +188,7 @@ function M.load(buf, win, from)
     if levels:find("[1-9]") then
       -- (a copy of another window: only what has yet to be closed. The
       -- rest came across as it was there, closed or opened since.)
-      apply(buf, win, w.folds, w.applied, from ~= nil and from.applied ~= nil)
+      apply(buf, win, w.folds, w.applied, copied)
       w.signature = signature(buf, win, w.folds)
       w.tick = vim.api.nvim_buf_get_changedtick(buf)
       return watch(1)
@@ -231,6 +199,46 @@ function M.load(buf, win, from)
     end
   end
   settle()
+end
+
+--- Take the window (the current one if none is given) up for its buffer,
+--- and close in it the folds kept for the buffer's file, as soon as the
+--- window has folds to close. With `from`, the folds are not read from
+--- the file: the window is a copy of another (`from.applied`: what was
+--- closed there already, and came across closed or was opened since), or
+--- its buffer has been read again and these were closed in it before.
+---@param buf integer 0 for the current one
+---@param win? integer
+---@param from? { folds: crease.persist.Fold[], applied?: table<integer, boolean> }
+function M.load(buf, win, from)
+  buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
+  win = win or vim.api.nvim_get_current_win()
+  local w = { buf = buf, folds = {}, applied = {}, used = 0 }
+  if win == vim.api.nvim_get_current_win() then
+    entered = entered + 1
+    w.used = entered
+  end
+  windows[win] = w
+  if not real_file(buf) or not real_window(win) then
+    return
+  end
+  if from then
+    w.folds, w.applied = from.folds, vim.deepcopy(from.applied or {})
+  else
+    local file = state_file(buf)
+    if vim.fn.filereadable(file) == 1 then
+      local ok, saved = pcall(vim.json.decode, table.concat(vim.fn.readfile(file), "\n"))
+      w.folds = ok and entries(saved) or {}
+    end
+  end
+  local pending = false
+  for i in ipairs(w.folds) do
+    pending = pending or not w.applied[i]
+  end
+  if not pending then
+    return -- nothing to close: the window's state is the user's from the start
+  end
+  close_when_ready(buf, win, w, from ~= nil and from.applied ~= nil)
 end
 
 --- The buffer's folds are about to be rebuilt from a new source (its

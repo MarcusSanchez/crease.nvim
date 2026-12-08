@@ -59,9 +59,9 @@ local function what(m)
   return (m.desc and m.desc ~= "" and m.desc) or (m.rhs and m.rhs ~= "" and m.rhs) or "a function"
 end
 
-function M.setup()
-  -- what an earlier setup() mapped is taken back, unless somebody has
-  -- mapped the key anew since
+--- What an earlier setup() mapped is taken back, unless somebody has
+--- mapped the key anew since; and what it left alone is forgotten.
+local function take_back()
   local now = held()
   for lhs, desc in pairs(mapped) do
     if now[lhs] and now[lhs].desc == desc then
@@ -69,11 +69,73 @@ function M.setup()
     end
   end
   mapped, M.left = {}, {}
+end
+
+--- The caret's keys that are wanted, each once, by the name Neovim gives
+--- it, however it was written: the defaults, and over them what was
+--- asked for.
+---@param given table what setup() was given of keys
+local function caret_keys(given)
+  local wanted = {} ---@type table<string, { lhs: string, to: crease.CaretKey, asked: boolean }>
+  for lhs, to in pairs(config.defaults.keys.caret) do
+    wanted[name(lhs)] = { lhs = lhs, to = to, asked = false }
+  end
+  for lhs, to in pairs(type(given.caret) == "table" and given.caret or {}) do
+    wanted[name(lhs)] = { lhs = lhs, to = to, asked = true }
+  end
+  return wanted
+end
+
+--- Map one of the caret's keys: to the edit it makes on a fold line, to
+--- what is Vim's own key off a fold, or to its motion.
+---@param map function setup()'s own, which maps a key unless it is taken
+---@param want { lhs: string, to: crease.CaretKey, asked: boolean }
+local function map_caret_key(map, want)
+  local lhs, to = want.lhs, want.to
+  local key = name(type(to) == "string" and to or (type(to) == "table" and to[1]) or lhs)
+  local cross ---@type boolean? said for this key, or left to `caret.cross`
+  if type(to) == "table" then
+    cross = to.cross
+  end
+  -- (the key's name as text: written as it is, `<Left>` in a mapping
+  -- is the key and not its name)
+  local named = key:gsub("<", "<lt>")
+  if edits[key] then
+    map(lhs, ("<Cmd>lua require('crease.caret').edit(%q)<CR>"):format(named), key .. " on a fold line", want.asked)
+  elseif own_off_a_fold[key] then
+    local call = own_off_a_fold[key]
+    map(
+      lhs,
+      function()
+        return vim.fn.foldclosed(".") == -1 and key or call
+      end,
+      key == "v" and "select from a fold line" or key .. " on a fold line",
+      want.asked,
+      {
+        expr = true,
+        replace_keycodes = true,
+      }
+    )
+  else
+    local call = ("<Cmd>lua require('crease.caret').motion(%q%s)<CR>"):format(
+      named,
+      cross == nil and "" or (", nil, " .. tostring(cross))
+    )
+    -- (where the caret has no part the key is Vim's own in every
+    -- respect: a key run for the user is not the key)
+    map(lhs, function()
+      return caret.plain() and key or call
+    end, key .. " along a fold line", want.asked, { expr = true, replace_keycodes = true })
+  end
+end
+
+function M.setup()
+  take_back()
   local keys = config.options.keys
   if not keys then
     return
   end
-  now = held()
+  local now = held()
   local given = type(config.given.keys) == "table" and config.given.keys or {}
   local leaders = { name(vim.g.mapleader or "\\"), name(vim.g.maplocalleader or "\\") }
 
@@ -106,54 +168,11 @@ function M.setup()
   if not (keys.caret and config.options.caret.enabled) then
     return
   end
-  -- each key once, by the name Neovim gives it, however it was written:
-  -- the defaults, and over them what was asked for. A key a fold command
-  -- was given is no default of the caret's.
-  local wanted = {} ---@type table<string, { lhs: string, to: crease.CaretKey, asked: boolean }>
-  for lhs, to in pairs(config.defaults.keys.caret) do
-    wanted[name(lhs)] = { lhs = lhs, to = to, asked = false }
-  end
-  for lhs, to in pairs(type(given.caret) == "table" and given.caret or {}) do
-    wanted[name(lhs)] = { lhs = lhs, to = to, asked = true }
-  end
+  local wanted = caret_keys(given)
   for key_name, want in pairs(wanted) do
-    local lhs, to = want.lhs, want.to
-    if to and (want.asked or not commanded[key_name]) then
-      local key = name(type(to) == "string" and to or (type(to) == "table" and to[1]) or lhs)
-      local cross ---@type boolean? said for this key, or left to `caret.cross`
-      if type(to) == "table" then
-        cross = to.cross
-      end
-      -- (the key's name as text: written as it is, `<Left>` in a mapping
-      -- is the key and not its name)
-      local named = key:gsub("<", "<lt>")
-      if edits[key] then
-        map(lhs, ("<Cmd>lua require('crease.caret').edit(%q)<CR>"):format(named), key .. " on a fold line", want.asked)
-      elseif own_off_a_fold[key] then
-        local call = own_off_a_fold[key]
-        map(
-          lhs,
-          function()
-            return vim.fn.foldclosed(".") == -1 and key or call
-          end,
-          key == "v" and "select from a fold line" or key .. " on a fold line",
-          want.asked,
-          {
-            expr = true,
-            replace_keycodes = true,
-          }
-        )
-      else
-        local call = ("<Cmd>lua require('crease.caret').motion(%q%s)<CR>"):format(
-          named,
-          cross == nil and "" or (", nil, " .. tostring(cross))
-        )
-        -- (where the caret has no part the key is Vim's own in every
-        -- respect: a key run for the user is not the key)
-        map(lhs, function()
-          return caret.plain() and key or call
-        end, key .. " along a fold line", want.asked, { expr = true, replace_keycodes = true })
-      end
+    -- (a key a fold command was given is no default of the caret's)
+    if want.to and (want.asked or not commanded[key_name]) then
+      map_caret_key(map, want)
     end
   end
 end
