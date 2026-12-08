@@ -65,45 +65,30 @@ local function plant(key, ch, reg, count)
   end
 end
 
---- x / X / r where the cursor is. On a caret the character it stands for
---- is deleted (the count of them to the right / left, within the drawn
---- text of that line) or replaced, the fold stays closed and the caret
---- stays. Vim's own key makes the change, on the character's place in
---- the buffer, with the folds over it opened for it and closed again (on
---- a closed fold Vim's x takes the whole fold): what is deleted goes
---- where Vim puts it. Off a closed fold the key is Vim's own. Either way
---- `.` is made to repeat it.
+--- Vim's own key, run as it is: with its count, its register and the
+--- character typed after `r`. What Vim refuses is said as Vim says it;
+--- a key that changed the text is made for `.` to repeat (`plant`).
 ---@param reg string from register()
-local function apply(key, ch, count, reg)
-  -- (an edit made where the caret is: the place a fold command would go
-  -- back to is the caret's from here)
-  homes[api.nvim_get_current_win()] = nil
-  local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
-  local lnum = api.nvim_win_get_cursor(win)[1]
-  local start = active(win) and vim.fn.foldclosed(lnum) or -1
-  if start == -1 then
-    local tick = api.nvim_buf_get_changedtick(buf)
-    local ok, err = pcall(vim.cmd, "normal! " .. reg .. count .. key .. (ch or ""))
-    if not ok then
-      return say(err)
-    end
-    -- (a key that changed nothing is no edit to repeat: an r Vim refused)
-    if api.nvim_buf_get_changedtick(buf) ~= tick then
-      plant(key, ch, reg, count)
-    end
-    return
+local function vims(buf, key, ch, count, reg)
+  local tick = api.nvim_buf_get_changedtick(buf)
+  local ok, err = pcall(vim.cmd, "normal! " .. reg .. count .. key .. (ch or ""))
+  if not ok then
+    return say(err)
   end
-  -- (r and Enter breaks the line in Vim: not on a closed fold's line)
-  if ch and no_character(ch) then
-    return
+  -- (a key that changed nothing is no edit to repeat: an r Vim refused)
+  if api.nvim_buf_get_changedtick(buf) ~= tick then
+    plant(key, ch, reg, count)
   end
-  local stop = vim.fn.foldclosedend(lnum)
-  local cells = cells_of(buf, start, stop)
-  local at = current_cell(win, buf, start, cells)
+end
+
+--- The characters a key changes on a fold's line: the first cell of the
+--- first of them, and how many they are. Nothing where the key changes
+--- none: `X` with no character before the caret on its line, `r` with
+--- fewer than its count.
+---@param at integer the caret's cell, by its place among `cells`
+---@return integer? first, integer? n
+local function to_change(cells, at, key, count)
   local cell = cells[at]
-  if not (cell and visible(cell)) then
-    return
-  end
   local function same_line(i)
     return cells[i] and visible(cells[i]) and cells[i].lnum == cell.lnum
   end
@@ -140,21 +125,23 @@ local function apply(key, ch, count, reg)
       return -- fewer characters than the count: Vim replaces none
     end
   end
-  api.nvim_win_set_cursor(win, { cell.lnum, cell.col })
-  local opened = reveal(win, buf)
-  local ok, err = pcall(vim.cmd, "normal! " .. reg .. n .. key .. (ch or ""))
-  if opened then
-    close_again(win, buf, opened)
-  end
-  if not ok then
-    return say(err)
-  end
-  plant(key, ch, reg, count)
+  return first, n
+end
+
+--- The caret after an edit made on a fold's line: placed on the
+--- character Vim's cursor would be on, or on the nearest drawn before
+--- it. None is placed where no closed fold begins on that line any
+--- more, or where nothing is drawn that far.
+---@param start integer the fold's first line
+---@param cell table the caret's cell before the edit
+---@param first integer the first cell of the characters changed (`to_change`)
+---@param n integer how many were changed
+local function place_after(win, buf, start, cell, first, n, key)
   if vim.fn.foldclosed(start) ~= start then
     return -- (the change left no fold to close there: no caret)
   end
-  stop = vim.fn.foldclosedend(start)
-  cells = cells_of(buf, start, stop)
+  local stop = vim.fn.foldclosedend(start)
+  local cells = cells_of(buf, start, stop)
   -- (after r, on the last character replaced, as Vim's cursor is)
   local target = math.min(first + (key == "r" and n - 1 or 0), #cells) ---@type integer?
   -- (after x on its line's last character, on the character before it,
@@ -169,6 +156,53 @@ local function apply(key, ch, count, reg)
   if target then
     place(win, buf, start, stop, cells, target)
   end
+end
+
+--- x / X / r where the cursor is. On a caret the character it stands for
+--- is deleted (the count of them to the right / left, within the drawn
+--- text of that line) or replaced, the fold stays closed and the caret
+--- stays. Vim's own key makes the change, on the character's place in
+--- the buffer, with the folds over it opened for it and closed again (on
+--- a closed fold Vim's x takes the whole fold): what is deleted goes
+--- where Vim puts it. Off a closed fold the key is Vim's own. Either way
+--- `.` is made to repeat it.
+---@param reg string from register()
+local function apply(key, ch, count, reg)
+  -- (an edit made where the caret is: the place a fold command would go
+  -- back to is the caret's from here)
+  homes[api.nvim_get_current_win()] = nil
+  local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
+  local lnum = api.nvim_win_get_cursor(win)[1]
+  local start = active(win) and vim.fn.foldclosed(lnum) or -1
+  if start == -1 then
+    return vims(buf, key, ch, count, reg)
+  end
+  -- (r and Enter breaks the line in Vim: not on a closed fold's line)
+  if ch and no_character(ch) then
+    return
+  end
+  local stop = vim.fn.foldclosedend(lnum)
+  local cells = cells_of(buf, start, stop)
+  local at = current_cell(win, buf, start, cells)
+  local cell = cells[at]
+  if not (cell and visible(cell)) then
+    return
+  end
+  local first, n = to_change(cells, at, key, count)
+  if not first then
+    return
+  end
+  api.nvim_win_set_cursor(win, { cell.lnum, cell.col })
+  local opened = reveal(win, buf)
+  local ok, err = pcall(vim.cmd, "normal! " .. reg .. n .. key .. (ch or ""))
+  if opened then
+    close_again(win, buf, opened)
+  end
+  if not ok then
+    return say(err)
+  end
+  plant(key, ch, reg, count)
+  place_after(win, buf, start, cell, first, n, key)
 end
 
 --- x / X / r on a caret, and Vim's own off a closed fold: with the count
