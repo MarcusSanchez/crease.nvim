@@ -3,16 +3,16 @@
 -- and what the window has scrolled past cut off.
 local M = {}
 
+local chunks_of = require("crease.line.chunks")
+local TEXT, GROUP, LNUM, COL = chunks_of.TEXT, chunks_of.GROUP, chunks_of.LNUM, chunks_of.COL
+local RAW, GROUPS, CLOSES = chunks_of.RAW, chunks_of.GROUPS, chunks_of.CLOSES
+
 ---@class crease.line.Cell
 ---@field ch string
 ---@field hl string highlight group
 ---@field lnum integer? buffer line, nil for drawn text
 ---@field col integer? 0-based byte column
 ---@field closes true? it is part of what closes the fold
-
-local chunks_of = require("crease.line.chunks")
-local TEXT, GROUP, LNUM, COL = chunks_of.TEXT, chunks_of.GROUP, chunks_of.LNUM, chunks_of.COL
-local RAW, GROUPS, CLOSES = chunks_of.RAW, chunks_of.GROUPS, chunks_of.CLOSES
 
 --- The text as Vim's characters, if it is not one to a byte: a letter
 --- with the accents joined to it is one, and so is a flag of two code

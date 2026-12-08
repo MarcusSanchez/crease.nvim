@@ -17,7 +17,7 @@ local parsed = tree.parsed
 ---@field [7] true? it sets a colour for the text (of an extmark; a capture is not asked)
 
 --- A layer's places by name.
-local PRIORITY, FIRST, LAST, HL, ORDER, DECORATES, COLOURS = 1, 2, 3, 4, 5, 6, 7
+local PRIORITY, FIRST, LAST, GROUP, ORDER, DECORATES, COLOURS = 1, 2, 3, 4, 5, 6, 7
 
 --- How wide a tab is at a display column of the buffer's lines (0-based).
 ---@return fun(vcol: integer): integer
@@ -236,7 +236,7 @@ local function decorated(buf, lnum, line)
     if layer[DECORATES] then
       over = over or {}
       for col = layer[FIRST], layer[LAST] do
-        over[col] = with(over[col], layer[HL])
+        over[col] = with(over[col], layer[GROUP])
       end
     end
   end
@@ -313,7 +313,7 @@ local function highlighted(buf, lnum, line, dim)
   -- topmost may set no colour (a mark that hides a backtick, bold alone,
   -- a diagnostic's underline).
   for _, layer in ipairs(layers) do
-    local group = layer[HL]
+    local group = layer[GROUP]
     for col = layer[FIRST], layer[LAST] do
       local under = hl[col]
       if not under then

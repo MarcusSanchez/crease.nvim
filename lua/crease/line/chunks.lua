@@ -11,8 +11,9 @@ local M = {}
 ---@field [6] string? every group that colours it, lowest first, where [2] is not the only one
 ---@field [7] true? it closes the fold: the end of what the fold hides, though drawn in a colour of its own
 
---- A chunk's places by name. A chunk is a list, for 'foldtext' takes
---- lists of a text and a group, and a place of it is read by these.
+--- A chunk's places by name: a chunk is a list (a text and a group
+--- first, as 'foldtext' takes a piece), and its places are read and
+--- written by these.
 local TEXT, GROUP, LNUM, COL, RAW, GROUPS, CLOSES = 1, 2, 3, 4, 5, 6, 7
 
 --- A chunk's text from expanded byte i to j (to its end without j), with

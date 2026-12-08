@@ -45,8 +45,9 @@ M.handled = nil
 --- Told of a fold command of Vim's own typed in a window (`z` and the key
 --- after it), before it is carried out. Whoever has a place for the cursor
 --- to act from sets this, and whoever reads the keys calls it.
---- Set by the setup of crease.caret; called by crease.reader, which the
---- setup of crease.search.visit has listen where this is set.
+--- Set by the setup of crease.caret; called by crease.reader, which
+--- listens wherever this is set (the setup of crease.search.visit sees
+--- to it).
 ---@type (fun(win: integer, key: string))?
 M.fold_key = nil
 

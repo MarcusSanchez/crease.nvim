@@ -21,7 +21,8 @@ M.caret = nil
 --- Set to a function returning labels to draw over a fold line's cells
 --- (`{ [cell] = { text, highlight } }`, a cell one past the end allowed):
 --- jump labels, for one.
---- Set by the setup of crease.integrations.flash; called by `M.text`.
+--- Set by crease.integrations.flash, in its setup or once flash is
+--- loaded; called by `M.text`.
 ---@type (fun(win: integer, buf: integer, start: integer): table<integer, string[]>?)?
 M.labels = nil
 
