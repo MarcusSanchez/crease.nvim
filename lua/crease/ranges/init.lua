@@ -112,6 +112,56 @@ function M.inside(buf, lnum, last)
   return goes_on, opens
 end
 
+--- Vim does not work an expression's folds out again when Insert mode is
+--- left, as it does those of its own indent method: a line typed in
+--- keeps the level it had while it was blank, or has none. Where the
+--- levels are by indentation, they are worked out for the lines that
+--- were typed in, and what they make is left open as Vim's own method
+--- leaves it. (A server's levels follow its next answer; treesitter's
+--- are Neovim's own to bring up to date: see below.)
+local function insert_left(ev)
+  local first, last = vim.fn.line("'["), vim.fn.line("']")
+  if expr.source(ev.buf) ~= "indent" or first < 1 or last < first then
+    return
+  end
+  for _, win in ipairs(vim.fn.win_findbuf(ev.buf)) do
+    if expr.folds(win) then
+      windows.worked_out(win, ev.buf, first - 1, last)
+    end
+  end
+end
+
+--- Neovim brings treesitter's fold levels up to date when the buffer's
+--- tree is read again, and has it read itself only where lines came or
+--- went. After a change inside a line they follow whoever reads the tree
+--- next: treesitter's highlighting, at the next draw. Where there is none
+--- the tree is read here as the text changes (what was typed in Insert
+--- mode, when that is left), or a region the change unmade and its
+--- undoing made again would stay unfolded.
+local function text_changed(ev)
+  if expr.source(ev.buf) ~= "treesitter" or vim.treesitter.highlighter.active[ev.buf] then
+    return
+  end
+  for _, win in ipairs(vim.fn.win_findbuf(ev.buf)) do
+    if expr.folds(win) then
+      local ok, parser = pcall(vim.treesitter.get_parser, ev.buf, nil, { error = false })
+      if ok and parser then
+        pcall(parser.parse, parser)
+      end
+      return
+    end
+  end
+end
+
+--- A server has come to a buffer: one that folds is asked for the
+--- buffer's folds, and has them kept from here on (`attach`).
+local function came(ev)
+  local client = vim.lsp.get_client_by_id(ev.data.client_id)
+  if client then
+    attach(ev.buf, client)
+  end
+end
+
 function M.setup()
   -- another filetype, another parser; and a buffer's number may be used
   -- again once it is wiped
@@ -129,51 +179,8 @@ function M.setup()
   -- and what a fold command of Vim's own left of a range, put right)
   folds.fold_read = toggle.read
   api.nvim_create_autocmd("SafeState", { group = expression, callback = toggle.settle })
-  -- Vim does not work an expression's folds out again when Insert mode is
-  -- left, as it does those of its own indent method: a line typed in
-  -- keeps the level it had while it was blank, or has none. Where the
-  -- levels are by indentation, they are worked out for the lines that
-  -- were typed in, and what they make is left open as Vim's own method
-  -- leaves it. (A server's levels follow its next answer; treesitter's
-  -- are Neovim's own to bring up to date: see below.)
-  api.nvim_create_autocmd("InsertLeave", {
-    group = expression,
-    callback = function(ev)
-      local first, last = vim.fn.line("'["), vim.fn.line("']")
-      if expr.source(ev.buf) ~= "indent" or first < 1 or last < first then
-        return
-      end
-      for _, win in ipairs(vim.fn.win_findbuf(ev.buf)) do
-        if expr.folds(win) then
-          windows.worked_out(win, ev.buf, first - 1, last)
-        end
-      end
-    end,
-  })
-  -- Neovim brings treesitter's fold levels up to date when the buffer's
-  -- tree is read again, and has it read itself only where lines came or
-  -- went. After a change inside a line they follow whoever reads the tree
-  -- next: treesitter's highlighting, at the next draw. Where there is none
-  -- the tree is read here as the text changes (what was typed in Insert
-  -- mode, when that is left), or a region the change unmade and its
-  -- undoing made again would stay unfolded.
-  api.nvim_create_autocmd("TextChanged", {
-    group = expression,
-    callback = function(ev)
-      if expr.source(ev.buf) ~= "treesitter" or vim.treesitter.highlighter.active[ev.buf] then
-        return
-      end
-      for _, win in ipairs(vim.fn.win_findbuf(ev.buf)) do
-        if expr.folds(win) then
-          local ok, parser = pcall(vim.treesitter.get_parser, ev.buf, nil, { error = false })
-          if ok and parser then
-            pcall(parser.parse, parser)
-          end
-          return
-        end
-      end
-    end,
-  })
+  api.nvim_create_autocmd("InsertLeave", { group = expression, callback = insert_left })
+  api.nvim_create_autocmd("TextChanged", { group = expression, callback = text_changed })
   -- a window told to fold another way asks the expression no more, until
   -- it does
   api.nvim_create_autocmd("OptionSet", {
@@ -221,15 +228,7 @@ function M.setup()
   if not config.options.sources.lsp then
     return
   end
-  api.nvim_create_autocmd("LspAttach", {
-    group = group,
-    callback = function(ev)
-      local client = vim.lsp.get_client_by_id(ev.data.client_id)
-      if client then
-        attach(ev.buf, client)
-      end
-    end,
-  })
+  api.nvim_create_autocmd("LspAttach", { group = group, callback = came })
   attach_those_there()
   api.nvim_create_autocmd("LspNotify", { group = group, callback = told })
   api.nvim_create_autocmd("LspDetach", { group = group, callback = left })
