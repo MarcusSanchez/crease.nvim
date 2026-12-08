@@ -56,6 +56,85 @@ local function prune(buf, st, but)
   return nil
 end
 
+--- The range at exactly the rows s..e; or, where they are no range but
+--- a run of a chain's branches, the fold made of them, which is made
+--- here (the levels are worked out again for it). None where they are
+--- neither.
+---@return crease.Range?
+local function range_for(buf, st, s, e)
+  local r
+  for _, x in ipairs(st.ranges) do
+    if x.s == s and x.e == e then
+      r = x
+      break
+    end
+  end
+  if not r and run(st.ranges, s, e) then
+    r = { s = s, e = e, joined = true }
+    st.ranges[#st.ranges + 1], st.joins = r, true
+    relevel(st)
+    foldupdate(buf)
+  end
+  return r
+end
+
+--- The rows a range shares with a neighbour, each with what the range
+--- is there: its first row where another range ends on it, its last
+--- where another begins on it.
+---@return table<integer, "start"|"end">
+local function shared_rows(st, r)
+  local shared = {} ---@type table<integer, "start"|"end"> row -> what r is there
+  for _, o in ipairs(st.ranges) do
+    if o ~= r and o.s ~= r.s and o.e == r.s then
+      shared[r.s] = "start"
+    end
+    if o ~= r and o.e ~= r.e and o.s == r.e then
+      shared[r.e] = "end"
+    end
+  end
+  return shared
+end
+
+--- Whether a neighbour that holds one of the range's shared rows is
+--- closed in the window; and the rows the range and every such
+--- neighbour span together.
+---@return boolean blocked, integer first, integer last
+local function closed_neighbour(win, r, shared)
+  local blocked, first, last = false, r.s, r.e
+  api.nvim_win_call(win, function()
+    for row in pairs(shared) do
+      local closed = vim.fn.foldclosed(row + 1)
+      if closed ~= -1 then
+        -- a closed fold that neither contains the range nor lies inside
+        -- it (a chain's own first link, closed) is the neighbour holding
+        -- that row
+        local cs, ce = closed - 1, vim.fn.foldclosedend(row + 1) - 1
+        local contains, inside = cs <= r.s and ce >= r.e, cs >= r.s and ce <= r.e
+        if not (contains or inside) then
+          blocked, first, last = true, math.min(first, cs), math.max(last, ce)
+        end
+      end
+    end
+  end)
+  return blocked, first, last
+end
+
+--- The range takes its shared rows: each is its own from here, and
+--- where one changed hands the levels are worked out again.
+local function take_rows(buf, st, shared)
+  local changed = false
+  for row, who in pairs(shared) do
+    if st.owners[row] ~= who then
+      st.owners[row] = who
+      changed = true
+    end
+  end
+  if changed then
+    relevel(st)
+    foldupdate(buf)
+  end
+end
+
 --- Make the fold for the range at rows s..e in the window: claim its shared
 --- rows (so it reads `if x { ... } else {`, or `} else { ... }`), unless a
 --- neighbour holding one is already closed: then the two are one fold,
@@ -74,47 +153,12 @@ function M.fold(buf, win, s, e)
     return
   end
   prune(buf, st)
-  local r
-  for _, x in ipairs(st.ranges) do
-    if x.s == s and x.e == e then
-      r = x
-      break
-    end
-  end
-  if not r and run(st.ranges, s, e) then
-    r = { s = s, e = e, joined = true }
-    st.ranges[#st.ranges + 1], st.joins = r, true
-    relevel(st)
-    foldupdate(buf)
-  end
+  local r = range_for(buf, st, s, e)
   if not r then
     return
   end
-  local shared = {} ---@type table<integer, "start"|"end"> row -> what r is there
-  for _, o in ipairs(st.ranges) do
-    if o ~= r and o.s ~= r.s and o.e == r.s then
-      shared[r.s] = "start"
-    end
-    if o ~= r and o.e ~= r.e and o.s == r.e then
-      shared[r.e] = "end"
-    end
-  end
-  local blocked, first, last = false, r.s, r.e
-  api.nvim_win_call(win, function()
-    for row in pairs(shared) do
-      local closed = vim.fn.foldclosed(row + 1)
-      if closed ~= -1 then
-        -- a closed fold that neither contains the range nor lies inside
-        -- it (a chain's own first link, closed) is the neighbour holding
-        -- that row
-        local cs, ce = closed - 1, vim.fn.foldclosedend(row + 1) - 1
-        local contains, inside = cs <= r.s and ce >= r.e, cs >= r.s and ce <= r.e
-        if not (contains or inside) then
-          blocked, first, last = true, math.min(first, cs), math.max(last, ce)
-        end
-      end
-    end
-  end)
+  local shared = shared_rows(st, r)
+  local blocked, first, last = closed_neighbour(win, r, shared)
   if blocked then
     -- the fold of the two: a range where there is one (the chain whole,
     -- a branch with those after it), else one made of the run of them.
@@ -122,17 +166,7 @@ function M.fold(buf, win, s, e)
     -- goes on to the region around, as for any region that makes none.)
     return M.fold(buf, win, first, last)
   end
-  local changed = false
-  for row, who in pairs(shared) do
-    if st.owners[row] ~= who then
-      st.owners[row] = who
-      changed = true
-    end
-  end
-  if changed then
-    relevel(st)
-    foldupdate(buf)
-  end
+  take_rows(buf, st, shared)
   return r.s + 1, r.e + 1
 end
 

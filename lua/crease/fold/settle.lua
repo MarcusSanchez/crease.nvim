@@ -294,6 +294,62 @@ local function comments_open(st, buf, held)
   end
 end
 
+--- Whether the window's 'foldlevel' is another than it was when Vim was
+--- last idle there with the same buffer; and it is noted as it is now
+--- (`levels`). Where the window is met for the first time, what is
+--- noted of windows that are no more is dropped.
+---@param fl integer the window's 'foldlevel' now
+---@return boolean
+local function foldlevel_changed(win, buf, fl)
+  local known = levels[win]
+  if not known then
+    for other in pairs(levels) do -- (a window that is no more)
+      if not api.nvim_win_is_valid(other) then
+        levels[other], before[other] = nil, nil
+      end
+    end
+  end
+  levels[win] = { buf = buf, fl = fl }
+  local changed = known ~= nil and known.buf == buf and known.fl ~= fl
+  return changed
+end
+
+--- Each chain that one of the folds dropped stood in is put to the
+--- fold level (`to_level`).
+---@param dropped crease.Range[] the folds made of a run of branches that were dropped
+local function chains_to_level(st, dropped, fl)
+  for _, c in ipairs(state.chains(st)) do
+    for _, j in ipairs(dropped) do
+      if c.first <= j.s + 1 and c.last >= j.e + 1 then
+        to_level(c, fl)
+        break
+      end
+    end
+  end
+end
+
+--- Of the closed folds among the lines the current window shows, those
+--- that are what is left of a range (`left_of`): the ranges they are
+--- left of.
+---@param win integer the current window
+---@return crease.Range[]
+local function left_in_sight(st, win, buf)
+  local list, l, lines = {}, vim.fn.line("w0"), api.nvim_buf_line_count(buf)
+  for _ = 1, api.nvim_win_get_height(win) do
+    if l > lines then
+      break
+    end
+    local last = vim.fn.foldclosedend(l)
+    if last == -1 then
+      l = l + 1
+    else
+      list[#list + 1] = left_of(st, vim.fn.foldclosed(l), last)
+      l = last + 1
+    end
+  end
+  return list
+end
+
 --- When Vim is idle: a fold made of a run of branches that has been
 --- opened is gone, as soon as it is (it would be dropped where a fold is
 --- next made; until then the commands that close by level would count it).
@@ -313,16 +369,8 @@ function M.settle()
   end
   local was, level, at_cursor, noted = stirred, leveled, opened, before[win]
   stirred, leveled, opened, before[win] = nil, false, false, nil
-  local known, fl = levels[win], vim.wo[win].foldlevel
-  if not known then
-    for other in pairs(levels) do -- (a window that is no more)
-      if not api.nvim_win_is_valid(other) then
-        levels[other], before[other] = nil, nil
-      end
-    end
-  end
-  levels[win] = { buf = buf, fl = fl }
-  local changed = known ~= nil and known.buf == buf and known.fl ~= fl
+  local fl = vim.wo[win].foldlevel
+  local changed = foldlevel_changed(win, buf, fl)
   -- (a command that closes or opens by level puts every fold of the
   -- window back to the level: a fold made of a run of branches is closed
   -- there by nobody's doing, and is none unless another window holds it.
@@ -330,14 +378,7 @@ function M.settle()
   local leveling = expr.folds(win) and (changed or (was == win and level))
   local dropped = st.joins and prune(buf, st, leveling and win or nil) or nil
   if leveling and dropped then
-    for _, c in ipairs(state.chains(st)) do
-      for _, j in ipairs(dropped) do
-        if c.first <= j.s + 1 and c.last >= j.e + 1 then
-          to_level(c, fl)
-          break
-        end
-      end
-    end
+    chains_to_level(st, dropped, fl)
   end
   if expr.folds(win) and (changed or (was == win and (level or at_cursor))) then
     chains_after(st, changed or (was == win and level), was == win and at_cursor)
@@ -350,20 +391,7 @@ function M.settle()
     comments_open(st, buf, noted)
   end
   if was == win and expr.folds(win) then
-    local list, l, lines = {}, vim.fn.line("w0"), api.nvim_buf_line_count(buf)
-    for _ = 1, api.nvim_win_get_height(win) do
-      if l > lines then
-        break
-      end
-      local last = vim.fn.foldclosedend(l)
-      if last == -1 then
-        l = l + 1
-      else
-        list[#list + 1] = left_of(st, vim.fn.foldclosed(l), last)
-        l = last + 1
-      end
-    end
-    put_right(st, buf, list)
+    put_right(st, buf, left_in_sight(st, win, buf))
   end
 end
 
