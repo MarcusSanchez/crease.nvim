@@ -314,6 +314,45 @@ local function release(buf)
   end
 end
 
+--- 'diff' was set. Diff mode switched off puts back the options from
+--- before it, which may be from before the plugin; switched on, it folds
+--- its own way, and the fold line is Vim's again.
+local function diff_set()
+  if not vim.v.option_new or vim.v.option_new == 0 or vim.v.option_new == "0" then
+    vim.schedule(function()
+      M.claim(nil, "shown")
+    end)
+  else
+    draw()
+  end
+end
+
+--- A window has closed: what is kept of it here is forgotten. Or a
+--- buffer is deleted or wiped out: no window has been seen with it, and
+--- the fold level it was left with is forgotten (a buffer deleted and
+--- opened again is a file opened again); wiped out, it is no more of
+--- the buffers taken or drawn for, nor of those a window was given back
+--- for.
+local function forget(ev)
+  local win = tonumber(ev.match)
+  if ev.event == "WinClosed" then
+    seen[win], back.folds[win], back.line[win] = nil, nil, nil
+    return
+  end
+  for _, buffers in pairs(seen) do
+    buffers[ev.buf] = nil
+  end
+  left[ev.buf] = nil
+  if ev.event == "BufWipeout" then
+    taken[ev.buf], drawn[ev.buf] = nil, nil
+    for _, wins in pairs(back) do
+      for _, buffers in pairs(wins) do
+        buffers[ev.buf] = nil
+      end
+    end
+  end
+end
+
 --- Take the windows there are, and each one a file is shown in from now
 --- on: when a buffer enters a window (by then its modeline has been read,
 --- and Vim has put back what the window had for the buffer before, if
@@ -380,22 +419,7 @@ function M.setup()
       release(ev.buf ~= 0 and ev.buf or vim.api.nvim_get_current_buf())
     end,
   })
-  -- diff mode switched off puts back the options from before it, which
-  -- may be from before the plugin; switched on, it folds its own way, and
-  -- the fold line is Vim's again
-  vim.api.nvim_create_autocmd("OptionSet", {
-    group = group,
-    pattern = "diff",
-    callback = function()
-      if not vim.v.option_new or vim.v.option_new == 0 or vim.v.option_new == "0" then
-        vim.schedule(function()
-          M.claim(nil, "shown")
-        end)
-      else
-        draw()
-      end
-    end,
-  })
+  vim.api.nvim_create_autocmd("OptionSet", { group = group, pattern = "diff", callback = diff_set })
   -- a window told by hand to fold another way, or the plugin's way again:
   -- the fold line goes and comes with the folds
   vim.api.nvim_create_autocmd("OptionSet", {
@@ -403,29 +427,7 @@ function M.setup()
     pattern = { "foldmethod", "foldexpr" },
     callback = draw,
   })
-  -- (a buffer deleted and opened again is a file opened again)
-  vim.api.nvim_create_autocmd({ "WinClosed", "BufDelete", "BufWipeout" }, {
-    group = group,
-    callback = function(ev)
-      local win = tonumber(ev.match)
-      if ev.event == "WinClosed" then
-        seen[win], back.folds[win], back.line[win] = nil, nil, nil
-        return
-      end
-      for _, buffers in pairs(seen) do
-        buffers[ev.buf] = nil
-      end
-      left[ev.buf] = nil
-      if ev.event == "BufWipeout" then
-        taken[ev.buf], drawn[ev.buf] = nil, nil
-        for _, wins in pairs(back) do
-          for _, buffers in pairs(wins) do
-            buffers[ev.buf] = nil
-          end
-        end
-      end
-    end,
-  })
+  vim.api.nvim_create_autocmd({ "WinClosed", "BufDelete", "BufWipeout" }, { group = group, callback = forget })
 end
 
 return M

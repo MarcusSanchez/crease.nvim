@@ -69,6 +69,43 @@ function M.state(win)
   return states[win]
 end
 
+--- A window of another width: a caret that was near its edge may be out
+--- of view, and is placed anew on its cell, which scrolls the fold line
+--- for it as when it went there. (The column a later j or k heads for
+--- stays.)
+local function resized()
+  for _, win in ipairs(vim.v.event.windows or {}) do
+    local st = states[win]
+    if st and api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == st.buf then
+      api.nvim_win_call(win, function()
+        local start = vim.fn.foldclosed(api.nvim_win_get_cursor(win)[1])
+        if start == st.start and M.cell_at(win, st.buf, start) then
+          local stop = vim.fn.foldclosedend(start)
+          local cells = cells_of(st.buf, start, stop)
+          if cells[st.cell] then
+            place(win, st.buf, start, stop, cells, st.cell, vim.fn.winsaveview().curswant)
+          end
+        end
+      end)
+    end
+  end
+end
+
+--- What follows an event that may have moved the cursor or taken the
+--- caret away: Vim's cursor is shown or hidden as the event leaves it;
+--- after a move of the cursor the caret arrives on a closed fold the
+--- cursor has come to, and the place a fold command acted from is seen
+--- to; and when Vim is idle no such place waits any more.
+local function caught_up(ev)
+  show_or_hide_cursor(ev)
+  if ev.event == "CursorMoved" then
+    arrive()
+    rest()
+  elseif ev.event == "SafeState" then
+    settled()
+  end
+end
+
 function M.setup()
   local group = api.nvim_create_augroup("crease_caret", { clear = true })
   forget_places()
@@ -115,30 +152,7 @@ function M.setup()
     pattern = "*:no*",
     callback = operator_began,
   })
-  -- A window of another width: a caret that was near its edge may be out
-  -- of view, and is placed anew on its cell, which scrolls the fold line
-  -- for it as when it went there. (The column a later j or k heads for
-  -- stays.)
-  api.nvim_create_autocmd("WinResized", {
-    group = group,
-    callback = function()
-      for _, win in ipairs(vim.v.event.windows or {}) do
-        local st = states[win]
-        if st and api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == st.buf then
-          api.nvim_win_call(win, function()
-            local start = vim.fn.foldclosed(api.nvim_win_get_cursor(win)[1])
-            if start == st.start and M.cell_at(win, st.buf, start) then
-              local stop = vim.fn.foldclosedend(start)
-              local cells = cells_of(st.buf, start, stop)
-              if cells[st.cell] then
-                place(win, st.buf, start, stop, cells, st.cell, vim.fn.winsaveview().curswant)
-              end
-            end
-          end)
-        end
-      end
-    end,
-  })
+  api.nvim_create_autocmd("WinResized", { group = group, callback = resized })
   if config.options.caret.floats then
     api.nvim_create_autocmd("WinNew", { group = group, callback = float_made })
   end
@@ -151,18 +165,7 @@ function M.setup()
   -- is still there, the cursor is hidden again.)
   local events =
     { "CursorMoved", "TextChanged", "InsertEnter", "WinLeave", "BufLeave", "ModeChanged", "SafeState", "WinEnter" }
-  api.nvim_create_autocmd(events, {
-    group = group,
-    callback = function(ev)
-      show_or_hide_cursor(ev)
-      if ev.event == "CursorMoved" then
-        arrive()
-        rest()
-      elseif ev.event == "SafeState" then
-        settled()
-      end
-    end,
-  })
+  api.nvim_create_autocmd(events, { group = group, callback = caught_up })
 end
 
 return M
