@@ -261,7 +261,7 @@ end
 
 --- Windows have scrolled: each has its signs put right. (A window that
 --- is not the current one scrolls too: the mouse's wheel over it, a
---- window bound to another. The event is for one window and tells of
+--- window bound to another. WinScrolled is for one window and tells of
 --- every one that scrolled. It tells of "all" of them as well, which is
 --- no window; and 0 is whichever window is current, not one of its own.)
 local function windows_scrolled(ev)
@@ -305,6 +305,7 @@ function M.setup()
   -- (folds closed later in an idle moment than that: those that were
   -- opened for Insert or Visual mode)
   folds.reclosed = careful(refresh)
+  -- (a window scrolled, the current one or another)
   on("WinScrolled", nil, windows_scrolled)
   -- (which sources have a diagnostic in the buffer is asked again: they
   -- are forgotten at this event by the fold line's handler, which is set

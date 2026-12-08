@@ -118,8 +118,8 @@ end
 --- levels are by indentation, they are worked out for the lines that
 --- were typed in, and what they make is left open as Vim's own method
 --- leaves it. (A server's levels follow its next answer; treesitter's
---- are Neovim's own to bring up to date: see below.)
-local function insert_left(ev)
+--- are Neovim's own to bring up to date: see `text_changed`.)
+local function insert_ended(ev)
   local first, last = vim.fn.line("'["), vim.fn.line("']")
   if expr.source(ev.buf) ~= "indent" or first < 1 or last < first then
     return
@@ -179,7 +179,9 @@ function M.setup()
   -- and what a fold command of Vim's own left of a range, put right)
   folds.fold_read = toggle.read
   api.nvim_create_autocmd("SafeState", { group = expression, callback = toggle.settle })
-  api.nvim_create_autocmd("InsertLeave", { group = expression, callback = insert_left })
+  -- (the lines typed in have their levels by indentation worked out; a
+  -- syntax tree that nobody else reads is read again as the text changes)
+  api.nvim_create_autocmd("InsertLeave", { group = expression, callback = insert_ended })
   api.nvim_create_autocmd("TextChanged", { group = expression, callback = text_changed })
   -- a window told to fold another way asks the expression no more, until
   -- it does

@@ -20,7 +20,7 @@
 -- and closed again (reveal), editing (edit), Insert and Visual mode
 -- (modes), windows that float at the caret (float), the place a fold
 -- command goes back to (home). Here: what the rest of the plugin and its
--- users ask of the caret, and setup().
+-- users ask of the caret, and setup() with its handlers.
 local M = {}
 
 local api = vim.api

@@ -315,8 +315,9 @@ local function release(buf)
 end
 
 --- 'diff' was set. Diff mode switched off puts back the options from
---- before it, which may be from before the plugin; switched on, it folds
---- its own way, and the fold line is Vim's again.
+--- before it, which may be from before the plugin: every window is
+--- taken again, a moment later. Switched on, it folds its own way, and
+--- the fold line is Vim's again (`draw` gives it back).
 local function diff_set()
   if not vim.v.option_new or vim.v.option_new == 0 or vim.v.option_new == "0" then
     vim.schedule(function()
@@ -419,6 +420,7 @@ function M.setup()
       release(ev.buf ~= 0 and ev.buf or vim.api.nvim_get_current_buf())
     end,
   })
+  -- (diff mode switched on or off)
   vim.api.nvim_create_autocmd("OptionSet", { group = group, pattern = "diff", callback = diff_set })
   -- a window told by hand to fold another way, or the plugin's way again:
   -- the fold line goes and comes with the folds

@@ -274,21 +274,23 @@ end
 --- The two things done here, as the guard is told of one that fails.
 local keeping, closing = "keeping the closed folds", "closing the folds kept"
 
---- Keep a buffer's folds for its file, from the window whose folds are
---- the file's (`window_of`), if one shows it.
-local function save_file(buf)
+--- Keep a buffer's folds for its file (M.save), from the window whose
+--- folds are the file's (`window_of`), if there is one.
+local function save_buffer(buf)
   local win = window_of(buf)
   if win then
     M.save(buf, win)
   end
 end
 
---- A file's folds are those of the window its buffer is leaving, or was
---- written from (`window_of`). BufUnload: `:edit!` reads the file again
---- with no BufWinLeave before, and Vim opens every fold in every window
---- that shows it: what each has closed is kept here for that window.
+--- A buffer is leaving its window, was written, or is being unloaded:
+--- its folds are kept for its file (`save_buffer`). A file's folds are
+--- those of the window its buffer is leaving, or was written from
+--- (`window_of`). BufUnload: `:edit!` reads the file again with no
+--- BufWinLeave before, and Vim opens every fold in every window that
+--- shows it: what each has closed is kept here for that window.
 local function save_and_note(ev)
-  save_file(ev.buf)
+  save_buffer(ev.buf)
   if ev.event == "BufUnload" then
     for _, win in ipairs(vim.fn.win_findbuf(ev.buf)) do
       local w = windows[win]
@@ -299,24 +301,26 @@ local function save_and_note(ev)
   end
 end
 
---- Neovim is being left: every file that is shown, in any tab page, before
---- any other exit autocommand has run. BufWinLeave comes for each buffer
---- then as well, but not if someone's exit autocommand has failed by then.
+--- Neovim is being left: every file that is shown is kept, in any tab
+--- page, before any other exit autocommand has run. BufWinLeave comes for
+--- each buffer then as well, but not if someone's exit autocommand has
+--- failed by then.
 local function save_all()
   local seen = {}
   for _, win in ipairs(vim.api.nvim_list_wins()) do
     local buf = vim.api.nvim_win_get_buf(win)
     if not seen[buf] then
       seen[buf] = true
-      guard.try(keeping, save_file, buf)
+      guard.try(keeping, save_buffer, buf)
     end
   end
 end
 
---- A buffer has come into a window: the window is taken up for it
---- (M.load): with what was closed in it before, where the buffer was
---- read again; as a copy of another window's record, where one shows
---- the file already; else with the folds kept of the file.
+--- A buffer has come into a window. Where the buffer was read again,
+--- every window that shows it is taken up for it (M.load) with what was
+--- closed in it before. And the window it has come into, unless it was
+--- one of those: as a copy of another window's record, where one shows
+--- the file already, or with the folds kept of the file.
 local function take_up(ev)
   -- (read again: every window that shows it has its own folds back)
   local shown = false
