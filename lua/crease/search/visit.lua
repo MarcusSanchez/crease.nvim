@@ -212,6 +212,96 @@ local took_search = false
 --- a visited fold is closed in that, and is opened again after it.
 local restoring = {} ---@type table<integer, true>
 
+--- A `/` or `?` search was typed and is carried out: its window is
+--- awaited (`awaited`) until the search has jumped, which is after this
+--- event, and what it has landed in is opened then (`reveal`), unless
+--- the cursor's move has seen to it already.
+local function await_search()
+  -- (given up; or the motion of an operator, which is Vim's own: to
+  -- an operator a closed fold is one thing)
+  if vim.v.event.abort or vim.fn.state("o") ~= "" then
+    return
+  end
+  local before = vim.api.nvim_win_get_cursor(0)
+  awaited = vim.api.nvim_get_current_win()
+  vim.schedule(function() -- the jump happens after this event
+    if not awaited then
+      return -- (followed already, when the cursor moved)
+    end
+    awaited = nil
+    local after = vim.api.nvim_win_get_cursor(0)
+    if after[1] ~= before[1] or after[2] ~= before[2] then
+      reveal() -- a search that found nothing moved nothing: no visit
+    end
+  end)
+end
+
+--- The cursor has moved: a visited fold it has left closes (`leave`);
+--- and where a search has just jumped in the window, typed (`awaited`)
+--- or by a key read (the reader's `jumped`), the jump is followed and
+--- what it has landed in is opened (`reveal`).
+local function after_move()
+  leave()
+  local win = vim.api.nvim_get_current_win()
+  if awaited == win or jumped(win) then
+    awaited = nil
+    followed()
+    reveal() -- the search has jumped
+  end
+end
+
+--- A window is made: where the window left last (`from`) has a visit in
+--- the buffer the new one shows, the new one has that visit too, with
+--- a list of the folds of its own.
+local function copy_visit()
+  local win, v = vim.api.nvim_get_current_win(), visits[from]
+  if v and not v.edited and vim.api.nvim_win_get_buf(win) == v.buf then
+    visits[win] = { buf = v.buf, folds = vim.deepcopy(v.folds) }
+  end
+end
+
+--- A window is closing: the visit's folds in it are closed, innermost
+--- first, as when the cursor leaves them, and the visit there is over.
+local function close_visit(ev)
+  local win = tonumber(ev.match)
+  local v = visits[win]
+  visits[win] = nil
+  if v and not v.edited and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == v.buf then
+    guard.try("a visit's folds closed as their window closes", vim.api.nvim_win_call, win, function()
+      for i = #v.folds, 1, -1 do
+        folds.close_exact(v.folds[i].start, v.folds[i].stop)
+      end
+    end)
+  end
+end
+
+--- The folds are built anew for a server's first answer: what counts as
+--- closed is closed again, a visited fold with it, though the cursor is
+--- in it. Before: a visited fold found closed was closed by hand, and is
+--- the visit's no more (`own`). After: the visit's folds are opened
+--- again (`settle`).
+local function around_rebuild(ev)
+  local buf, before = ev.data.buf, ev.match == "CreaseRebuilding"
+  if not before and not restoring[buf] then
+    return
+  end
+  restoring[buf] = before or nil
+  for win, v in pairs(visits) do
+    if v.buf == buf and not v.edited and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf then
+      vim.api.nvim_win_call(win, function()
+        if before then
+          v.folds = own(v.folds)
+          if #v.folds == 0 then
+            visits[win] = nil
+          end
+        else
+          settle(win, v)
+        end
+      end)
+    end
+  end
+end
+
 --- The visit's part of the plugin's setup(): after the unfolding's.
 ---@param group integer the group of the visit's autocommands, cleared
 ---@param unfolding boolean whether a search's matches are unfolded
@@ -243,41 +333,8 @@ function M.setup(group, unfolding)
     vim.opt.foldopen:remove("search")
     took_search = true
   end
-  vim.api.nvim_create_autocmd("CmdlineLeave", {
-    group = group,
-    pattern = { "/", "\\?" },
-    callback = function()
-      -- (given up; or the motion of an operator, which is Vim's own: to
-      -- an operator a closed fold is one thing)
-      if vim.v.event.abort or vim.fn.state("o") ~= "" then
-        return
-      end
-      local before = vim.api.nvim_win_get_cursor(0)
-      awaited = vim.api.nvim_get_current_win()
-      vim.schedule(function() -- the jump happens after this event
-        if not awaited then
-          return -- (followed already, when the cursor moved)
-        end
-        awaited = nil
-        local after = vim.api.nvim_win_get_cursor(0)
-        if after[1] ~= before[1] or after[2] ~= before[2] then
-          reveal() -- a search that found nothing moved nothing: no visit
-        end
-      end)
-    end,
-  })
-  vim.api.nvim_create_autocmd("CursorMoved", {
-    group = group,
-    callback = function()
-      leave()
-      local win = vim.api.nvim_get_current_win()
-      if awaited == win or jumped(win) then
-        awaited = nil
-        followed()
-        reveal() -- the search has jumped
-      end
-    end,
-  })
+  vim.api.nvim_create_autocmd("CmdlineLeave", { group = group, pattern = { "/", "\\?" }, callback = await_search })
+  vim.api.nvim_create_autocmd("CursorMoved", { group = group, callback = after_move })
   -- (the reader of keys is told that Vim is idle here and nowhere else:
   -- it forgets the key read before with the jump, crease.reader)
   vim.api.nvim_create_autocmd("SafeState", {
@@ -292,65 +349,12 @@ function M.setup(group, unfolding)
       from = vim.api.nvim_get_current_win()
     end,
   })
-  vim.api.nvim_create_autocmd("WinNew", {
-    group = group,
-    callback = function()
-      local win, v = vim.api.nvim_get_current_win(), visits[from]
-      if v and not v.edited and vim.api.nvim_win_get_buf(win) == v.buf then
-        visits[win] = { buf = v.buf, folds = vim.deepcopy(v.folds) }
-      end
-    end,
-  })
-  -- (the visit's folds as well: closed as their window closes, innermost
-  -- first, as when the cursor leaves them)
-  vim.api.nvim_create_autocmd("WinClosed", {
-    group = group,
-    callback = function(ev)
-      local win = tonumber(ev.match)
-      local v = visits[win]
-      visits[win] = nil
-      if v and not v.edited and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == v.buf then
-        guard.try("a visit's folds closed as their window closes", vim.api.nvim_win_call, win, function()
-          for i = #v.folds, 1, -1 do
-            folds.close_exact(v.folds[i].start, v.folds[i].stop)
-          end
-        end)
-      end
-    end,
-  })
-  -- The folds are built anew for a server's first answer: what counts as
-  -- closed is closed again, a visited fold with it, though the cursor is
-  -- in it. Before: a visited fold found closed was closed by hand. After:
-  -- the visit's folds are opened again.
+  vim.api.nvim_create_autocmd("WinNew", { group = group, callback = copy_visit })
+  vim.api.nvim_create_autocmd("WinClosed", { group = group, callback = close_visit })
   vim.api.nvim_create_autocmd("User", {
     group = group,
     pattern = { "CreaseRebuilding", "CreaseFolded" },
-    callback = function(ev)
-      local buf, before = ev.data.buf, ev.match == "CreaseRebuilding"
-      if not before and not restoring[buf] then
-        return
-      end
-      restoring[buf] = before or nil
-      for win, v in pairs(visits) do
-        if
-          v.buf == buf
-          and not v.edited
-          and vim.api.nvim_win_is_valid(win)
-          and vim.api.nvim_win_get_buf(win) == buf
-        then
-          vim.api.nvim_win_call(win, function()
-            if before then
-              v.folds = own(v.folds)
-              if #v.folds == 0 then
-                visits[win] = nil
-              end
-            else
-              settle(win, v)
-            end
-          end)
-        end
-      end
-    end,
+    callback = around_rebuild,
   })
 end
 

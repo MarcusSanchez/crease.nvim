@@ -687,6 +687,123 @@ end
 --- Whether the step above is due: asked for, and not yet taken.
 local due = false
 
+--- A buffer's folds were built anew, what counted as closed closed
+--- again: in every window that shows it the matches are looked for
+--- again.
+local function refolded(ev)
+  for _, s in pairs(showing) do
+    if s.buf == ev.data.buf then
+      s.key = nil
+    end
+  end
+end
+
+--- A window is left: it is the window left last (`left`). And where the
+--- cursor was leaving its buffer a moment ago and the folds were put
+--- back for it (`parted`): it was the window that was left, with its
+--- buffer in it, and they are opened again (`stay`); or the buffer left
+--- the window first, and its note is over.
+local function window_left()
+  left = vim.api.nvim_get_current_win()
+  if parted and parted.win == left then
+    if vim.api.nvim_win_get_buf(left) == parted.s.buf then
+      guard.try("a search's folds opened again in a window that is left", stay)
+    else
+      -- (the buffer left the window first, in the same command: no
+      -- idle moment came between, and its note is over)
+      note(parted.s, {})
+      parted = nil
+    end
+  end
+end
+
+--- A window is made, split off another or made by a call: where the
+--- window it is made from has a note for the buffer the new one shows,
+--- the new one is given a note of its own like it (`noted_for`).
+local function split_off()
+  -- (the window it is made from: the one before it, or the one left
+  -- last, or, a call having made it and said so before either, any
+  -- on its buffer that has a note)
+  local win = vim.api.nvim_get_current_win()
+  local buf = vim.api.nvim_win_get_buf(win)
+  local s ---@type crease.search.Shown?
+  for _, from in ipairs({ vim.fn.win_getid(vim.fn.winnr("#")), left or 0 }) do
+    s = s or (from ~= win and showing[from] and showing[from].buf == buf and showing[from] or nil)
+  end
+  for from, other in pairs(s and {} or showing) do
+    s = s or (from ~= win and other.buf == buf and other or nil)
+  end
+  if s and not showing[win] then
+    guard.try("a search's matches unfolded, in a window split off", function()
+      showing[win] = noted_for(s)
+    end)
+  end
+end
+
+--- The cursor is about to leave a buffer. Where the buffer leaves its
+--- window with it, Vim keeps the folds as they are now and brings
+--- them back with the buffer: so they are put back first, all of
+--- them (`part`). Where it is only the window that is left, which is
+--- said next, they are opened again as they were (`window_left`).
+local function buffer_leaving(ev)
+  local win = vim.api.nvim_get_current_win()
+  local s = showing[win]
+  if s and s.buf == ev.buf and vim.api.nvim_win_get_buf(win) == ev.buf then
+    guard.try("a search's folds put back as the cursor leaves their buffer", part, win, s)
+  end
+end
+
+--- A window is closing. Vim keeps its folds for its buffer as they are
+--- at this moment, and brings them back with the buffer wherever it is
+--- next shown; what is closed in it is also what is kept of the file. So
+--- the search's folds are put back first, the cursor's too.
+local function window_closing(ev)
+  local win = tonumber(ev.match)
+  local s = showing[win]
+  over_limit[win], away[win] = nil, nil
+  if s then
+    showing[win] = nil
+    if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == s.buf then
+      guard.try("a search's folds put back as their window closes", vim.api.nvim_win_call, win, function()
+        local held = put_back(s)
+        for i = #held, 1, -1 do
+          folds.close_exact(held[i].start, held[i].stop)
+        end
+      end)
+    end
+    note(s, {})
+  end
+end
+
+--- A `/` or `?` command line is left. A search given up: the window is
+--- to be as it was, the fold the cursor is back on with it (it is
+--- noted, and put right at the next step). One carried out: it is a
+--- search made (`made`).
+local function typing_ended()
+  local s = showing[vim.api.nvim_get_current_win()]
+  if s and vim.v.event.abort then
+    s.given_up = true
+  elseif s then
+    made(vim.api.nvim_get_current_win())
+  end
+end
+
+--- A `/` or `?` command line has changed: the window is brought to
+--- what is typed (`typed`), once for however many changes, a moment
+--- after the change: when Vim has searched for what is typed and drawn
+--- it. In the event itself, before or after Vim's own draw as the
+--- Neovim has it, a fold changed is drawn a key late, or the draw asked
+--- for leaves the matches unlit.
+local function typing_changed()
+  if not due then
+    due = true
+    vim.schedule(function()
+      due = false
+      guard.try("a search's matches unfolded as it is typed", typed)
+    end)
+  end
+end
+
 --- The unfolding's part of the plugin's setup(): before the visit's.
 ---@return boolean unfolding whether a search's matches are unfolded
 function M.setup()
@@ -707,98 +824,16 @@ function M.setup()
         guard.try("a search's matches unfolded", unfold)
       end,
     })
-    -- (the folds built anew, what counted as closed closed again: the
-    -- matches are looked for again)
-    vim.api.nvim_create_autocmd("User", {
-      group = shows,
-      pattern = "CreaseFolded",
-      callback = function(ev)
-        for _, s in pairs(showing) do
-          if s.buf == ev.data.buf then
-            s.key = nil
-          end
-        end
-      end,
-    })
+    vim.api.nvim_create_autocmd("User", { group = shows, pattern = "CreaseFolded", callback = refolded })
     -- (a window made from another on the buffer has its folds, open as
     -- they are: the note of that one is its own too)
-    vim.api.nvim_create_autocmd("WinLeave", {
-      group = shows,
-      callback = function()
-        left = vim.api.nvim_get_current_win()
-        if parted and parted.win == left then
-          if vim.api.nvim_win_get_buf(left) == parted.s.buf then
-            guard.try("a search's folds opened again in a window that is left", stay)
-          else
-            -- (the buffer left the window first, in the same command: no
-            -- idle moment came between, and its note is over)
-            note(parted.s, {})
-            parted = nil
-          end
-        end
-      end,
-    })
-    vim.api.nvim_create_autocmd("WinNew", {
-      group = shows,
-      callback = function()
-        -- (the window it is made from: the one before it, or the one left
-        -- last, or, a call having made it and said so before either, any
-        -- on its buffer that has a note)
-        local win = vim.api.nvim_get_current_win()
-        local buf = vim.api.nvim_win_get_buf(win)
-        local s ---@type crease.search.Shown?
-        for _, from in ipairs({ vim.fn.win_getid(vim.fn.winnr("#")), left or 0 }) do
-          s = s or (from ~= win and showing[from] and showing[from].buf == buf and showing[from] or nil)
-        end
-        for from, other in pairs(s and {} or showing) do
-          s = s or (from ~= win and other.buf == buf and other or nil)
-        end
-        if s and not showing[win] then
-          guard.try("a search's matches unfolded, in a window split off", function()
-            showing[win] = noted_for(s)
-          end)
-        end
-      end,
-    })
-    -- (The cursor is about to leave a buffer. Where the buffer leaves its
-    -- window with it, Vim keeps the folds as they are now and brings
-    -- them back with the buffer: so they are put back first, all of
-    -- them. Where it is only the window that is left, which is said next,
-    -- they are opened again as they were.)
-    vim.api.nvim_create_autocmd("BufLeave", {
-      group = shows,
-      callback = function(ev)
-        local win = vim.api.nvim_get_current_win()
-        local s = showing[win]
-        if s and s.buf == ev.buf and vim.api.nvim_win_get_buf(win) == ev.buf then
-          guard.try("a search's folds put back as the cursor leaves their buffer", part, win, s)
-        end
-      end,
-    })
-    -- (A window is closing. Vim keeps its folds for its buffer as they are
-    -- at this moment, and brings them back with the buffer wherever it is
-    -- next shown; what is closed in it is also what is kept of the file. So
-    -- the search's folds are put back first, the cursor's too.)
-    vim.api.nvim_create_autocmd("WinClosed", {
-      group = shows,
-      callback = function(ev)
-        local win = tonumber(ev.match)
-        local s = showing[win]
-        over_limit[win], away[win] = nil, nil
-        if s then
-          showing[win] = nil
-          if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == s.buf then
-            guard.try("a search's folds put back as their window closes", vim.api.nvim_win_call, win, function()
-              local held = put_back(s)
-              for i = #held, 1, -1 do
-                folds.close_exact(held[i].start, held[i].stop)
-              end
-            end)
-          end
-          note(s, {})
-        end
-      end,
-    })
+    vim.api.nvim_create_autocmd("WinLeave", { group = shows, callback = window_left })
+    vim.api.nvim_create_autocmd("WinNew", { group = shows, callback = split_off })
+    -- (the search's folds put back before Vim keeps a window's folds as
+    -- they are: as the cursor leaves a buffer, and as a window closes)
+    vim.api.nvim_create_autocmd("BufLeave", { group = shows, callback = buffer_leaving })
+    vim.api.nvim_create_autocmd("WinClosed", { group = shows, callback = window_closing })
+    -- (a search being typed: begun, left, changed)
     vim.api.nvim_create_autocmd("CmdlineEnter", {
       group = shows,
       pattern = { "/", "\\?" },
@@ -806,36 +841,15 @@ function M.setup()
         begun, began = true, vim.api.nvim_win_get_cursor(0)
       end,
     })
-    -- (a search given up: the window is to be as it was, the fold the
-    -- cursor is back on with it)
     vim.api.nvim_create_autocmd("CmdlineLeave", {
       group = shows,
       pattern = { "/", "\\?" },
-      callback = function()
-        local s = showing[vim.api.nvim_get_current_win()]
-        if s and vim.v.event.abort then
-          s.given_up = true
-        elseif s then
-          made(vim.api.nvim_get_current_win())
-        end
-      end,
+      callback = typing_ended,
     })
-    -- (a moment after the change: when Vim has searched for what is
-    -- typed and drawn it. In the event itself, before or after Vim's own
-    -- draw as the Neovim has it, a fold changed is drawn a key late, or
-    -- the draw asked for leaves the matches unlit)
     vim.api.nvim_create_autocmd("CmdlineChanged", {
       group = shows,
       pattern = { "/", "\\?" },
-      callback = function()
-        if not due then
-          due = true
-          vim.schedule(function()
-            due = false
-            guard.try("a search's matches unfolded as it is typed", typed)
-          end)
-        end
-      end,
+      callback = typing_changed,
     })
   else
     -- switched off: every window as it was
