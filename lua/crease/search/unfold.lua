@@ -218,6 +218,35 @@ function M.visiting(win)
   return out
 end
 
+--- A search typed and given up: the cursor is back where it was, and
+--- the folds the visit had open for it there are the visit's again, a
+--- fold before those in it. Each is opened where it is closed; and one
+--- that is open then is added to those held open (`held`) and to those
+--- the search has open still (`kept`).
+---@param of table<string, crease.Chain> the chains, by the lines of each of their folds
+---@param cursor integer the cursor's line
+local function visit_again(s, of, cursor, held, kept)
+  local back = {} ---@type crease.search.Fold[]
+  for _, n in ipairs(s.note) do
+    local start, stop = span(s.buf, n)
+    local chain = start and of[folds.key(start, stop)]
+    local first, last = chain and chain.first or start, chain and chain.last or stop
+    if n.visit and start and cursor >= first and cursor <= last then
+      back[#back + 1] = { start = start, stop = stop, first = first, last = last, noted = n }
+    end
+  end
+  table.sort(back, folds.by_start)
+  for _, f in ipairs(back) do
+    if folds.is_closed(f.start, f.stop) then
+      vim.cmd(("silent! %dfoldopen"):format(f.start))
+    end
+    if vim.fn.foldclosed(f.start) ~= f.start then
+      held[#held + 1] = { start = f.start, stop = f.stop, first = f.first, last = f.last }
+      f.noted.open, kept[#kept + 1] = true, f.noted
+    end
+  end
+end
+
 --- Close again the noted folds the search has open in the current
 --- window, the innermost first; not a fold the cursor is in, nor one of a
 --- chain the cursor is in (its folds are open together), unless a search
@@ -274,28 +303,7 @@ local function put_back(s, shut)
     end
   end
   if s.given_up then
-    -- A search typed and given up: the cursor is back where it was, and
-    -- the folds the visit had open for it there are the visit's again,
-    -- a fold before those in it.
-    local back = {} ---@type crease.search.Fold[]
-    for _, n in ipairs(s.note) do
-      local start, stop = span(s.buf, n)
-      local chain = start and of[folds.key(start, stop)]
-      local first, last = chain and chain.first or start, chain and chain.last or stop
-      if n.visit and start and cursor >= first and cursor <= last then
-        back[#back + 1] = { start = start, stop = stop, first = first, last = last, noted = n }
-      end
-    end
-    table.sort(back, folds.by_start)
-    for _, f in ipairs(back) do
-      if folds.is_closed(f.start, f.stop) then
-        vim.cmd(("silent! %dfoldopen"):format(f.start))
-      end
-      if vim.fn.foldclosed(f.start) ~= f.start then
-        held[#held + 1] = { start = f.start, stop = f.stop, first = f.first, last = f.last }
-        f.noted.open, kept[#kept + 1] = true, f.noted
-      end
-    end
+    visit_again(s, of, cursor, held, kept)
   end
   s.opened, s.given_up = kept, nil
   return held
@@ -386,6 +394,28 @@ local function keyed(pat)
   }, "\n")
 end
 
+--- The buffer is back in the window it had left with a search's folds
+--- put back (see `away`): the place the cursor had then, where the text
+--- is as it was and the cursor is on the first line of the closed fold
+--- round that place. What was kept of the leaving is forgotten.
+---@return integer[]?
+local function came_back(win, buf)
+  local was = away[win] and away[win][buf]
+  local place ---@type integer[]?
+  if was then
+    away[win][buf] = nil
+    local first = vim.fn.foldclosed(was.at[1])
+    if
+      was.tick == vim.api.nvim_buf_get_changedtick(buf)
+      and first ~= -1
+      and first == vim.api.nvim_win_get_cursor(win)[1]
+    then
+      place = was.at
+    end
+  end
+  return place
+end
+
 --- Bring the current window to a search: the folds that hide a match of
 --- it open, the others as they are noted. `key` is what it is done for,
 --- and it is done once for a key; `find` gives the lines of the matches,
@@ -409,20 +439,7 @@ local function show(pat, key, find, again, holds)
   if (s and s.key == key) or over_limit[win] == buf .. " " .. key or not vim.wo[win].foldenable then
     return false
   end
-  -- (the buffer back in the window it had left: see `away`)
-  local was = away[win] and away[win][buf]
-  local place ---@type integer[]?
-  if was then
-    away[win][buf] = nil
-    local first = vim.fn.foldclosed(was.at[1])
-    if
-      was.tick == vim.api.nvim_buf_get_changedtick(buf)
-      and first ~= -1
-      and first == vim.api.nvim_win_get_cursor(win)[1]
-    then
-      place = was.at
-    end
-  end
+  local place = came_back(win, buf)
   local found = find()
   if not found then
     over_limit[win] = buf .. " " .. key
@@ -473,6 +490,53 @@ local function show(pat, key, find, again, holds)
   return opened or next(shut) ~= nil
 end
 
+--- The folds closed in fact in a window, by their lines, those hidden
+--- in a closed one too: a key that closes a fold with the one round it
+--- leaves the inner one where Vim does not say it is closed. (A fold
+--- that only counts as closed is none of them: `folds.visiting` is put
+--- aside while they are asked for.)
+---@return table<string, true>
+local function closed_in_fact(win)
+  local shut = {} ---@type table<string, true>
+  local asked = folds.visiting
+  folds.visiting = nil
+  local ok, really = pcall(folds.closed, win, true)
+  folds.visiting = asked
+  for _, f in ipairs(ok and really or {}) do
+    shut[folds.key(f.start, f.stop)] = true
+  end
+  return shut
+end
+
+--- A branch of a chain closed by the plugin's key takes the line it
+--- shares with the branch before it, or gives one back: a fold the
+--- search has open may be a line longer or shorter for it. It is the
+--- fold of the chain a line off, where its own lines are a fold no
+--- more: its marks are set on that fold's lines, and those are handed
+--- back (its own lines, where it is as it was noted).
+---@param n crease.search.Noted
+---@param of table<string, crease.Chain> the chains, by the lines of each of their folds
+---@return integer? start, integer? stop
+local function a_line_off(s, n, of, start, stop)
+  for _, by in
+    ipairs(start and n.open and not of[folds.key(start, stop)] and { { 0, -1 }, { 1, 0 }, { -1, 0 }, { 0, 1 } } or {})
+  do
+    local first, last = start + by[1], stop + by[2]
+    if of[folds.key(first, last)] then
+      -- (its own lines are a fold no more: noted by the chain's from here)
+      if not folds.open_exact(start, stop) then
+        vim.api.nvim_buf_del_extmark(s.buf, marks, n[1])
+        vim.api.nvim_buf_del_extmark(s.buf, marks, n[2])
+        n[1] = vim.api.nvim_buf_set_extmark(s.buf, marks, first - 1, 0, {})
+        n[2] = vim.api.nvim_buf_set_extmark(s.buf, marks, last - 1, 0, {})
+        start, stop = first, last
+      end
+      break
+    end
+  end
+  return start, stop
+end
+
 --- After a fold command read in the window, when Vim is idle: what it
 --- did to the folds the search has to do with stays as it is put. One
 --- the search had open and that is closed now is left closed by this
@@ -490,40 +554,11 @@ local function by_hand(win, s)
   local of = linked()
   local was, kept = {}, {} ---@type table<string, true>, table<string, true>
   local open = {} ---@type table<string, crease.search.Fold> what the search has open still
-  -- (the folds closed in fact, those hidden in a closed one too: a key
-  -- that closes a fold with the one round it leaves the inner one where
-  -- Vim does not say it is closed)
-  local shut = {} ---@type table<string, true>
-  local asked = folds.visiting
-  folds.visiting = nil
-  local ok, really = pcall(folds.closed, win, true)
-  folds.visiting = asked
-  for _, f in ipairs(ok and really or {}) do
-    shut[folds.key(f.start, f.stop)] = true
-  end
+  local shut = closed_in_fact(win)
 
   for _, n in ipairs(s.note) do
     local start, stop = span(s.buf, n)
-    -- A branch of a chain closed by the plugin's key takes the line it
-    -- shares with the branch before it, or gives one back: a fold the
-    -- search has open may be a line longer or shorter for it. It is the
-    -- fold of the chain a line off, where its own lines are a fold no more.
-    for _, by in
-      ipairs(start and n.open and not of[folds.key(start, stop)] and { { 0, -1 }, { 1, 0 }, { -1, 0 }, { 0, 1 } } or {})
-    do
-      local first, last = start + by[1], stop + by[2]
-      if of[folds.key(first, last)] then
-        -- (its own lines are a fold no more: noted by the chain's from here)
-        if not folds.open_exact(start, stop) then
-          vim.api.nvim_buf_del_extmark(s.buf, marks, n[1])
-          vim.api.nvim_buf_del_extmark(s.buf, marks, n[2])
-          n[1] = vim.api.nvim_buf_set_extmark(s.buf, marks, first - 1, 0, {})
-          n[2] = vim.api.nvim_buf_set_extmark(s.buf, marks, last - 1, 0, {})
-          start, stop = first, last
-        end
-        break
-      end
-    end
+    start, stop = a_line_off(s, n, of, start, stop)
     if start then
       local lines = folds.key(start, stop)
       was[lines] = true
