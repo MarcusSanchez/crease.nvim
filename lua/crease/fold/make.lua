@@ -99,7 +99,7 @@ end
 --- closed in the window; and the rows the range and every such
 --- neighbour span together.
 ---@return boolean blocked, integer first, integer last
-local function closed_neighbour(win, r, shared)
+local function neighbour_closed(win, r, shared)
   local blocked, first, last = false, r.s, r.e
   api.nvim_win_call(win, function()
     for row in pairs(shared) do
@@ -119,9 +119,9 @@ local function closed_neighbour(win, r, shared)
   return blocked, first, last
 end
 
---- The range takes its shared rows: each is its own from here, and
+--- The range claims its shared rows: each is its own from here, and
 --- where one changed hands the levels are worked out again.
-local function take_rows(buf, st, shared)
+local function claim_rows(buf, st, shared)
   local changed = false
   for row, who in pairs(shared) do
     if st.owners[row] ~= who then
@@ -158,7 +158,7 @@ function M.fold(buf, win, s, e)
     return
   end
   local shared = shared_rows(st, r)
-  local blocked, first, last = closed_neighbour(win, r, shared)
+  local blocked, first, last = neighbour_closed(win, r, shared)
   if blocked then
     -- the fold of the two: a range where there is one (the chain whole,
     -- a branch with those after it), else one made of the run of them.
@@ -166,7 +166,7 @@ function M.fold(buf, win, s, e)
     -- goes on to the region around, as for any region that makes none.)
     return M.fold(buf, win, first, last)
   end
-  take_rows(buf, st, shared)
+  claim_rows(buf, st, shared)
   return r.s + 1, r.e + 1
 end
 

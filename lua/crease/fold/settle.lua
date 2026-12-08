@@ -315,7 +315,7 @@ local function foldlevel_changed(win, buf, fl)
 end
 
 --- Each chain that one of the folds dropped stood in is put to the
---- fold level (`to_level`).
+--- fold level, in the current window (`to_level`).
 ---@param dropped crease.Range[] the folds made of a run of branches that were dropped
 local function chains_to_level(st, dropped, fl)
   for _, c in ipairs(state.chains(st)) do
@@ -333,7 +333,7 @@ end
 --- left of.
 ---@param win integer the current window
 ---@return crease.Range[]
-local function left_in_sight(st, win, buf)
+local function leftovers_in_sight(st, win, buf)
   local list, l, lines = {}, vim.fn.line("w0"), api.nvim_buf_line_count(buf)
   for _ = 1, api.nvim_win_get_height(win) do
     if l > lines then
@@ -370,7 +370,7 @@ function M.settle()
   local was, level, at_cursor, noted = stirred, leveled, opened, before[win]
   stirred, leveled, opened, before[win] = nil, false, false, nil
   local fl = vim.wo[win].foldlevel
-  local changed = foldlevel_changed(win, buf, fl)
+  local changed = foldlevel_changed(win, buf, fl) -- (and it is noted as it is now: `levels`)
   -- (a command that closes or opens by level puts every fold of the
   -- window back to the level: a fold made of a run of branches is closed
   -- there by nobody's doing, and is none unless another window holds it.
@@ -391,7 +391,7 @@ function M.settle()
     comments_open(st, buf, noted)
   end
   if was == win and expr.folds(win) then
-    put_right(st, buf, left_in_sight(st, win, buf))
+    put_right(st, buf, leftovers_in_sight(st, win, buf))
   end
 end
 

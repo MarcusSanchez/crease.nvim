@@ -221,11 +221,11 @@ end
 --- A search typed and given up: the cursor is back where it was, and
 --- the folds the visit had open for it there are the visit's again, a
 --- fold before those in it. Each is opened where it is closed; and one
---- that is open then is added to those held open (`held`) and to those
---- the search has open still (`kept`).
+--- on whose first line no closed fold begins then is added to those
+--- held open (`held`) and to those the search has open still (`kept`).
 ---@param of table<string, crease.Chain> the chains, by the lines of each of their folds
 ---@param cursor integer the cursor's line
-local function visit_again(s, of, cursor, held, kept)
+local function back_to_the_visit(s, of, cursor, held, kept)
   local back = {} ---@type crease.search.Fold[]
   for _, n in ipairs(s.note) do
     local start, stop = span(s.buf, n)
@@ -251,10 +251,12 @@ end
 --- window, the innermost first; not a fold the cursor is in, nor one of a
 --- chain the cursor is in (its folds are open together), unless a search
 --- being typed was given up: the cursor is back where it was then. Those
---- are returned, outermost first, and are the search's still. (One that is
---- closed already is as it was; one the text was changed in stays open,
---- and is noted no more.) Those closed are put into `shut`, where given,
---- by their lines.
+--- are returned, outermost first, and are the search's still; where the
+--- search was given up, the folds the visit had open at the cursor are
+--- opened again and returned in their place (`back_to_the_visit`). (One
+--- that is closed already is as it was; one the text was changed in
+--- stays open, and is noted no more.) Those closed are put into `shut`,
+--- where given, by their lines.
 ---@param shut? table<string, true>
 ---@return crease.search.Fold[]
 local function put_back(s, shut)
@@ -303,7 +305,7 @@ local function put_back(s, shut)
     end
   end
   if s.given_up then
-    visit_again(s, of, cursor, held, kept)
+    back_to_the_visit(s, of, cursor, held, kept)
   end
   s.opened, s.given_up = kept, nil
   return held
@@ -397,9 +399,10 @@ end
 --- The buffer is back in the window it had left with a search's folds
 --- put back (see `away`): the place the cursor had then, where the text
 --- is as it was and the cursor is on the first line of the closed fold
---- round that place. What was kept of the leaving is forgotten.
+--- round that place; none otherwise. What was kept of the leaving is
+--- forgotten.
 ---@return integer[]?
-local function came_back(win, buf)
+local function place_away(win, buf)
   local was = away[win] and away[win][buf]
   local place ---@type integer[]?
   if was then
@@ -439,7 +442,7 @@ local function show(pat, key, find, again, holds)
   if (s and s.key == key) or over_limit[win] == buf .. " " .. key or not vim.wo[win].foldenable then
     return false
   end
-  local place = came_back(win, buf)
+  local place = place_away(win, buf)
   local found = find()
   if not found then
     over_limit[win] = buf .. " " .. key
@@ -494,7 +497,7 @@ end
 --- in a closed one too: a key that closes a fold with the one round it
 --- leaves the inner one where Vim does not say it is closed. (A fold
 --- that only counts as closed is none of them: `folds.visiting` is put
---- aside while they are asked for.)
+--- aside while they are asked for.) None where they cannot be asked for.
 ---@return table<string, true>
 local function closed_in_fact(win)
   local shut = {} ---@type table<string, true>
@@ -512,8 +515,9 @@ end
 --- shares with the branch before it, or gives one back: a fold the
 --- search has open may be a line longer or shorter for it. It is the
 --- fold of the chain a line off, where its own lines are a fold no
---- more: its marks are set on that fold's lines, and those are handed
---- back (its own lines, where it is as it was noted).
+--- more (asked by opening them exactly: where they are a fold still, it
+--- is left open): its marks are set on that fold's lines, and those are
+--- handed back (its own lines, where it is as it was noted).
 ---@param n crease.search.Noted
 ---@param of table<string, crease.Chain> the chains, by the lines of each of their folds
 ---@return integer? start, integer? stop
@@ -555,7 +559,6 @@ local function by_hand(win, s)
   local was, kept = {}, {} ---@type table<string, true>, table<string, true>
   local open = {} ---@type table<string, crease.search.Fold> what the search has open still
   local shut = closed_in_fact(win)
-
   for _, n in ipairs(s.note) do
     local start, stop = span(s.buf, n)
     start, stop = a_line_off(s, n, of, start, stop)
