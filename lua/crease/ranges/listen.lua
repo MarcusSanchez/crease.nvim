@@ -55,6 +55,50 @@ local function again(buf, st)
   wait(st.edits)
 end
 
+--- A buffer's text was read again from its file: another text
+--- altogether, unless its folds stand where they stood (`stands`). They
+--- are left then; else they are given up, what was closed kept for the
+--- server's next answer (`reread`). The regions of a syntax tree that
+--- fold the file by themselves are read again (`again`). Nothing is
+--- done for a state that is the buffer's no more.
+local function reloaded(buf, st)
+  if states[buf] == st and st.levels and stands(buf, st) then
+    -- the text there was, as far as its folds go: they are
+    -- left as they are, closed ones closed, until the server has
+    -- answered for the text there is
+    st.edits = st.edits + 1
+  elseif states[buf] == st then
+    -- Vim still has the folds of the text there was, and which of
+    -- them are closed. That is kept, to find them again in the
+    -- server's folds of the text there is; and they are opened,
+    -- since Vim would carry them across by their place, where
+    -- other lines may be now. (Not in a window in diff mode: its
+    -- folds are diff's. And with no folds of the server's in
+    -- force, read again before it has answered for the last text,
+    -- what was kept then stands.)
+    if st.levels then
+      local closed = folds.snapshot(buf)
+      for win, list in pairs(closed) do
+        if vim.wo[win].diff then
+          closed[win] = nil
+        else
+          api.nvim_win_call(win, function()
+            for _, fold in ipairs(list) do
+              vim.cmd(("silent! %d,%dfoldopen!"):format(fold.start, fold.stop))
+            end
+          end)
+        end
+      end
+      reread[buf] = { ranges = st.ranges, closed = closed }
+    end
+    st.ranges, st.levels, st.moved, st.owners, st.answers = nil, nil, nil, {}, {}
+    st.edits = st.edits + 1
+  end
+  if states[buf] == st and st.tree then
+    again(buf, st)
+  end
+end
+
 --- A buffer's folds are kept from here on: its state, made once, which
 --- moves with its lines.
 ---@return crease.State
@@ -77,42 +121,8 @@ local function kept(buf)
           again(buf, st)
         end
       end,
-      on_reload = function() -- another text altogether
-        if states[buf] == st and st.levels and stands(buf, st) then
-          -- ... or the text there was, as far as its folds go: they are
-          -- left as they are, closed ones closed, until the server has
-          -- answered for the text there is
-          st.edits = st.edits + 1
-        elseif states[buf] == st then
-          -- Vim still has the folds of the text there was, and which of
-          -- them are closed. That is kept, to find them again in the
-          -- server's folds of the text there is; and they are opened,
-          -- since Vim would carry them across by their place, where
-          -- other lines may be now. (Not in a window in diff mode: its
-          -- folds are diff's. And with no folds of the server's in
-          -- force, read again before it has answered for the last text,
-          -- what was kept then stands.)
-          if st.levels then
-            local closed = folds.snapshot(buf)
-            for win, list in pairs(closed) do
-              if vim.wo[win].diff then
-                closed[win] = nil
-              else
-                api.nvim_win_call(win, function()
-                  for _, fold in ipairs(list) do
-                    vim.cmd(("silent! %d,%dfoldopen!"):format(fold.start, fold.stop))
-                  end
-                end)
-              end
-            end
-            reread[buf] = { ranges = st.ranges, closed = closed }
-          end
-          st.ranges, st.levels, st.moved, st.owners, st.answers = nil, nil, nil, {}, {}
-          st.edits = st.edits + 1
-        end
-        if states[buf] == st and st.tree then
-          again(buf, st)
-        end
+      on_reload = function()
+        reloaded(buf, st)
       end,
       on_detach = function()
         if states[buf] == st then

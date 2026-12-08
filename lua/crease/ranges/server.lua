@@ -44,6 +44,32 @@ local function usable(sent, count)
   return out
 end
 
+--- What treesitter adds, added to the ranges of the servers' answers. A
+--- run of comment lines is the server's where the server folds any of
+--- its lines as a comment: its way, and no second fold beside it.
+---@param ranges lsp.FoldingRange[] the servers', added to in place
+local function add_treesitter(buf, st, ranges)
+  local theirs = {} ---@type table<integer, true> the rows the server folds as comments
+  for _, r in ipairs(ranges) do
+    if r.kind == "comment" then
+      for row = r.startLine, r.endLine do
+        theirs[row] = true
+      end
+    end
+  end
+  for _, r in ipairs(treesitter_ranges(buf, st)) do
+    local folded = false
+    if r.kind == "comment" then
+      for row = r.startLine, r.endLine do
+        folded = folded or theirs[row] == true
+      end
+    end
+    if not folded then
+      ranges[#ranges + 1] = r
+    end
+  end
+end
+
 --- The servers' answers as they stand, made into the buffer's folds.
 local function apply(buf, st)
   local ids = vim.tbl_keys(st.answers)
@@ -58,27 +84,7 @@ local function apply(buf, st)
   end
   -- (what treesitter adds, it adds to a server's folds)
   if #ranges > 0 or alone then
-    -- (a run of comment lines is the server's where the server folds any
-    -- of its lines as a comment: its way, and no second fold beside it)
-    local theirs = {} ---@type table<integer, true> the rows the server folds as comments
-    for _, r in ipairs(ranges) do
-      if r.kind == "comment" then
-        for row = r.startLine, r.endLine do
-          theirs[row] = true
-        end
-      end
-    end
-    for _, r in ipairs(treesitter_ranges(buf, st)) do
-      local folded = false
-      if r.kind == "comment" then
-        for row = r.startLine, r.endLine do
-          folded = folded or theirs[row] == true
-        end
-      end
-      if not folded then
-        ranges[#ranges + 1] = r
-      end
-    end
+    add_treesitter(buf, st, ranges)
   end
   local first = st.levels == nil
   if #ranges == 0 then

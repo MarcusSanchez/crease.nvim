@@ -12,22 +12,103 @@ local function a(value)
   return (kind == "string" and ("%q"):format(value)) or (kind == "table" and "a table") or ("a " .. kind)
 end
 
+--- Raise the error for what is not as it is to be: by its full name, with
+--- what is wanted and what was given.
+local function wrong(full, wanted, value)
+  error(("crease: `%s` is to be %s, not %s"):format(full, wanted, a(value)), 0)
+end
+
+--- Every name in the table is one of those known.
+local function parts(given, full, known)
+  for name in pairs(given) do
+    if not vim.list_contains(known, name) then
+      error(("crease: `%s.%s` is not an option"):format(full, tostring(name)), 0)
+    end
+  end
+end
+
+--- Raise an error for the first thing in a language's `comment` or
+--- `strings` that is not as it is to be: each a list, of what begins a
+--- comment and of single quote marks.
+---@param full string the language's full name among the options
+local function validate_marks(language, full)
+  for _, name in ipairs({ "comment", "strings" }) do
+    local list, at = language[name], full .. "." .. name
+    if list ~= nil and not (type(list) == "table" and vim.islist(list)) then
+      wrong(at, "a list", list)
+    end
+    for index, item in ipairs(list or {}) do
+      -- (a leader that begins with a letter would be found inside words)
+      local wanted = name == "comment" and "what begins a comment (no letter first)" or "one quote mark"
+      if type(item) ~= "string" or not item:match(name == "comment" and "^[^%w%s]%S*$" or "^%p$") then
+        wrong(("%s[%d]"):format(at, index), wanted, item)
+      end
+    end
+  end
+end
+
+--- Raise an error for the first thing in a language's `keywords` that is
+--- not as it is to be: a table of the four sets, each a list of names.
+---@param full string the language's full name among the options
+local function validate_keywords(keywords, full)
+  local sets = { "open", "close", "lead", "head" }
+  if type(keywords) ~= "table" then
+    wrong(full .. ".keywords", "a table or false", keywords)
+  end
+  parts(keywords, full .. ".keywords", sets)
+  for _, set in ipairs(sets) do
+    local words, at = keywords[set], ("%s.keywords.%s"):format(full, set)
+    if words ~= nil and not (type(words) == "table" and vim.islist(words)) then
+      wrong(at, "a list of words", words)
+    end
+    -- (a name, as a word is found in a line: letters, digits and `_`,
+    -- and no digit first)
+    for index, word in ipairs(words or {}) do
+      if type(word) ~= "string" or not word:match("^[%a_][%w_]*$") then
+        wrong(("%s[%d]"):format(at, index), "a name", word)
+      end
+    end
+  end
+end
+
+--- Raise an error for the first thing in a language's `treesitter` that
+--- is not as it is to be: a table of queries (`nodes`, `spans`,
+--- `sections`: strings), of `runs` (a query and a kind) and of `alone`
+--- (true or false).
+---@param full string the language's full name among the options
+local function validate_treesitter(treesitter, full)
+  local at = full .. ".treesitter"
+  if type(treesitter) ~= "table" then
+    wrong(at, "a table or false", treesitter)
+  end
+  parts(treesitter, at, { "nodes", "runs", "spans", "sections", "alone" })
+  for _, name in ipairs({ "nodes", "spans", "sections" }) do
+    if treesitter[name] ~= nil and type(treesitter[name]) ~= "string" then
+      wrong(("%s.%s"):format(at, name), "a string", treesitter[name])
+    end
+  end
+  if treesitter.alone ~= nil and type(treesitter.alone) ~= "boolean" then
+    wrong(at .. ".alone", "true or false", treesitter.alone)
+  end
+  local runs = treesitter.runs
+  if runs ~= nil then
+    if type(runs) ~= "table" then
+      wrong(at .. ".runs", "a table", runs)
+    end
+    parts(runs, at .. ".runs", { "query", "kind" })
+    for _, name in ipairs({ "query", "kind" }) do
+      if type(runs[name]) ~= "string" then
+        wrong(("%s.runs.%s"):format(at, name), "a string", runs[name])
+      end
+    end
+  end
+end
+
 --- Raise an error for the first thing in `languages` that is no language
 --- as setup() takes one: named by its filetype, its keywords as lists of
 --- words, what treesitter adds as queries (either of the two false for
 --- none), its comment leaders and its quote marks as lists.
 local function validate_languages(languages)
-  local function wrong(full, wanted, value)
-    error(("crease: `%s` is to be %s, not %s"):format(full, wanted, a(value)), 0)
-  end
-  --- Every name in the table is one of those known.
-  local function parts(given, full, known)
-    for name in pairs(given) do
-      if not vim.list_contains(known, name) then
-        error(("crease: `%s.%s` is not an option"):format(full, tostring(name)), 0)
-      end
-    end
-  end
   for filetype, language in pairs(languages) do
     if type(filetype) ~= "string" then
       error(("crease: `languages` is to name each language by its filetype, not by a %s"):format(type(filetype)), 0)
@@ -37,66 +118,13 @@ local function validate_languages(languages)
       wrong(full, "a table", language)
     end
     parts(language, full, { "keywords", "treesitter", "comment", "strings" })
-    for _, name in ipairs({ "comment", "strings" }) do
-      local list, at = language[name], full .. "." .. name
-      if list ~= nil and not (type(list) == "table" and vim.islist(list)) then
-        wrong(at, "a list", list)
-      end
-      for index, item in ipairs(list or {}) do
-        -- (a leader that begins with a letter would be found inside words)
-        local wanted = name == "comment" and "what begins a comment (no letter first)" or "one quote mark"
-        if type(item) ~= "string" or not item:match(name == "comment" and "^[^%w%s]%S*$" or "^%p$") then
-          wrong(("%s[%d]"):format(at, index), wanted, item)
-        end
-      end
-    end
+    validate_marks(language, full)
     local keywords, treesitter = language.keywords, language.treesitter
     if keywords ~= nil and keywords ~= false then
-      local sets = { "open", "close", "lead", "head" }
-      if type(keywords) ~= "table" then
-        wrong(full .. ".keywords", "a table or false", keywords)
-      end
-      parts(keywords, full .. ".keywords", sets)
-      for _, set in ipairs(sets) do
-        local words, at = keywords[set], ("%s.keywords.%s"):format(full, set)
-        if words ~= nil and not (type(words) == "table" and vim.islist(words)) then
-          wrong(at, "a list of words", words)
-        end
-        -- (a name, as a word is found in a line: letters, digits and `_`,
-        -- and no digit first)
-        for index, word in ipairs(words or {}) do
-          if type(word) ~= "string" or not word:match("^[%a_][%w_]*$") then
-            wrong(("%s[%d]"):format(at, index), "a name", word)
-          end
-        end
-      end
+      validate_keywords(keywords, full)
     end
     if treesitter ~= nil and treesitter ~= false then
-      local at = full .. ".treesitter"
-      if type(treesitter) ~= "table" then
-        wrong(at, "a table or false", treesitter)
-      end
-      parts(treesitter, at, { "nodes", "runs", "spans", "sections", "alone" })
-      for _, name in ipairs({ "nodes", "spans", "sections" }) do
-        if treesitter[name] ~= nil and type(treesitter[name]) ~= "string" then
-          wrong(("%s.%s"):format(at, name), "a string", treesitter[name])
-        end
-      end
-      if treesitter.alone ~= nil and type(treesitter.alone) ~= "boolean" then
-        wrong(at .. ".alone", "true or false", treesitter.alone)
-      end
-      local runs = treesitter.runs
-      if runs ~= nil then
-        if type(runs) ~= "table" then
-          wrong(at .. ".runs", "a table", runs)
-        end
-        parts(runs, at .. ".runs", { "query", "kind" })
-        for _, name in ipairs({ "query", "kind" }) do
-          if type(runs[name]) ~= "string" then
-            wrong(("%s.runs.%s"):format(at, name), "a string", runs[name])
-          end
-        end
-      end
+      validate_treesitter(treesitter, full)
     end
   end
 end
@@ -107,9 +135,6 @@ end
 --- the key it stands for, or a table of that and `cross`.
 ---@param defaults table the default keys: a command is one of theirs
 local function validate_keys(keys, defaults)
-  local function wrong(full, wanted, value)
-    error(("crease: `%s` is to be %s, not %s"):format(full, wanted, a(value)), 0)
-  end
   if keys == false then
     return
   elseif type(keys) ~= "table" then
@@ -161,7 +186,7 @@ end
 local function validate(opts, defaults, path)
   for name, value in pairs(opts) do
     local full, default = path .. tostring(name), defaults[name]
-    local function wrong(wanted, got)
+    local function wrong_here(wanted, got)
       error(("crease: `%s` is to be %s, not %s"):format(full, wanted, got or ("a " .. type(value))), 0)
     end
     if default == nil then
@@ -172,7 +197,7 @@ local function validate(opts, defaults, path)
       -- to be; so would one of a path that starts nowhere)
       local path = type(value) == "string" and vim.fs.normalize(value)
       if not path then
-        wrong("a string")
+        wrong_here("a string")
       elseif path:find("$", 1, true) then
         error(("crease: `%s` names a variable that is not set: %s"):format(full, a(value)), 0)
       elseif not (path:match("^/") or path:match("^%a:")) then
@@ -182,16 +207,16 @@ local function validate(opts, defaults, path)
       validate_keys(value, default)
     elseif full == "search.limit" then
       if type(value) ~= "number" or value < 0 or value % 1 ~= 0 then
-        wrong("a whole number, 0 or more", type(value) == "number" and tostring(value) or a(value))
+        wrong_here("a whole number, 0 or more", type(value) == "number" and tostring(value) or a(value))
       end
     elseif full == "integrations.flash" then
       if value ~= "auto" and type(value) ~= "boolean" then
-        wrong('"auto", true or false', a(value))
+        wrong_here('"auto", true or false', a(value))
       end
     elseif type(default) == "table" then
       if full == "options" and type(value) == "boolean" then -- all of them, or none
       elseif type(value) ~= "table" then
-        wrong("a table")
+        wrong_here("a table")
       elseif full == "languages" then
         validate_languages(value)
       else
@@ -199,10 +224,10 @@ local function validate(opts, defaults, path)
       end
     elseif type(default) == "boolean" then
       if type(value) ~= "boolean" then
-        wrong("true or false")
+        wrong_here("true or false")
       end
     elseif type(value) ~= type(default) then
-      wrong("a " .. type(default))
+      wrong_here("a " .. type(default))
     end
   end
 end
