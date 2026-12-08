@@ -698,12 +698,12 @@ local function refolded(ev)
   end
 end
 
---- A window is left: it is the window left last (`left`). And where the
+--- A window is being left: it is the window left last (`left`). Where the
 --- cursor was leaving its buffer a moment ago and the folds were put
 --- back for it (`parted`): it was the window that was left, with its
 --- buffer in it, and they are opened again (`stay`); or the buffer left
 --- the window first, and its note is over.
-local function window_left()
+local function window_leaving()
   left = vim.api.nvim_get_current_win()
   if parted and parted.win == left then
     if vim.api.nvim_win_get_buf(left) == parted.s.buf then
@@ -744,7 +744,7 @@ end
 --- window with it, Vim keeps the folds as they are now and brings
 --- them back with the buffer: so they are put back first, all of
 --- them (`part`). Where it is only the window that is left, which is
---- said next, they are opened again as they were (`window_left`).
+--- said next, they are opened again as they were (`window_leaving`).
 local function buffer_leaving(ev)
   local win = vim.api.nvim_get_current_win()
   local s = showing[win]
@@ -825,9 +825,9 @@ function M.setup()
       end,
     })
     vim.api.nvim_create_autocmd("User", { group = shows, pattern = "CreaseFolded", callback = refolded })
+    vim.api.nvim_create_autocmd("WinLeave", { group = shows, callback = window_leaving })
     -- (a window made from another on the buffer has its folds, open as
     -- they are: the note of that one is its own too)
-    vim.api.nvim_create_autocmd("WinLeave", { group = shows, callback = window_left })
     vim.api.nvim_create_autocmd("WinNew", { group = shows, callback = split_off })
     -- (the search's folds put back before Vim keeps a window's folds as
     -- they are: as the cursor leaves a buffer, and as a window closes)

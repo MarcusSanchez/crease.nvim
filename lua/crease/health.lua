@@ -124,7 +124,7 @@ local function session_options(opts)
 end
 
 --- Vim's own cursor while the caret shows: hidden by 'guicursor', which a
---- terminal has to follow.
+--- terminal has to follow. (Nothing is said where the caret is off.)
 local function hidden_cursor(opts)
   if not opts.caret.enabled then
     return
@@ -319,8 +319,9 @@ local function folds_from(buf, st, clients)
   end
 end
 
---- The window's language servers: whether any is asked, and of those
---- attached which has no folding ranges to give or has not answered yet.
+--- The window's language servers: whether any is asked or attached, and
+--- of those attached which has no folding ranges to give or has not
+--- answered yet.
 local function servers(buf, st, clients, config)
   if not config.options.sources.lsp then
     vim.health.info("`sources.lsp` is off: language servers are not asked for folds")

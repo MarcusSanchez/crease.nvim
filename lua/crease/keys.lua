@@ -71,9 +71,9 @@ local function take_back()
   mapped, M.left = {}, {}
 end
 
---- The caret's keys that are wanted, each once, by the name Neovim gives
---- it, however it was written: the defaults, and over them what was
---- asked for.
+--- The caret's keys, each once, by the name Neovim gives it, however it
+--- was written: the defaults, and over them what was asked for (a key
+--- given `false` among them: nothing is mapped for it).
 ---@param given table what setup() was given of keys
 local function caret_keys(given)
   local wanted = {} ---@type table<string, { lhs: string, to: crease.CaretKey, asked: boolean }>
@@ -86,9 +86,9 @@ local function caret_keys(given)
   return wanted
 end
 
---- Map one of the caret's keys: to the edit it makes on a fold line, to
---- what is Vim's own key off a fold, or to its motion.
----@param map function setup()'s own, which maps a key unless it is taken
+--- Map one of the caret's keys: to the edit it makes on a fold line; for
+--- `r` and `v`, to a key that is Vim's own off a fold; or to its motion.
+---@param map function setup()'s own, which maps a key unless it is a default and is taken
 ---@param want { lhs: string, to: crease.CaretKey, asked: boolean }
 local function map_caret_key(map, want)
   local lhs, to = want.lhs, want.to

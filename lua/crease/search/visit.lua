@@ -251,8 +251,8 @@ local function after_move()
 end
 
 --- A window is made: where the window left last (`from`) has a visit in
---- the buffer the new one shows, the new one has that visit too, with
---- a list of the folds of its own.
+--- the buffer the new one shows, and the text is as it was then, the new
+--- one has that visit too, with a list of the folds of its own.
 local function copy_visit()
   local win, v = vim.api.nvim_get_current_win(), visits[from]
   if v and not v.edited and vim.api.nvim_win_get_buf(win) == v.buf then

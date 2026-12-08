@@ -136,7 +136,8 @@ function M.save(buf, win)
 end
 
 --- Close in a window taken up the folds kept for it (`w.folds`), once it
---- has folds to close, and see that they stay closed.
+--- has folds to close; and again, should its folds be built anew within
+--- a moment of that.
 --- Treesitter fold levels arrive asynchronously after the buffer opens
 --- (indent folds are there at once), and its first passes can rebuild the
 --- window's folds, reopening anything closed in between. So: wait until
