@@ -16,6 +16,9 @@ local parsed = tree.parsed
 ---@field [6] true? it decorates the text: an underline of any kind, a line through
 ---@field [7] true? it sets a colour for the text (of an extmark; a capture is not asked)
 
+--- A layer's places by name.
+local PRIORITY, FIRST, LAST, HL, ORDER, DECORATES, COLOURS = 1, 2, 3, 4, 5, 6, 7
+
 --- How wide a tab is at a display column of the buffer's lines (0-based).
 ---@return fun(vcol: integer): integer
 local function tab_widths(buf)
@@ -200,10 +203,10 @@ end
 ---@param layers crease.line.Layer[]
 local function ordered(layers)
   for index, layer in ipairs(layers) do
-    layer[5] = index
+    layer[ORDER] = index
   end
   table.sort(layers, function(x, y)
-    return x[1] < y[1] or (x[1] == y[1] and x[5] < y[5])
+    return x[PRIORITY] < y[PRIORITY] or (x[PRIORITY] == y[PRIORITY] and x[ORDER] < y[ORDER])
   end)
 end
 
@@ -230,10 +233,10 @@ local function decorated(buf, lnum, line)
   ordered(layers)
   local over
   for _, layer in ipairs(layers) do
-    if layer[6] then
+    if layer[DECORATES] then
       over = over or {}
-      for col = layer[2], layer[3] do
-        over[col] = with(over[col], layer[4])
+      for col = layer[FIRST], layer[LAST] do
+        over[col] = with(over[col], layer[HL])
       end
     end
   end
@@ -297,7 +300,7 @@ local function highlighted(buf, lnum, line, dim)
   -- bracket's colour without the other)
   local over, plain
   for _, layer in ipairs(layers) do
-    if layer[6] then
+    if layer[DECORATES] then
       over, plain = {}, {}
       for col, groups in pairs(hl) do
         plain[col] = groups
@@ -310,8 +313,8 @@ local function highlighted(buf, lnum, line, dim)
   -- topmost may set no colour (a mark that hides a backtick, bold alone,
   -- a diagnostic's underline).
   for _, layer in ipairs(layers) do
-    local group = layer[4]
-    for col = layer[2], layer[3] do
+    local group = layer[HL]
+    for col = layer[FIRST], layer[LAST] do
       local under = hl[col]
       if not under then
         hl[col] = group
@@ -322,11 +325,11 @@ local function highlighted(buf, lnum, line, dim)
     if over then
       -- (a group that does both is of both: a closer has its bracket's
       -- colour from it, and a dim bracket its underline)
-      for col = layer[2], layer[3] do
-        if layer[6] then
+      for col = layer[FIRST], layer[LAST] do
+        if layer[DECORATES] then
           over[col] = with(over[col], group)
         end
-        if layer[7] or not layer[6] then
+        if layer[COLOURS] or not layer[DECORATES] then
           plain[col] = with(plain[col], group)
         end
       end

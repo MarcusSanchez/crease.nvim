@@ -10,6 +10,10 @@ local M = {}
 ---@field col integer? 0-based byte column
 ---@field closes true? it is part of what closes the fold
 
+local chunks_of = require("crease.line.chunks")
+local TEXT, GROUP, LNUM, COL = chunks_of.TEXT, chunks_of.GROUP, chunks_of.LNUM, chunks_of.COL
+local RAW, GROUPS, CLOSES = chunks_of.RAW, chunks_of.GROUPS, chunks_of.CLOSES
+
 --- The text as Vim's characters, if it is not one to a byte: a letter
 --- with the accents joined to it is one, and so is a flag of two code
 --- points. They are the places a cursor can be.
@@ -26,8 +30,8 @@ end
 function M.cells(chunks)
   local cells = {}
   for _, c in ipairs(chunks) do
-    local lnum, text = c[3], c[1]
-    local raw, width = lnum and c[5] or text, 1
+    local lnum, text = c[LNUM], c[TEXT]
+    local raw, width = lnum and c[RAW] or text, 1
     if lnum then
       local ntabs = select(2, raw:gsub("\t", ""))
       width = ntabs > 0 and (#text - (#raw - ntabs)) / ntabs or 1
@@ -38,7 +42,7 @@ function M.cells(chunks)
       local tab = lnum and ch == "\t"
       for _ = 1, tab and width or 1 do
         cells[#cells + 1] =
-          { ch = tab and " " or ch, hl = c[2], lnum = lnum, col = lnum and c[4] + byte, closes = c[7] }
+          { ch = tab and " " or ch, hl = c[GROUP], lnum = lnum, col = lnum and c[COL] + byte, closes = c[CLOSES] }
       end
       byte = byte + #ch
     end
@@ -89,7 +93,7 @@ function M.render(chunks, cursor, leftcol, labels)
   local skip = leftcol or 0 -- columns still to drop
   local out, seen = {}, 0 -- seen: the cells gone by
   for _, c in ipairs(chunks) do
-    local text, group = c[1], c[6] or c[2]
+    local text, group = c[TEXT], c[GROUPS] or c[GROUP]
     -- (nothing to drop and nothing to mark, as on most lines: the chunk as it is)
     local parts = (skip > 0 or marked) and characters(text) or nil
     local count = parts and #parts or #text

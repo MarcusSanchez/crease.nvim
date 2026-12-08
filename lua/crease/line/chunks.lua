@@ -11,13 +11,17 @@ local M = {}
 ---@field [6] string? every group that colours it, lowest first, where [2] is not the only one
 ---@field [7] true? it closes the fold: the end of what the fold hides, though drawn in a colour of its own
 
+--- A chunk's places by name. A chunk is a list, for 'foldtext' takes
+--- lists of a text and a group, and a place of it is read by these.
+local TEXT, GROUP, LNUM, COL, RAW, GROUPS, CLOSES = 1, 2, 3, 4, 5, 6, 7
+
 --- A chunk's text from expanded byte i to j (to its end without j), with
 --- its origin moved along: the raw text and its 0-based column, through
 --- the tabs the expansion widened.
 local function slice(c, i, j)
-  local text, raw = c[1], c[5]
+  local text, raw = c[TEXT], c[RAW]
   j = j or #text
-  local out = { text:sub(i, j), c[2] }
+  local out = { text:sub(i, j), c[GROUP] }
   if raw then
     local ntabs = select(2, raw:gsub("\t", ""))
     local width = ntabs > 0 and (#text - (#raw - ntabs)) / ntabs or 1
@@ -29,10 +33,10 @@ local function slice(c, i, j)
       end
     end
     if map[i] then
-      out[3], out[4], out[5] = c[3], c[4] + map[i] - 1, raw:sub(map[i], map[j] or #raw)
+      out[LNUM], out[COL], out[RAW] = c[LNUM], c[COL] + map[i] - 1, raw:sub(map[i], map[j] or #raw)
     end
   end
-  out[6] = c[6]
+  out[GROUPS] = c[GROUPS]
   return out
 end
 
@@ -45,14 +49,14 @@ end
 local function between(chunks, from, to)
   local out = {}
   for _, c in ipairs(chunks) do
-    local raw = c[5]
-    local first, last = c[4] + 1, c[4] + #raw -- the columns the chunk stands in
+    local raw = c[RAW]
+    local first, last = c[COL] + 1, c[COL] + #raw -- the columns the chunk stands in
     if last >= from and first <= (to or last) then
       if first >= from and last <= (to or last) then
         out[#out + 1] = c
       else
         local ntabs = select(2, raw:gsub("\t", ""))
-        local width = ntabs > 0 and (#c[1] - (#raw - ntabs)) / ntabs or 1
+        local width = ntabs > 0 and (#c[TEXT] - (#raw - ntabs)) / ntabs or 1
         --- How many bytes are drawn for the chunk's first `n`.
         local function drawn(n)
           return n + select(2, raw:sub(1, n):gsub("\t", "")) * (width - 1)
@@ -68,11 +72,11 @@ end
 --- A line's chunks without its indent, to continue the fold line after
 --- ` ... `.
 local function trimmed(chunks)
-  while chunks[1] and chunks[1][1]:match("^%s+$") do
+  while chunks[1] and chunks[1][TEXT]:match("^%s+$") do
     table.remove(chunks, 1)
   end
   if chunks[1] then
-    chunks[1] = slice(chunks[1], #chunks[1][1]:match("^%s*") + 1)
+    chunks[1] = slice(chunks[1], #chunks[1][TEXT]:match("^%s*") + 1)
   end
   return chunks
 end
@@ -80,17 +84,18 @@ end
 --- The dots, after what the line built so far says: the blanks it ends
 --- in are not part of that.
 local function dots(chunks, text)
-  while chunks[#chunks] and chunks[#chunks][1]:match("^%s*$") do
+  while chunks[#chunks] and chunks[#chunks][TEXT]:match("^%s*$") do
     table.remove(chunks)
   end
   local last = chunks[#chunks]
-  local kept = last and #last[1]:gsub("%s+$", "")
-  if last and kept < #last[1] then
+  local kept = last and #last[TEXT]:gsub("%s+$", "")
+  if last and kept < #last[TEXT] then
     chunks[#chunks] = slice(last, 1, kept)
   end
   chunks[#chunks + 1] = { text, "CreaseEllipsis" }
 end
 
 M.slice, M.between, M.trimmed, M.dots = slice, between, trimmed, dots
+M.TEXT, M.GROUP, M.LNUM, M.COL, M.RAW, M.GROUPS, M.CLOSES = TEXT, GROUP, LNUM, COL, RAW, GROUPS, CLOSES
 
 return M

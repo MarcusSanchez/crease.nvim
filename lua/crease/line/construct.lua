@@ -12,6 +12,7 @@ local ranges = require("crease.ranges")
 local shape = require("crease.line.shape")
 local tree = require("crease.line.tree")
 local slice, between, trimmed, dots = chunks_of.slice, chunks_of.between, chunks_of.trimmed, chunks_of.dots
+local TEXT, LNUM, CLOSES = chunks_of.TEXT, chunks_of.LNUM, chunks_of.CLOSES
 local pairs_of, unmatched_openers, closer = shape.pairs_of, shape.unmatched_openers, shape.closer
 local trailing_openers, hidden_brackets = shape.trailing_openers, shape.hidden_brackets
 local continues, closes = shape.continues, shape.closes
@@ -61,7 +62,7 @@ end
 local function continue_with(f, lnum, dim, after)
   if after and lnum == after + 1 then
     local last, text = f.chunks[#f.chunks], f.line(lnum):match("^%s*(.*)$")
-    local tight = (last and last[1]:match("[%({%[]%s*$")) or text:match("^[%)%]}]") or text:match("^%.[%a_]")
+    local tight = (last and last[TEXT]:match("[%({%[]%s*$")) or text:match("^[%)%]}]") or text:match("^%.[%a_]")
     if not tight then
       dots(f.chunks, " ")
     end
@@ -400,7 +401,7 @@ local function closers_in_colour(f, lnum, line, closers)
         end
       end
       for _, c in ipairs(between((highlighted(f.buf, f.last, f.foot)), indent + i, indent + j)) do
-        c[7] = true
+        c[CLOSES] = true
         chunks[#chunks + 1] = c
       end
       i = j + 1
@@ -423,11 +424,11 @@ local function after_closers(f, closers, rest)
     local skip, pos, started = #closers, 0, false -- the closers are already rendered
     for _, c in ipairs((highlighted(f.buf, f.last, f.foot, {}))) do
       if not started then
-        c = slice(c, #c[1]:match("^%s*") + 1)
-        started = c[1] ~= ""
+        c = slice(c, #c[TEXT]:match("^%s*") + 1)
+        started = c[TEXT] ~= ""
       end
       if started then
-        local text = c[1]
+        local text = c[TEXT]
         if pos + #text > skip then
           chunks[#chunks + 1] = pos < skip and slice(c, skip - pos + 1) or c
         end
@@ -456,7 +457,7 @@ local function tail(f, lnum, line)
     -- this is the very next line: `f( ... )`, `{` reads `f( ... ) {`)
     local dotted = false
     for _, c in ipairs(chunks) do
-      dotted = dotted or (not c[3] and c[1]:find("...", 1, true) ~= nil)
+      dotted = dotted or (not c[LNUM] and c[TEXT]:find("...", 1, true) ~= nil)
     end
     continue_with(f, f.last, {}, dotted and lnum or nil)
     return chunks
@@ -473,7 +474,7 @@ local function tail(f, lnum, line)
     -- `</div>;`, `</>}`, `>text</a>`)
     local indent = #f.foot:match("^%s*")
     for _, c in ipairs(between((highlighted(f.buf, f.last, f.foot)), indent + 1, indent + #closers)) do
-      c[7] = true -- (the end of what the fold hides, as any closer is)
+      c[CLOSES] = true -- (the end of what the fold hides, as any closer is)
       chunks[#chunks + 1] = c
     end
     after_closers(f, closers, rest)

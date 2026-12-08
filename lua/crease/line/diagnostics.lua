@@ -4,6 +4,10 @@
 -- a closed fold asks for too (crease.signs).
 local M = {}
 
+local chunks_of = require("crease.line.chunks")
+local TEXT, GROUP, LNUM, COL = chunks_of.TEXT, chunks_of.GROUP, chunks_of.LNUM, chunks_of.COL
+local RAW, GROUPS = chunks_of.RAW, chunks_of.GROUPS
+
 --- The sources that have a diagnostic in a buffer, each by its
 --- namespace: asked for when they are wanted, until a diagnostic of the
 --- buffer changes (M.diagnosed). A buffer none has one in asks nothing
@@ -82,19 +86,19 @@ end
 local function hides(first, last, chunks)
   local out = {}
   for index, c in ipairs(chunks) do
-    if not c[3] and c[1]:find("%S") then
+    if not c[LNUM] and c[TEXT]:find("%S") then
       local row, col, end_row, end_col = first - 1, 0, last - 1, -1
       for before = index - 1, 1, -1 do
         local b = chunks[before]
-        if b[3] then
-          row, col = b[3] - 1, b[4] + #b[5]
+        if b[LNUM] then
+          row, col = b[LNUM] - 1, b[COL] + #b[RAW]
           break
         end
       end
       for after = index + 1, #chunks do
         local a = chunks[after]
-        if a[3] then
-          end_row, end_col = a[3] - 1, a[4]
+        if a[LNUM] then
+          end_row, end_col = a[LNUM] - 1, a[COL]
           break
         end
       end
@@ -129,13 +133,13 @@ local function with_diagnostics(buf, first, last, chunks)
   for index, c in ipairs(chunks) do
     local found = under[index]
     if found then
-      local lead, text, trail = c[1]:match("^(%s*)(.-)(%s*)$")
+      local lead, text, trail = c[TEXT]:match("^(%s*)(.-)(%s*)$")
       if lead ~= "" then
-        out[#out + 1] = { lead, c[2] }
+        out[#out + 1] = { lead, c[GROUP] }
       end
-      out[#out + 1] = { text, c[2], nil, nil, nil, found .. " " .. (c[6] or c[2]) }
+      out[#out + 1] = { text, c[GROUP], nil, nil, nil, found .. " " .. (c[GROUPS] or c[GROUP]) }
       if trail ~= "" then
-        out[#out + 1] = { trail, c[2] }
+        out[#out + 1] = { trail, c[GROUP] }
       end
     else
       out[#out + 1] = c
