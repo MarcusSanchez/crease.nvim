@@ -65,9 +65,11 @@ local function plant(key, ch, reg, count)
   end
 end
 
---- Vim's own key, run as it is: with its count, its register and the
---- character typed after `r`. What Vim refuses is said as Vim says it;
---- a key that changed the text is made for `.` to repeat (`plant`).
+--- Vim's own key, where the caret has no part (off a closed fold, or in
+--- a window with no caret): run as it is, with its count, its register
+--- and the character typed after `r`. An error of Vim's is said as Vim
+--- says it; a key that changed the text is made for `.` to repeat
+--- (`plant`).
 ---@param reg string from register()
 local function vims(buf, key, ch, count, reg)
   local tick = api.nvim_buf_get_changedtick(buf)
@@ -83,8 +85,7 @@ end
 
 --- The characters a key changes on a fold's line: the first cell of the
 --- first of them, and how many they are. Nothing where the key changes
---- none: `X` with no character before the caret on its line, `r` with
---- fewer than its count.
+--- none.
 ---@param at integer the caret's cell, by its place among `cells`
 ---@return integer? first, integer? n
 local function to_change(cells, at, key, count)
@@ -130,13 +131,13 @@ end
 
 --- The caret after an edit made on a fold's line: placed on the
 --- character Vim's cursor would be on, or on the nearest drawn before
---- it. None is placed where no closed fold begins on that line any
---- more, or where nothing is drawn that far.
+--- it. None is placed where no closed fold begins on the fold's first
+--- line any more, or nothing is drawn at or before that character.
 ---@param start integer the fold's first line
 ---@param cell table the caret's cell before the edit
 ---@param first integer the first cell of the characters changed (`to_change`)
 ---@param n integer how many were changed
-local function place_after(win, buf, start, cell, first, n, key)
+local function place_after_edit(win, buf, start, cell, first, n, key)
   if vim.fn.foldclosed(start) ~= start then
     return -- (the change left no fold to close there: no caret)
   end
@@ -202,7 +203,7 @@ local function apply(key, ch, count, reg)
     return say(err)
   end
   plant(key, ch, reg, count)
-  place_after(win, buf, start, cell, first, n, key)
+  place_after_edit(win, buf, start, cell, first, n, key)
 end
 
 --- x / X / r on a caret, and Vim's own off a closed fold: with the count

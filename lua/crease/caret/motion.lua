@@ -239,7 +239,7 @@ end
 --- the key typed (`unfolds`).
 ---@param name string the key, by the name Neovim gives it
 ---@param run fun() performs the motion in the current window
-local function without_caret(win, name, run)
+local function move_without_caret(win, name, run)
   local was = api.nvim_win_get_cursor(win)
   run()
   if not carried then
@@ -251,14 +251,14 @@ end
 
 --- A motion from an open line, in a window with a caret. A step, or a
 --- key that goes to a place of the line, is run as it is, and a step
---- that wrapped onto a closed fold is landed on its fold line (`land`);
---- any other key is a word motion (`word`). Vim's own key that was not
---- carried out fails as that key does (`fail`).
+--- that wrapped onto a closed fold is handed to `land`; any other key
+--- is a word motion (`word`). Vim's own key that was not carried out
+--- fails as that key does (`fail`).
 ---@param name string the key, by the name Neovim gives it
 ---@param step? table what `steps` has for the key, where it steps a character
 ---@param run fun() performs the motion in the current window
 ---@param opens boolean a word motion opens the dots it meets
-local function from_open_line(win, buf, name, step, run, opens)
+local function move_from_open_line(win, buf, name, step, run, opens)
   if step or places[name] then
     run()
     -- a step wrapped onto a closed fold ('whichwrap'): its last or first
@@ -275,13 +275,12 @@ local function from_open_line(win, buf, name, step, run, opens)
   end
 end
 
---- The caret to a cell of its fold line: onto the cell where it is
---- drawn. Where it is not, a blank that hides nothing is stepped over,
---- onto what is drawn beyond it; else the cell is stepped onto as dots
---- are (`open_segment`).
+--- The caret sent to a cell of its fold line: onto the cell where it is
+--- drawn. One that is not drawn is passed over or handed to
+--- `open_segment`, which opens what a cell hides.
 ---@param at integer the caret's cell
 ---@param target integer the cell to go to
-local function to_cell(win, buf, start, stop, cells, at, target)
+local function go_to_cell(win, buf, start, stop, cells, at, target)
   local cell = cells[target]
   if not visible(cell) then
     local dir = target >= at and 1 or -1
@@ -328,14 +327,14 @@ function M.motion(key, run, cross)
     end
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   if not active(win) then
-    without_caret(win, name, run)
+    move_without_caret(win, name, run)
     return
   end
   local lnum = api.nvim_win_get_cursor(win)[1]
   local start = vim.fn.foldclosed(lnum)
   local step = steps[name]
   if start == -1 then
-    from_open_line(win, buf, name, step, run, opens)
+    move_from_open_line(win, buf, name, step, run, opens)
     return
   end
   if count > 1 and (name == "$" or name == "<End>" or name == "_") then
@@ -391,7 +390,7 @@ function M.motion(key, run, cross)
     fail()
     return
   end
-  to_cell(win, buf, start, stop, cells, at, target)
+  go_to_cell(win, buf, start, stop, cells, at, target)
 end
 
 --- Whether the caret has no part in a motion made where the cursor is,
