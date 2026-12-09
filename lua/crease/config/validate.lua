@@ -29,9 +29,9 @@ end
 
 --- Raise an error for the first thing in a language's `comment` or
 --- `strings` that is not as it is to be: each a list, of what begins a
---- comment and of single quote marks.
+--- comment and of quote marks of one character each.
 ---@param full string the language's full name among the options
-local function validate_marks(language, full)
+local function validate_syntax(language, full)
   for _, name in ipairs({ "comment", "strings" }) do
     local list, at = language[name], full .. "." .. name
     if list ~= nil and not (type(list) == "table" and vim.islist(list)) then
@@ -48,7 +48,8 @@ local function validate_marks(language, full)
 end
 
 --- Raise an error for the first thing in a language's `keywords` that is
---- not as it is to be: a table of the four sets, each a list of names.
+--- not as it is to be: a table of none but the four sets, each a list
+--- of names.
 ---@param full string the language's full name among the options
 local function validate_keywords(keywords, full)
   local sets = { "open", "close", "lead", "head" }
@@ -118,7 +119,7 @@ local function validate_languages(languages)
       wrong(full, "a table", language)
     end
     parts(language, full, { "keywords", "treesitter", "comment", "strings" })
-    validate_marks(language, full)
+    validate_syntax(language, full)
     local keywords, treesitter = language.keywords, language.treesitter
     if keywords ~= nil and keywords ~= false then
       validate_keywords(keywords, full)

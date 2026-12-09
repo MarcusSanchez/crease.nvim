@@ -44,10 +44,11 @@ local function usable(sent, count)
   return out
 end
 
---- What treesitter adds, added to the ranges of the servers' answers. A
---- run of comment lines is the server's where the server folds any of
---- its lines as a comment: its way, and no second fold beside it.
----@param ranges lsp.FoldingRange[] the servers', added to in place
+--- What treesitter adds, put into `ranges`: beside the servers' folds,
+--- or alone where a language's regions fold it by themselves. A run of
+--- comment lines is a server's where a server folds any of its lines as
+--- a comment: its way, and no second fold beside it.
+---@param ranges lsp.FoldingRange[] the servers' (none where the regions fold alone), added to in place
 local function add_treesitter(buf, st, ranges)
   local theirs = {} ---@type table<integer, true> the rows the server folds as comments
   for _, r in ipairs(ranges) do

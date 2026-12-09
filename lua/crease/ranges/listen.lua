@@ -56,16 +56,17 @@ local function again(buf, st)
 end
 
 --- A buffer's text was read again from its file: another text
---- altogether, unless its folds stand where they stood (`stands`). They
---- are left then; else they are given up, what was closed kept for the
---- server's next answer (`reread`). The regions of a syntax tree that
---- fold the file by themselves are read again (`again`). Nothing is
---- done for a state that is the buffer's no more.
+--- altogether, unless its folds stand where they stood (`stands`).
+--- Either way it counts as a change (`st.edits`); and where the folds do
+--- not stand they are given up, what was closed kept for the server's
+--- next answer (`reread`). The regions of a syntax tree that fold the
+--- file by themselves are read again (`again`). Nothing is done for a
+--- state that is the buffer's no more.
 local function reloaded(buf, st)
   if states[buf] == st and st.levels and stands(buf, st) then
-    -- the text there was, as far as its folds go: they are
-    -- left as they are, closed ones closed, until the server has
-    -- answered for the text there is
+    -- the text there was, as far as its folds go: they are left as they
+    -- are, closed ones closed, until the server has answered for the
+    -- text there is
     st.edits = st.edits + 1
   elseif states[buf] == st then
     -- Vim still has the folds of the text there was, and which of
