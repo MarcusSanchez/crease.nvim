@@ -7,8 +7,8 @@ local api = vim.api
 local config = require("crease.config")
 local expr = require("crease.ranges.expr")
 local folds = require("crease.window.folds")
+local making = require("crease.fold.make")
 local state = require("crease.ranges.state")
-local toggle = require("crease.toggle")
 local windows = require("crease.ranges.windows")
 local states, relevel, typing = state.states, state.relevel, state.typing
 local foldupdate = windows.foldupdate
@@ -129,7 +129,7 @@ local function rebuild(buf, first)
           for _, fold in ipairs(list) do
             local r = counterpart(read.ranges, first.ranges, fold)
             if r then
-              local s, e = toggle.fold(buf, win, r.s, r.e)
+              local s, e = making.fold(buf, win, r.s, r.e)
               if s then
                 again[#again + 1] = { start = s, stop = e }
               end
@@ -261,7 +261,7 @@ function autofold(buf)
       api.nvim_win_call(win, function()
         for _, r in ipairs(st.ranges) do
           if r.kind and autofold_kinds[r.kind] then
-            local s, e = toggle.fold(buf, win, r.s, r.e)
+            local s, e = making.fold(buf, win, r.s, r.e)
             if s then
               folds.close_exact(s, e)
             end

@@ -1,7 +1,7 @@
 -- The pure half of the folds: a server's ranges in, the folds Vim is to
 -- hold and their levels out. No buffer, no window, no server here.
 --
--- Server ranges are normalised (M.normalize) in stages:
+-- Server ranges are normalised (M.normalise) in stages:
 --  1. grow: servers follow VS Code's convention and stop a range one line
 --     short so the closing bracket stays visible (`}`, `});`, `}, log)`,
 --     `</div>`); the closer joins the fold. Keyword blocks close the same
@@ -528,7 +528,7 @@ end
 ---@param lines string[] the buffer's lines
 ---@param filetype? string for the keyword-delimited languages
 ---@return crease.Range[]
-function M.normalize(ranges, lines, filetype)
+function M.normalise(ranges, lines, filetype)
   local kw, syn = languages.keywords(filetype), languages.syntax(filetype)
   local list = {}
   for _, r in ipairs(ranges) do

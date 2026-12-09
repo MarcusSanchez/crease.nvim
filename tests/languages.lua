@@ -129,7 +129,7 @@ lib.run(function(t)
     for _, r in ipairs(rows) do
       list[#list + 1] = { startLine = r[1], endLine = r[2] }
     end
-    for _, r in ipairs(normalise.normalize(list, lines, filetype)) do
+    for _, r in ipairs(normalise.normalise(list, lines, filetype)) do
       out[#out + 1] = (r.s + 1) .. ".." .. (r.e + 1)
     end
     return table.concat(out, " ")

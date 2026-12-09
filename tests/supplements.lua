@@ -569,17 +569,17 @@ lib.run(function(t)
   -- answer is kept, and nothing is made of it. The folds are worked out
   -- once, from the regions, as with no server.)
   local normalise = require("crease.ranges.normalise")
-  local worked, normalize, asked_before = 0, normalise.normalize, #comer.asked()
-  normalise.normalize = function(...)
+  local worked, original, asked_before = 0, normalise.normalise, #comer.asked()
+  normalise.normalise = function(...)
     worked = worked + 1
-    return normalize(...)
+    return original(...)
   end
   vim.api.nvim_buf_set_lines(0, -1, -1, false, { "int k(void) {", "  return 1;", "}" })
   vim.wait(ranges.pause + 400, function()
     return false
   end)
   settle()
-  normalise.normalize = normalize
+  normalise.normalise = original
   check("a change with that server there: it is asked again, and the folds are worked out once, from the regions", {
     #comer.asked() > asked_before,
     worked,

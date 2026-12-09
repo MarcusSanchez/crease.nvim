@@ -26,13 +26,15 @@ local M = {}
 
 local api = vim.api
 
+local commands = require("crease.fold.commands")
 local events = require("crease.ranges.events")
 local expr = require("crease.ranges.expr")
 local listening = require("crease.ranges.listen")
+local making = require("crease.fold.make")
 local normalise = require("crease.ranges.normalise")
 local rebuild = require("crease.ranges.rebuild")
+local settling = require("crease.fold.settle")
 local state = require("crease.ranges.state")
-local toggle = require("crease.toggle")
 local windows = require("crease.ranges.windows")
 local states, state_of = state.states, state.of
 local treesitter, reach = expr.treesitter, windows.reach
@@ -43,9 +45,9 @@ local told, left, shown, loading = events.told, events.left, events.shown, event
 -- What the other parts of this are known by from outside.
 M.pause = listening.pause
 M.closing_keyword, M.opens_block = normalise.closing_keyword, normalise.opens_block
-M.normalize, M.resolve, M.levels = normalise.normalize, normalise.resolve, normalise.levels
-M.foldexpr, M.fold, M.toggle, M.left = expr.foldexpr, toggle.fold, toggle.toggle, toggle.left
-M.close, M.toggle_all, M.close_all = toggle.close, toggle.toggle_all, toggle.close_all
+M.normalise, M.resolve, M.levels = normalise.normalise, normalise.resolve, normalise.levels
+M.foldexpr, M.fold, M.toggle, M.left = expr.foldexpr, making.fold, commands.toggle, settling.left
+M.close, M.toggle_all, M.close_all = commands.close, commands.toggle_all, commands.close_all
 
 --- The buffer's normalised server ranges, 1-based `{ start, stop }` pairs
 --- (for tests and :lua inspection); nil without server folds.
@@ -177,8 +179,8 @@ function M.setup()
   })
   -- (a fold made of a run of branches, opened since: gone;
   -- and what a fold command of Vim's own left of a range, put right)
-  folds.fold_read = toggle.read
-  api.nvim_create_autocmd("SafeState", { group = expression, callback = toggle.settle })
+  folds.fold_read = settling.read
+  api.nvim_create_autocmd("SafeState", { group = expression, callback = settling.settle })
   -- (the lines typed in have their levels by indentation worked out; a
   -- syntax tree that nobody else reads is read again as the text changes)
   api.nvim_create_autocmd("InsertLeave", { group = expression, callback = insert_ended })

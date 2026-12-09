@@ -15,7 +15,7 @@ local function shapes(rows, lines, filetype)
   for _, r in ipairs(rows) do
     list[#list + 1] = { startLine = r[1], endLine = r[2], kind = r.kind, whole = r.whole }
   end
-  return span(ranges.normalize(list, lines, filetype))
+  return span(ranges.normalise(list, lines, filetype))
 end
 lib.run(function(t)
   local check = t.check

@@ -228,7 +228,7 @@ return function(t)
     end
     local answer = t.request("textDocument/foldingRange", { textDocument = vim.lsp.util.make_text_document_params(0) })
     local alone = {}
-    for _, span in ipairs(spans(ranges.normalize(answer, vim.api.nvim_buf_get_lines(0, 0, -1, false), vim.bo.filetype))) do
+    for _, span in ipairs(spans(ranges.normalise(answer, vim.api.nvim_buf_get_lines(0, 0, -1, false), vim.bo.filetype))) do
       alone[span] = true
     end
     local all = spans(ranges.ranges(0))

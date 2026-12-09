@@ -104,7 +104,7 @@ local function apply(buf, st)
   local joined = vim.tbl_filter(function(r)
     return r.joined
   end, st.ranges or {})
-  st.ranges = normalise.shallow(normalise.normalize(ranges, lines, vim.bo[buf].filetype))
+  st.ranges = normalise.shallow(normalise.normalise(ranges, lines, vim.bo[buf].filetype))
   -- (a fold made of a run of a chain's branches is kept while the answer
   -- still has that run: one no window holds closed is dropped where a
   -- fold is next made, crease.fold.make)

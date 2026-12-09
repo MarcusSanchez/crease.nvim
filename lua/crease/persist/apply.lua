@@ -4,7 +4,7 @@
 local M = {}
 
 local folds = require("crease.window.folds")
-local toggle = require("crease.toggle")
+local making = require("crease.fold.make")
 
 --- Call `fn` in the window, its folds and their levels to be seen whether
 --- or not folding is switched on there.
@@ -52,7 +52,7 @@ local function apply(buf, win, saved, applied, only_pending)
         if at then
           local start, stop = at, at + fold.stop - fold.start
           -- a server fold first claims the rows it shares with a neighbour
-          local s, e = toggle.fold(buf, win, start - 1, stop - 1)
+          local s, e = making.fold(buf, win, start - 1, stop - 1)
           if s then
             start, stop = s, e
           end
