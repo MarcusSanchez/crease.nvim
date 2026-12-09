@@ -46,7 +46,7 @@ local told, left, shown, loading = events.told, events.left, events.shown, event
 M.pause = listening.pause
 M.closing_keyword, M.opens_block = normalise.closing_keyword, normalise.opens_block
 M.normalise, M.resolve, M.levels = normalise.normalise, normalise.resolve, normalise.levels
-M.foldexpr, M.fold, M.toggle, M.left = expr.foldexpr, making.fold, commands.toggle, settling.left
+M.foldexpr, M.fold, M.toggle, M.is_leftover = expr.foldexpr, making.fold, commands.toggle, settling.is_leftover
 M.close, M.toggle_all, M.close_all = commands.close, commands.toggle_all, commands.close_all
 
 --- The buffer's normalised server ranges, 1-based `{ start, stop }` pairs

@@ -14,7 +14,7 @@ local M = {}
 --- A chunk's places by name: a chunk is a list (a text and a group
 --- first, as 'foldtext' takes a piece), and its places are read and
 --- written by these.
-local TEXT, GROUP, LNUM, COL, RAW, GROUPS, CLOSES = 1, 2, 3, 4, 5, 6, 7
+local TEXT, GROUP, LNUM, COL, RAW, ALL_GROUPS, CLOSES = 1, 2, 3, 4, 5, 6, 7
 
 --- A chunk's text from expanded byte i to j (to its end without j), with
 --- its origin moved along: the raw text and its 0-based column, through
@@ -37,7 +37,7 @@ local function slice(c, i, j)
       out[LNUM], out[COL], out[RAW] = c[LNUM], c[COL] + map[i] - 1, raw:sub(map[i], map[j] or #raw)
     end
   end
-  out[GROUPS] = c[GROUPS]
+  out[ALL_GROUPS] = c[ALL_GROUPS]
   return out
 end
 
@@ -97,6 +97,6 @@ local function dots(chunks, text)
 end
 
 M.slice, M.between, M.trimmed, M.dots = slice, between, trimmed, dots
-M.TEXT, M.GROUP, M.LNUM, M.COL, M.RAW, M.GROUPS, M.CLOSES = TEXT, GROUP, LNUM, COL, RAW, GROUPS, CLOSES
+M.TEXT, M.GROUP, M.LNUM, M.COL, M.RAW, M.ALL_GROUPS, M.CLOSES = TEXT, GROUP, LNUM, COL, RAW, ALL_GROUPS, CLOSES
 
 return M

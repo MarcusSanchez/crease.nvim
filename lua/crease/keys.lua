@@ -16,7 +16,7 @@ local mapped = {} ---@type table<string, string>
 --- The default keys that were left alone, with what holds each: a
 --- mapping of somebody's, or the key being the leader (`leader`).
 ---@type { lhs: string, by: string, leader: true? }[]
-M.left = {}
+M.left_alone = {}
 
 local commands = {
   toggle = "open the closed fold here, or close the region",
@@ -68,7 +68,7 @@ local function take_back()
       vim.keymap.del("n", lhs)
     end
   end
-  mapped, M.left = {}, {}
+  mapped, M.left_alone = {}, {}
 end
 
 --- The caret's keys, each once, by the name Neovim gives it, however it
@@ -147,7 +147,7 @@ function M.setup()
       local held = now[key] and what(now[key])
       local by = held or (vim.list_contains(leaders, key) and "the leader key")
       if by then
-        M.left[#M.left + 1] = { lhs = key, by = by, leader = not held or nil }
+        M.left_alone[#M.left_alone + 1] = { lhs = key, by = by, leader = not held or nil }
         return
       end
     end

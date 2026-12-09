@@ -175,14 +175,14 @@ local function keys(config)
   local mapped = require("crease.keys")
   if not config.options.keys then
     vim.health.ok("No key is mapped (`keys = false`)")
-  elseif #mapped.left == 0 then
+  elseif #mapped.left_alone == 0 then
     if config.options.keys.caret and config.options.caret.enabled then
       vim.health.ok("Every default key is the plugin's")
     else
       vim.health.ok("The default fold keys are the plugin's; the caret's keys are not mapped")
     end
   end
-  for _, left in ipairs(mapped.left) do
+  for _, left in ipairs(mapped.left_alone) do
     if left.leader then
       -- (nobody's default, and nothing to put right)
       vim.health.info(

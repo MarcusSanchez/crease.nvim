@@ -5,7 +5,7 @@ local M = {}
 
 local chunks_of = require("crease.line.chunks")
 local TEXT, GROUP, LNUM, COL = chunks_of.TEXT, chunks_of.GROUP, chunks_of.LNUM, chunks_of.COL
-local RAW, GROUPS, CLOSES = chunks_of.RAW, chunks_of.GROUPS, chunks_of.CLOSES
+local RAW, ALL_GROUPS, CLOSES = chunks_of.RAW, chunks_of.ALL_GROUPS, chunks_of.CLOSES
 
 ---@class crease.line.Cell
 ---@field ch string
@@ -93,7 +93,7 @@ function M.render(chunks, cursor, leftcol, labels)
   local skip = leftcol or 0 -- columns still to drop
   local out, seen = {}, 0 -- seen: the cells gone by
   for _, c in ipairs(chunks) do
-    local text, group = c[TEXT], c[GROUPS] or c[GROUP]
+    local text, group = c[TEXT], c[ALL_GROUPS] or c[GROUP]
     -- (nothing to drop and nothing to mark, as on most lines: the chunk as it is)
     local parts = (skip > 0 or marked) and characters(text) or nil
     local count = parts and #parts or #text

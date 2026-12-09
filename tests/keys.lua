@@ -145,7 +145,7 @@ lib.run(function(t)
   vim.g.mapleader = " "
   crease.setup()
   local left = {}
-  for _, l in ipairs(keys.left) do
+  for _, l in ipairs(keys.left_alone) do
     left[#left + 1] = l.lhs .. ": " .. l.by
   end
   table.sort(left)
@@ -186,7 +186,7 @@ lib.run(function(t)
     mapping("zc")[1],
     mapping("w")[3],
     mapping("<Space>")[3],
-    #keys.left,
+    #keys.left_alone,
   }, { "crease: close the region here, or the one around the closed fold", true, true, 0 })
   vim.g.mapleader = nil
   -- a mapping for one buffer only does not hold the key: the plugin's is
@@ -202,7 +202,7 @@ lib.run(function(t)
   check("a key mapped for one buffer only: the plugin's is mapped all the same, and that buffer keeps its own", {
     here_map,
     there_map,
-    #keys.left,
+    #keys.left_alone,
   }, { "this buffer's", "crease: close the region here, or the one around the closed fold", 0 })
   -- a later setup() takes back what an earlier one mapped, and nothing else
   vim.keymap.set("n", "l", "h", { desc = "mine, made after" })
@@ -440,7 +440,7 @@ lib.run(function(t)
   local keys = require("crease.keys")
   check(
     "the local leader key is left alone too, and listed",
-    { desc("h"), vim.deep_equal(keys.left, {
+    { desc("h"), vim.deep_equal(keys.left_alone, {
       { lhs = "h", by = "the leader key", leader = true },
     }) },
     { "", true }
@@ -448,7 +448,11 @@ lib.run(function(t)
   -- (a leader that a mapping holds as well is the mapping's: not marked)
   vim.keymap.set("n", "h", "<Nop>", { desc = "mine" })
   crease.setup()
-  check("a leader key that a mapping holds too is listed as the mapping's", keys.left, { { lhs = "h", by = "mine" } })
+  check(
+    "a leader key that a mapping holds too is listed as the mapping's",
+    keys.left_alone,
+    { { lhs = "h", by = "mine" } }
+  )
   vim.keymap.del("n", "h")
   vim.g.maplocalleader = nil
   local function said(opts)

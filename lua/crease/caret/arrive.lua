@@ -9,7 +9,7 @@ local placing = require("crease.caret.place")
 local record = require("crease.caret.record")
 local the_cells = require("crease.caret.cells")
 local place = placing.place
-local states, left, homes = record.states, record.left, record.homes
+local states, dropped, homes = record.states, record.dropped, record.homes
 local active, cell_at, current_cell = record.active, record.cell_at, record.current_cell
 local cells_of, cell_in = the_cells.cells_of, the_cells.cell_in
 local nearest, first_text = the_cells.nearest, the_cells.first_text
@@ -41,8 +41,8 @@ local function arrive()
   end
   -- (the record cell_at() is about to drop, or dropped when the screen
   -- was drawn or the text was said to have changed)
-  local was = st or left[win]
-  left[win] = nil
+  local was = st or dropped[win]
+  dropped[win] = nil
   if start == -1 or cell_at(win, buf, start) then
     return
   end

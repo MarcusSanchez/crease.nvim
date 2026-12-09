@@ -42,7 +42,7 @@ local function open_segment(win, buf, start, stop, cells, target, dir)
     -- closes by level makes it
     for _ = 1, 10 do
       local closed = vim.fn.foldclosed(mine.first)
-      local short = closed ~= -1 and ranges.left(buf, closed, vim.fn.foldclosedend(mine.first))
+      local short = closed ~= -1 and ranges.is_leftover(buf, closed, vim.fn.foldclosedend(mine.first))
       if closed == -1 or (closed > mine.fold_s and not short) then
         break
       end

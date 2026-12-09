@@ -287,7 +287,7 @@ end
 --- question (a filetype set: the file is the one the window had).
 ---@param buf? integer
 ---@param how? "shown"|"anew"
-function M.claim(buf, how)
+local function claim(buf, how)
   for _, win in ipairs(buf and vim.fn.win_findbuf(buf) or vim.api.nvim_list_wins()) do
     vim.api.nvim_win_call(win, function()
       local taken = take()
@@ -321,7 +321,7 @@ end
 local function diff_set()
   if not vim.v.option_new or vim.v.option_new == 0 or vim.v.option_new == "0" then
     vim.schedule(function()
-      M.claim(nil, "shown")
+      claim(nil, "shown")
     end)
   else
     draw()
@@ -368,12 +368,12 @@ function M.setup()
     -- all switched off: what an earlier setup() took is given back, and a
     -- buffer that is out of sight now when it is shown again (Vim puts
     -- back what its window had for it)
-    M.claim()
+    claim()
     if next(taken) or next(drawn) then
       vim.api.nvim_create_autocmd("BufWinEnter", {
         group = group,
         callback = function(ev)
-          M.claim(ev.buf)
+          claim(ev.buf)
         end,
       })
     end
@@ -382,26 +382,26 @@ function M.setup()
   -- The windows there are. While Neovim is starting, a window may already
   -- stand for a file it has yet to read, modeline and all: that waits.
   if vim.v.vim_did_enter == 1 then
-    M.claim(nil, "shown")
+    claim(nil, "shown")
   else
     vim.api.nvim_create_autocmd("VimEnter", {
       group = group,
       once = true,
       callback = function()
-        M.claim(nil, "shown")
+        claim(nil, "shown")
       end,
     })
   end
   vim.api.nvim_create_autocmd({ "BufWinEnter", "FileType" }, {
     group = group,
     callback = function(ev)
-      M.claim(ev.buf, ev.event == "BufWinEnter" and "shown" or nil)
+      claim(ev.buf, ev.event == "BufWinEnter" and "shown" or nil)
     end,
   })
   vim.api.nvim_create_autocmd("SessionLoadPost", {
     group = group,
     callback = function()
-      M.claim(nil, "anew")
+      claim(nil, "anew")
     end,
   })
   vim.api.nvim_create_autocmd({ "BufLeave", "WinLeave" }, { group = group, callback = leaving })

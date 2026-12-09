@@ -11,7 +11,7 @@ local making = require("crease.fold.make")
 local options = require("crease.window.options")
 local state = require("crease.ranges.state")
 -- (what a fold command that cannot be carried out says, as Vim says its own)
-local refuse = guard.say
+local say = guard.say
 local states = state.states
 
 -- (`close` asks its own module for the making of a fold)
@@ -48,7 +48,7 @@ end
 local function vims(key, count)
   local ok, err = pcall(vim.cmd, ("normal! %d%s"):format(count, key))
   if not ok then
-    refuse(err)
+    say(err)
   end
 end
 
@@ -105,7 +105,7 @@ local function at_cursor(key, count, act)
       vim.cmd("setlocal foldenable")
     end
     if act(buf, win, st, lnum, off) == false then
-      refuse("E490: No fold found")
+      say("E490: No fold found")
     end
   end
   if folds.acted then

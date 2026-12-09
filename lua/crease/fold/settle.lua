@@ -442,7 +442,7 @@ end
 --- whose first line its neighbour holds: the fold a command that closes
 --- by level makes of a branch that is not a chain's first, a line short.
 ---@return boolean
-function M.left(buf, first, last)
+function M.is_leftover(buf, first, last)
   local st = state_of(buf)
   return st ~= nil and st.levels ~= nil and left_of(st, first, last) ~= nil
 end

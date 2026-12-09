@@ -43,14 +43,14 @@ local opens, rest, settled, forget_places = home.opens, home.rest, home.settled,
 local visual_ended, insert_enter, insert_leave = modes.visual_ended, modes.insert_enter, modes.insert_leave
 local take_hor, give_hor = motion.take_hor, motion.give_hor
 local place, show_cursor, show_or_hide_cursor = placing.place, placing.show_cursor, placing.show_or_hide_cursor
-local states, left, homes = record.states, record.left, record.homes
+local states, dropped, homes = record.states, record.dropped, record.homes
 local cells_of = the_cells.cells_of
 
 -- What the plugin, its users and the commands of its keys ask for by the
 -- caret's name. (Two parts come back here by that name as they run: the
 -- motions for `reached`, in the command a key is run with, and the
 -- editing for `again`, which is the 'operatorfunc'.)
-M.cell_at, M.hidden = record.cell_at, placing.hidden
+M.cell_at, M.active, M.hidden = record.cell_at, record.active, placing.hidden
 M.motion, M.reached, M.plain = motion.motion, motion.reached, motion.plain
 M.edit, M.again = edit.edit, edit.again
 M.visual, M.offset = modes.visual, float.offset
@@ -143,7 +143,7 @@ function M.setup()
     group = group,
     callback = function(ev)
       states[tonumber(ev.match)] = nil
-      left[tonumber(ev.match)] = nil
+      dropped[tonumber(ev.match)] = nil
       homes[tonumber(ev.match)] = nil
     end,
   })

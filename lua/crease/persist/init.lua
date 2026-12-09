@@ -247,7 +247,7 @@ end
 --- folds are watched this is the moment to look: if treesitter has rebuilt
 --- them since the last look, what was closed is open, and would be
 --- carried across open.
-function M.rebuilding(buf)
+local function rebuilding(buf)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     local w = windows[win]
     if
@@ -268,7 +268,7 @@ end
 --- literal: regions only the language server folds). The fold levels are
 --- the new source's now: that is no rebuild of treesitter's for the watch
 --- to answer, and what was opened by hand before it stays open.
-function M.rebuilt(buf)
+local function rebuilt(buf)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     local w = windows[win]
     if w and w.buf == buf and real_window(win) then
@@ -451,7 +451,7 @@ function M.setup()
     group = group,
     pattern = { "CreaseRebuilding", "CreaseRebuilt" },
     callback = guarded(closing, function(ev)
-      (ev.match == "CreaseRebuilding" and M.rebuilding or M.rebuilt)(ev.data.buf)
+      (ev.match == "CreaseRebuilding" and rebuilding or rebuilt)(ev.data.buf)
     end),
   })
   -- set up after files were shown (a plugin loaded late): their windows

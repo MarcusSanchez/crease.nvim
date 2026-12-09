@@ -25,7 +25,7 @@ local states = {} ---@type table<integer, crease.caret.State>
 
 --- A record dropped with the cursor still inside its fold: a key of Vim's
 --- own moved the cursor along the fold line. Until the caret arrives.
-local left = {} ---@type table<integer, crease.caret.State>
+local dropped = {} ---@type table<integer, crease.caret.State>
 
 --- Where the cursor was when a fold command closed a fold around it, by
 --- window. Vim keeps the cursor's place inside a closed fold, and its
@@ -78,7 +78,7 @@ local function cell_at(win, buf, start)
   local cur = api.nvim_win_get_cursor(win)
   if cur[1] ~= st.lnum or cur[2] ~= st.col then
     trace(("cell_at: dropped (cursor %d:%d vs %d:%d)"):format(cur[1], cur[2], st.lnum, st.col))
-    left[win] = cur[1] >= st.start and cur[1] <= st.stop and st or nil
+    dropped[win] = cur[1] >= st.start and cur[1] <= st.stop and st or nil
     states[win] = nil
     return
   end
@@ -120,7 +120,7 @@ local function current_cell(win, buf, start, cells)
   return best or 1, best ~= nil
 end
 
-M.states, M.left, M.homes = states, left, homes
+M.states, M.dropped, M.homes = states, dropped, homes
 -- (the function that says a thing to whoever watches: `trace` is the
 -- watcher's own name here)
 M.tracing = trace

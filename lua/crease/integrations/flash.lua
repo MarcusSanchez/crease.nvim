@@ -16,7 +16,6 @@ local api = vim.api
 local caret = require("crease.caret")
 local config = require("crease.config")
 local line = require("crease.line")
-local options = require("crease.window.options")
 
 ---@class crease.flash.Drawn a closed fold as flash sees it
 ---@field start integer
@@ -49,13 +48,6 @@ local function cell_for(cells, lnum, col)
   end
 end
 
---- Whether the folds of a window are drawn the plugin's way, with a caret
---- to put on them. In any other window (the caret switched off, a diff, a
---- fold line of Vim's own) a match is flash's, as flash finds it.
-local function ours(win)
-  return config.options.caret.enabled and options.draws(win)
-end
-
 --- A match as flash is to see it: one on a drawn character of a closed
 --- fold with its cell (`cell`) and the fold it is drawn for (`drawn`);
 --- nil for one in the hidden text; any other as it is.
@@ -67,7 +59,10 @@ local function seen(win, buf, folds, m)
   local start = api.nvim_win_call(win, function()
     return vim.fn.foldclosed(lnum)
   end)
-  if start == -1 or not ours(win) then
+  -- (in a window where the caret is not at work, as with it switched off,
+  -- in a diff or under a fold line of Vim's own, a match is flash's, as
+  -- flash finds it)
+  if start == -1 or not caret.active(win) then
     return m
   end
   if folds[start] == nil then
@@ -276,7 +271,7 @@ local function jump(orig, match, state, opts)
   if api.nvim_get_mode().mode ~= "n" or state.opts.jump.pos ~= "start" or state.opts.jump.offset then
     return orig(match, state, opts)
   end
-  local f = ours(match.win) and fold_at(match.win, api.nvim_win_get_buf(match.win), match.pos[1])
+  local f = caret.active(match.win) and fold_at(match.win, api.nvim_win_get_buf(match.win), match.pos[1])
   if not (f and cell_for(f.cells, match.pos[1], match.pos[2])) then
     return orig(match, state, opts)
   end

@@ -6,7 +6,7 @@ local M = {}
 
 local chunks_of = require("crease.line.chunks")
 local TEXT, GROUP, LNUM, COL = chunks_of.TEXT, chunks_of.GROUP, chunks_of.LNUM, chunks_of.COL
-local RAW, GROUPS = chunks_of.RAW, chunks_of.GROUPS
+local RAW, ALL_GROUPS = chunks_of.RAW, chunks_of.ALL_GROUPS
 
 --- The sources that have a diagnostic in a buffer, each by its
 --- namespace: asked for when they are wanted, until a diagnostic of the
@@ -137,7 +137,7 @@ local function with_diagnostics(buf, first, last, chunks)
       if lead ~= "" then
         out[#out + 1] = { lead, c[GROUP] }
       end
-      out[#out + 1] = { text, c[GROUP], nil, nil, nil, found .. " " .. (c[GROUPS] or c[GROUP]) }
+      out[#out + 1] = { text, c[GROUP], nil, nil, nil, found .. " " .. (c[ALL_GROUPS] or c[GROUP]) }
       if trail ~= "" then
         out[#out + 1] = { trail, c[GROUP] }
       end
