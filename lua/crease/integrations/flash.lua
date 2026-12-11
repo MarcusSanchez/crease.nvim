@@ -59,9 +59,9 @@ local function seen(win, buf, folds, m)
   local start = api.nvim_win_call(win, function()
     return vim.fn.foldclosed(lnum)
   end)
-  -- (in a window where the caret is not at work, as with it switched off,
-  -- in a diff or under a fold line of Vim's own, a match is flash's, as
-  -- flash finds it)
+  -- (a match on no closed fold, or in a window where the caret is not at
+  -- work (it is switched off, the window is in diff mode, its fold line is
+  -- Vim's own), is flash's, as flash finds it)
   if start == -1 or not caret.active(win) then
     return m
   end

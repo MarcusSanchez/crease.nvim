@@ -91,7 +91,7 @@ local function cell_at(win, buf, start)
     end)
     local cell = stop ~= -1 and cells_of(buf, st.start, stop)[st.cell]
     if not (cell and cell.lnum == st.lnum and cell.col == st.col) then
-      trace(("cell_at: dropped (tick %d vs %d, cell moved)"):format(tick, st.tick))
+      trace(("cell_at: forgotten (tick %d vs %d, cell moved)"):format(tick, st.tick))
       states[win] = nil
       return
     end
