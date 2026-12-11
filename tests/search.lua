@@ -831,6 +831,41 @@ lib.run(function(t)
   vim.api.nvim_win_set_cursor(0, { 5, 0 }) -- (into the other closed fold, and nobody is told)
   t.wait(50)
   check("a search followed at the cursor's move is not followed again later", vim.fn.foldclosed(5), 5)
+  -- a search that moves nothing (its one match is where the cursor is),
+  -- and another window come to before what was put off: that window is
+  -- not the search's, and nothing opens in it
+  star()
+  vim.cmd("split")
+  vim.api.nvim_win_set_cursor(0, { 5, 0 }) -- (the other window's cursor, in a closed fold)
+  vim.cmd("wincmd p")
+  vim.api.nvim_win_set_cursor(0, { 7, 0 })
+  key("/omega<CR><C-w>p")
+  t.wait(50)
+  check("a search that moved nothing, and another window come to at once: nothing is opened or visited there", {
+    at(),
+    visited(),
+  }, { { "5:0", 2, 5 }, 0 })
+  -- (nor after one that did jump)
+  vim.cmd("wincmd p")
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  key("/gamma<CR><C-w>p")
+  t.wait(50)
+  check("nor after a search that jumped into a closed fold of its own window", { at(), visited() }, {
+    { "5:0", 2, 5 },
+    0,
+  })
+  -- (two searches with no word of the cursor's move between them, the
+  -- second in the other window: what was put off for the first leaves
+  -- the second to its own, which opens the fold it landed in)
+  vim.cmd("wincmd p")
+  vim.api.nvim_win_set_cursor(0, { 7, 0 })
+  key("/omega<CR><C-w>p/gamma<CR>")
+  t.wait(50)
+  check("two searches at once, the second in another window: the fold it landed in is opened there, for its visit", {
+    at(),
+    visited(),
+  }, { { "3:4", -1, 5 }, 1 })
+  vim.cmd("close")
   -- / as the motion of an operator moves nothing: no visit
   star()
   vim.api.nvim_win_set_cursor(0, { 1, 0 })

@@ -222,14 +222,19 @@ local function await_search()
   if vim.v.event.abort or vim.fn.state("o") ~= "" then
     return
   end
-  local before = vim.api.nvim_win_get_cursor(0)
-  awaited = vim.api.nvim_get_current_win()
+  local win = vim.api.nvim_get_current_win()
+  local before = vim.api.nvim_win_get_cursor(win)
+  awaited = win
   vim.schedule(function() -- the jump happens after this event
-    if not awaited then
-      return -- (followed already, when the cursor moved)
+    if awaited ~= win then
+      return -- (followed already, when the cursor moved; or another window's search is awaited by now)
     end
     awaited = nil
-    local after = vim.api.nvim_win_get_cursor(0)
+    -- (a window come to since is not the search's: nothing is opened there)
+    if win ~= vim.api.nvim_get_current_win() then
+      return
+    end
+    local after = vim.api.nvim_win_get_cursor(win)
     if after[1] ~= before[1] or after[2] ~= before[2] then
       reveal() -- a search that found nothing moved nothing: no visit
     end
