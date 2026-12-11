@@ -996,6 +996,29 @@ lib.run(function(t)
     },
     { "1:0 " }
   )
+  -- (a server's answer comes to nothing between a fold line of what is
+  -- left being drawn and the moment after, and the file's own folds have
+  -- one of those very lines: what was noted is of ranges that are no
+  -- more, and nothing is done or said)
+  local indented = { "if a {", "  x", "} else {", "  y", "  }", "after" }
+  indented.served = { { 0, 1 }, { 2, 3 } }
+  local emptied = chain(indented, 4, {
+    [[local opt, more = vim.o.messagesopt, vim.o.more
+      -- (an error of many lines is not to be waited on, nor paged)
+      vim.o.messagesopt, vim.o.more = 'wait:0,history:500', false
+      vim.cmd('normal! zc') vim.cmd('redraw')
+      local buf = vim.api.nvim_get_current_buf()
+      local st = require('crease.ranges.state').states[buf]
+      st.answers = {}
+      require('crease.ranges.server').apply(buf, st)
+      vim.wait(60, function() return false end)
+      Said = vim.trim(vim.fn.execute('messages')):sub(1, 120)
+      vim.o.messagesopt, vim.o.more = opt, more]],
+  })
+  check("a server's answer come to nothing after a fold line of what is left was drawn: nothing is said", {
+    emptied,
+    session.lua("return Said"),
+  }, { "4:0 4..5 y ... }", "" })
   -- (a region that begins one line under the region around it and ends
   -- with it is no leftover of that one: its lines are its own)
   local calls = { "foo(", "  bar(", "    x", "  ))", "after" }

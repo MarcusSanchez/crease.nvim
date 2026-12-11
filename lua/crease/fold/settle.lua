@@ -425,7 +425,10 @@ function M.leftover(win, buf, first, last)
     leftovers[win] = noted
     vim.schedule(function()
       leftovers[win] = nil
-      if api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == noted.buf and states[noted.buf] == st then
+      -- (and a server's answer may have come to nothing since: no ranges
+      -- then, and nothing to be left of)
+      local there = api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == noted.buf
+      if there and states[noted.buf] == st and st.levels then
         api.nvim_win_call(win, function()
           put_right(st, noted.buf, noted)
         end)
