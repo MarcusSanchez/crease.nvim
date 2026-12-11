@@ -513,7 +513,7 @@ lib.run(function(t)
     vim.trim(vim.fn.foldtextresult(5)),
   }, { "5..7", "if (a) { ... } else {" })
   vim.api.nvim_buf_set_lines(0, 2, 2, false, { "int g(void) {", "  return 1;", "}" })
-  vim.wait(ranges.pause + 300, function()
+  vim.wait(require("crease.ranges.listen").pause + 300, function()
     return false
   end)
   settle()
@@ -526,7 +526,7 @@ lib.run(function(t)
   local before_them = vim.api.nvim_buf_line_count(0)
   local waits, defer = 0, vim.defer_fn
   vim.defer_fn = function(fn, ms)
-    waits = waits + (ms == ranges.pause and 1 or 0)
+    waits = waits + (ms == require("crease.ranges.listen").pause and 1 or 0)
     return defer(fn, ms)
   end
   for n = 1, 5 do
@@ -536,7 +536,7 @@ lib.run(function(t)
     return false
   end)
   local meanwhile = known()
-  vim.wait(ranges.pause + 300, function()
+  vim.wait(require("crease.ranges.listen").pause + 300, function()
     return false
   end)
   vim.defer_fn = defer
@@ -551,7 +551,7 @@ lib.run(function(t)
     "1..2 3..5 7..14 8..10 15..17 18..20 21..23 24..26 27..29",
   })
   vim.api.nvim_buf_set_lines(0, before_them, -1, false, {})
-  vim.wait(ranges.pause + 300, function()
+  vim.wait(require("crease.ranges.listen").pause + 300, function()
     return false
   end)
   settle()
@@ -575,7 +575,7 @@ lib.run(function(t)
     return original(...)
   end
   vim.api.nvim_buf_set_lines(0, -1, -1, false, { "int k(void) {", "  return 1;", "}" })
-  vim.wait(ranges.pause + 400, function()
+  vim.wait(require("crease.ranges.listen").pause + 400, function()
     return false
   end)
   settle()
@@ -586,7 +586,7 @@ lib.run(function(t)
     known(),
   }, { true, 1, "1..2 3..5 7..14 8..10 15..17" })
   vim.api.nvim_buf_set_lines(0, before_them, -1, false, {})
-  vim.wait(ranges.pause + 400, function()
+  vim.wait(require("crease.ranges.listen").pause + 400, function()
     return false
   end)
   settle()

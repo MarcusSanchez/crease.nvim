@@ -19,7 +19,7 @@ lib.run(function(t)
     head[#head + 1] = line
   end
   local text = table.concat(head, "\n")
-  -- (the same as one line: a name and its module may stand on two)
+  -- (the comment as one line: what it names may stand on two lines of it)
   local flat = text:gsub("\n%-%-%s*", " ")
   check("the file the plugin starts in opens on one comment, with no byte in it a keyboard does not type", {
     #head > 0,

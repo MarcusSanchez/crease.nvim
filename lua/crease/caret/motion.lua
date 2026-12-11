@@ -188,7 +188,7 @@ end
 
 --- Whether Vim's own key, run for the user, was carried out. Vim drops
 --- what follows a key that fails, so a command put after the key in the
---- same run is reached only if it did not.
+--- same run is reached only if the key did not fail.
 local carried = true
 local reached = api.nvim_replace_termcodes("<Cmd>lua require('crease.caret').reached()<CR>", true, false, true)
 function M.reached()

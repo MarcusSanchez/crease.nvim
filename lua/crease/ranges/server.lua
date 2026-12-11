@@ -18,7 +18,8 @@ local states, relevel, typing = state.states, state.relevel, state.typing
 local update = rebuild.update
 local treesitter_ranges = regions.treesitter_ranges
 
--- (`apply` asks its own module whether a language's regions fold it alone)
+-- (handed out here for the health check; `apply` asks for it by this
+-- table too)
 M.alone = regions.alone
 
 --- What a server sent, as far as it can be used: rows that are whole

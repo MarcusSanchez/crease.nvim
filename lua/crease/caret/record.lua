@@ -48,8 +48,8 @@ local dropped = {} ---@type table<integer, crease.caret.State>
 ---@field text string
 local homes = {} ---@type table<integer, crease.caret.Home>
 
---- Set to a function, on this module, to see the caret's decisions
---- (tests/probing).
+--- Set to a function, on this module, to see the caret's decisions (for
+--- a test, or to watch it at work).
 ---@type fun(msg: string)?
 M.trace = nil
 local function trace(msg)
@@ -121,8 +121,8 @@ local function current_cell(win, buf, start, cells)
 end
 
 M.states, M.dropped, M.homes = states, dropped, homes
--- (the function that says a thing to whoever watches: `trace` is the
--- watcher's own name here)
+-- (the function that calls `M.trace` where one is set: the name `trace`
+-- itself is for whoever watches to set)
 M.tracing = trace
 M.active, M.cell_at, M.current_cell = active, cell_at, current_cell
 

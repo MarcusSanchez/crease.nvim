@@ -280,7 +280,8 @@ local function rebuilt(buf)
   end
 end
 
---- The two things done here, as the guard is told of one that fails.
+--- The names of the two things done here, for the guard to say which of
+--- them failed.
 local keeping, closing = "keeping the closed folds", "closing the folds kept"
 
 --- Keep a buffer's folds for its file (M.save), from the window whose

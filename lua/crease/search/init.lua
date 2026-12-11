@@ -16,8 +16,10 @@ M.visiting = unfold.visiting
 M.matched = matches.matched
 M.pattern = pattern.pattern
 
--- (the visit's setup hands on the folds that count as closed, which the
--- unfolding knows of)
+-- (the visit's setup sets the hook for the folds that count as closed to
+-- this function of the unfolding's, where a visit or the unfolding is on.
+-- It is given to the visit here: the unfolding asks for the visit, so the
+-- visit cannot ask for it)
 visit.visiting = unfold.visiting
 
 function M.setup()

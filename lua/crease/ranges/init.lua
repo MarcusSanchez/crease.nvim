@@ -19,17 +19,15 @@
 -- Beyond that nothing closes a fold by itself: imports close when a file
 -- opens (JetBrains does the same), and a fold Vim creates closed after an
 -- edit (it does, whenever another fold is closed) is opened again.
-local config = require("crease.config")
-local folds = require("crease.window.folds")
-
 local M = {}
 
 local api = vim.api
 
 local commands = require("crease.fold.commands")
+local config = require("crease.config")
 local events = require("crease.ranges.events")
 local expr = require("crease.ranges.expr")
-local listening = require("crease.ranges.listen")
+local folds = require("crease.window.folds")
 local making = require("crease.fold.make")
 local normalise = require("crease.ranges.normalise")
 local rebuild = require("crease.ranges.rebuild")
@@ -43,7 +41,6 @@ local attach, attach_those_there, grown = events.attach, events.attach_those_the
 local told, left, shown, loading = events.told, events.left, events.shown, events.loading
 
 -- What the other parts of this are known by from outside.
-M.pause = listening.pause
 M.closing_keyword, M.opens_block = normalise.closing_keyword, normalise.opens_block
 M.normalise, M.resolve, M.levels = normalise.normalise, normalise.resolve, normalise.levels
 M.foldexpr, M.fold, M.toggle, M.is_leftover = expr.foldexpr, making.fold, commands.toggle, settling.is_leftover

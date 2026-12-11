@@ -103,7 +103,7 @@ lib.suite({ server = "ruff", dir = "python", file = "main.py", timeout = 90000 }
     false,
     { "        if depth:", "            depth = 0", "            depth += 1" }
   )
-  t.wait(ranges.pause + 400)
+  t.wait(require("crease.ranges.listen").pause + 400)
   regions = {}
   for _, r in ipairs(ranges.ranges(0)) do
     regions[r[1] .. ".." .. r[2]] = true
@@ -113,7 +113,7 @@ lib.suite({ server = "ruff", dir = "python", file = "main.py", timeout = 90000 }
     s.span(45) .. " " .. s.text(44),
   }, { true, "44..45         except OSError as e: ..." })
   vim.cmd("silent undo")
-  t.wait(ranges.pause + 400)
+  t.wait(require("crease.ranges.listen").pause + 400)
   vim.cmd("normal! zR")
   check("and undone: every region as it was", { every() == as_read, #as_read > 100 }, { true, true })
 

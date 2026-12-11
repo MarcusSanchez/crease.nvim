@@ -13,8 +13,8 @@ local listed ---@type fun()
 
 --- Called by the command that lists a search's lines, on each of them.
 --- (Through the guard: the command says nothing of an error raised at a
---- line.) The command asks `crease.search` for it, as anyone outside
---- does: what is handed out there is what is called.
+--- line.) The command calls it by the name of `crease.search`, which
+--- hands it out.
 function M.matched()
   guard.try("a search's lines listed", listed)
 end

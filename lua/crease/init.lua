@@ -54,7 +54,7 @@
 --
 -- What a part needs of one it does not ask for comes through a hook: a
 -- field declared empty, called by the one part and set by the other.
--- The hooks are in crease.window.folds and crease.line; each says there
+-- These hooks are in crease.window.folds and crease.line; each says there
 -- who sets it and who calls it. And the reader of keys tells whoever
 -- asked to be told (`tell` of crease.reader).
 --
@@ -75,11 +75,28 @@
 -- the plugin's); and whether it draws its closed folds the plugin's way
 -- (`draws` of crease.window.options: only there is the caret at work).
 --
+-- Words the source uses. A range is a server's folding range, or one
+-- read from the syntax tree, as the normaliser leaves it: rows `s` to
+-- `e`, counted from 0 as Neovim's API counts them. A fold is what
+-- Vim holds in a window: lines `start` to `stop`, counted from 1. (The
+-- help, and the source in many places, call a range a region.)
+-- Neighbours that share a line, an if and its else, are a chain, and
+-- each of them a branch; the owners say which of two has the shared
+-- line; a run of branches closed as one fold is a joined range. What a
+-- fold command of Vim's own leaves closed of a range whose first line a
+-- neighbour has is a leftover. A closer is what ends a fold on its last
+-- line: a bracket, a closing word, a tag and their like. A fold line is
+-- read as cells, one for each character; the caret's home is the place
+-- a fold command goes back to; a visit is the folds a search has open
+-- while the cursor is in them.
+--
 -- Vim reaches some functions by a string (an option's `v:lua`, the `lua`
 -- of a mapping, of keys fed or of a command): a search for who calls one
 -- is to look inside quotes too. The suites are in tests/; `make test`
 -- runs the runner's own test, and then those that need nothing but
--- Neovim.
+-- Neovim. A suite named `probe_` for a language holds its server to the
+-- answers the other suites lean on; one named `shapes_`, which lines its
+-- folds take and what they read as closed.
 local M = {}
 
 -- An older Neovim lacks what the plugin stands on. None of it is loaded

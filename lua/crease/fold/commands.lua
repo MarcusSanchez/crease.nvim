@@ -14,9 +14,6 @@ local state = require("crease.ranges.state")
 local say = guard.say
 local states = state.states
 
--- (`close` asks its own module for the making of a fold)
-M.fold = making.fold
-
 --- The smallest range holding the row, preferring one that starts on it.
 local function range_at(st, row)
   local best
@@ -72,7 +69,7 @@ local function close(buf, win, st, lnum, count)
     if not r then
       break
     end
-    local s, e = M.fold(buf, win, r.s, r.e)
+    local s, e = making.fold(buf, win, r.s, r.e)
     if s and folds.close_exact(s, e) then
       found, count = true, count - 1
       span = { s = s - 1, e = e - 1 }

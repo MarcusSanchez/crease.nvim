@@ -424,8 +424,8 @@ function M.setup()
     line.labels = M.labels
     M.status = "on"
   end
-  -- at the end of startup, and whenever a plugin manager says it has
-  -- loaded something: flash loaded late, or loaded anew
+  -- at the end of startup, and whenever lazy.nvim says it has loaded a
+  -- plugin: flash loaded late, or loaded anew
   api.nvim_create_autocmd({ "VimEnter", "User" }, {
     group = group,
     callback = function(ev)

@@ -148,12 +148,11 @@ expect "the same in a child Neovim" 1 "raised as a window closed" "0 passed, 1 f
 
 # What the suites load is looked through as well: every Lua file of
 # helpers/ beside the runner, and every one of the runner's own folder
-# that is not named as a suite is. A copy of the runner is given such
-# files of its own here, the first two each named as suites of
-# tests/selftest begin, and runs a suite of that folder: with nothing in
-# them, then with each of the two silencing an error in its turn, and
-# last with a file of helpers/ that silences one and has that suite's
-# very name.
+# that is not named as a suite is. Here a copy of the runner stands
+# beside two such files of its own, each named as suites of tests/selftest
+# begin, and runs a suite of that folder. First neither file silences
+# anything; then each does in its turn. Last, a third file, of helpers/,
+# silences an error and has the very name of the suite that is run.
 copy="$mine/copy/tests"
 mkdir -p "$copy/helpers"
 cp "$runner" "$copy/run.sh"

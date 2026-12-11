@@ -18,9 +18,6 @@ local states, state_of, relevel = state.states, state.of, state.relevel
 local foldupdate = windows.foldupdate
 local prune = making.prune
 
--- (`put_right` asks its own module for the making of a fold)
-M.fold = making.fold
-
 --- The range the lines first..last (1-based) are what is left of: they
 --- are no range's own, and begin one line under a range that ends with
 --- them (the body of an else and its brace, the `} else {` line being
@@ -76,7 +73,7 @@ local function put_right(st, buf, list)
     end
   end
   for _, r in ipairs(beside) do
-    local first, last = M.fold(buf, api.nvim_get_current_win(), r.s, r.e)
+    local first, last = making.fold(buf, api.nvim_get_current_win(), r.s, r.e)
     if first then
       folds.close_exact(first, last)
     end

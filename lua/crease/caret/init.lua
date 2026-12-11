@@ -47,9 +47,9 @@ local states, dropped, homes = record.states, record.dropped, record.homes
 local cells_of = the_cells.cells_of
 
 -- What the plugin, its users and the commands of its keys ask for by the
--- caret's name. (Two parts come back here by that name as they run: the
--- motions for `reached`, in the command a key is run with, and the
--- editing for `again`, which is the 'operatorfunc'.)
+-- caret's name. (Two of them are called by a string, and so by this
+-- module's name, from the caret's own files: `reached`, in the keys the
+-- motions run, and `again`, the 'operatorfunc' the editing sets.)
 M.cell_at, M.active, M.hidden = record.cell_at, record.active, placing.hidden
 M.motion, M.reached, M.plain = motion.motion, motion.reached, motion.plain
 M.edit, M.again = edit.edit, edit.again

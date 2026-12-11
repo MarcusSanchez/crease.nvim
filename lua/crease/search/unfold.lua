@@ -22,9 +22,6 @@ local matches, matches_typed = finding.matches, finding.matches_typed
 local linked, open_for = opening.linked, opening.open_for
 local visits, watch = the_visit.visits, the_visit.watch
 
--- (`typed` asks its own module for the cut of a pattern)
-M.pattern = pattern.pattern
-
 local marks = vim.api.nvim_create_namespace("crease_search_unfold")
 
 ---@class crease.search.Noted a fold that was closed without the search: the marks on its first and last line
@@ -702,7 +699,7 @@ local function typed()
   elseif not (vim.o.incsearch and vim.o.hlsearch) or vim.fn.state("o") ~= "" then
     return
   end
-  local pat = M.pattern(vim.fn.getcmdline(), kind, began)
+  local pat = pattern.pattern(vim.fn.getcmdline(), kind, began)
   local last = pat == "" and vim.fn.getreg("/") or pat
   local changed
   if not last or last == "" then

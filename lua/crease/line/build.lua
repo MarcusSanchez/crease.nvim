@@ -95,7 +95,7 @@ function M.forget(buf)
   M.diagnosed(buf and { buf = buf } or nil)
 end
 
--- (the fold line's door asks here for it, as `forget` above does)
+-- (crease.line hands this out from here, and `forget` above calls it)
 M.diagnosed = diagnostics.diagnosed
 
 return M
