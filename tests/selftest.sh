@@ -146,12 +146,14 @@ expect "an error raised in a callback under a plain silent" 1 "raised as a windo
 runner silent_child
 expect "the same in a child Neovim" 1 "raised as a window closed" "0 passed, 1 failed"
 
-# What the suites load is looked through as well: every Lua file of the
-# runner's own folder that is not named as a suite is, and of helpers/
-# beside it. A copy of the runner is given such files of its own here,
-# each named as suites of tests/selftest begin, and runs a suite of that
-# folder: with nothing in them, and then with each of the two silencing
-# an error in its turn.
+# What the suites load is looked through as well: every Lua file of
+# helpers/ beside the runner, and every one of the runner's own folder
+# that is not named as a suite is. A copy of the runner is given such
+# files of its own here, the first two each named as suites of
+# tests/selftest begin, and runs a suite of that folder: with nothing in
+# them, then with each of the two silencing an error in its turn, and
+# last with a file of helpers/ that silences one and has that suite's
+# very name.
 copy="$mine/copy/tests"
 mkdir -p "$copy/helpers"
 cp "$runner" "$copy/run.sh"
@@ -166,6 +168,10 @@ printf 'return {}\n' > "$copy/helpers/own.lua"
 printf 'vim.cmd("silent! lua error()")\n' > "$copy/child.lua"
 runner="$copy/run.sh" runner pass
 expect "the same in a file beside the runner that is no suite" 1 "the suite silences errors" "0 passed, 1 failed"
+printf 'return {}\n' > "$copy/child.lua"
+printf 'vim.cmd("silent! lua error()")\n' > "$copy/helpers/pass.lua"
+runner="$copy/run.sh" runner pass
+expect "and in a file of helpers/ that has the suite's own name" 1 "the suite silences errors" "0 passed, 1 failed"
 runner own_dirs
 expect "a suite has its own directories and a started Neovim" 0 "1 passed, 0 failed, 0 skipped"
 
