@@ -225,6 +225,9 @@ what held them, and whether flash is hooked into.
 Bug reports and questions are welcome as issues. Pull requests are not
 being taken yet.
 
+To read the source, begin at the top of `lua/crease/init.lua`: it says how
+the parts stand to each other.
+
 ## License
 
 MIT

@@ -9,7 +9,7 @@ test: selftest
 # a minute together. Not the whole: `make test` is, before anything is
 # given out.
 quick:
-	@tests/run.sh setup help readme health standin languages ranges rules folds expr claim reread chains toggle sessions caret keys flash_wiring line line_colours line_kept line_diagnostics signs cells drawn foldtext helpers
+	@tests/run.sh setup help readme layout health standin languages ranges rules folds expr claim reread chains toggle sessions caret keys flash_wiring line line_colours line_kept line_diagnostics signs cells drawn foldtext helpers
 
 # the suites that need language servers or parsers (see tests/bench.lua)
 test-bench:
