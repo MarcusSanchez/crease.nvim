@@ -754,6 +754,43 @@ lib.run(function(t)
     { closing("v"), closing("i") },
     { { true, 1, { 1 } }, { true, 1, { 1 } } }
   )
+  -- (the server's answer for a text typed in Insert mode comes when
+  -- another window on the file is the current one, which folds by hand
+  -- and has another fold closed at that line: the folds asked about are
+  -- the first window's own, and its caret is on its own fold line)
+  tall(10)
+  on_brace(10)
+  local first = vim.api.nvim_get_current_win()
+  vim.cmd("split")
+  vim.cmd("setlocal foldmethod=manual")
+  vim.cmd("normal! zE")
+  vim.cmd("15,19fold")
+  vim.cmd("wincmd p")
+  press("iZ<Esc>")
+  settled()
+  local answered = false
+  vim.api.nvim_create_autocmd("User", {
+    pattern = "CreaseFolded",
+    once = true,
+    callback = function()
+      answered = true
+    end,
+  })
+  vim.cmd("wincmd p")
+  -- (the answer for the new text: the fold is closed once more, in the first window)
+  vim.wait(2000, function()
+    return answered
+  end, 5)
+  local on = caret.state(first)
+  check("the server's answer come while another window is the current one: the caret on its own window's fold line", {
+    answered,
+    on and on.start .. ".." .. on.stop,
+    vim.api.nvim_win_call(first, function()
+      return vim.fn.foldclosed(11) .. ".." .. vim.fn.foldclosedend(11)
+    end),
+    vim.fn.foldclosed(18) .. ".." .. vim.fn.foldclosedend(18),
+  }, { true, "11..18", "11..18", "15..19" })
+  vim.cmd("close")
   _G.crease_test_note = nil
   vim.keymap.del("n", "v")
   vim.cmd("silent bwipeout!")

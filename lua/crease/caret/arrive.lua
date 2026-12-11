@@ -94,12 +94,19 @@ end
 --- fold line's first character that is no blank, as `_` would put it:
 --- not into the indentation.
 local function caret_at_cursor(win, buf)
-  local lnum = api.nvim_win_get_cursor(win)[1]
-  local start = vim.fn.foldclosed(lnum)
-  if start == -1 or not active(win) then
+  if not active(win) then
     return
   end
-  local stop = vim.fn.foldclosedend(lnum)
+  local lnum = api.nvim_win_get_cursor(win)[1]
+  -- (a window's folds are its own: asked of this one, whichever window
+  -- is the current one by now)
+  local fold = api.nvim_win_call(win, function()
+    return { vim.fn.foldclosed(lnum), vim.fn.foldclosedend(lnum) }
+  end)
+  local start, stop = fold[1], fold[2]
+  if start == -1 then
+    return
+  end
   local cells = cells_of(buf, start, stop)
   if #cells > 0 then
     local at, stands = current_cell(win, buf, start, cells)
