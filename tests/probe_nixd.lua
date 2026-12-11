@@ -1,7 +1,7 @@
 -- nixd in the bench: it attaches to the fixture and folds it the way it
 -- did when the suite that leans on it was written. One that folds
 -- differently fails here, by name, rather than in that suite.
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 vim.lsp.enable("nixd")
 lib.suite({ server = "nixd", dir = "nix", file = "pkgs.nix", timeout = 90000 }, function(t)
   t.check("the plugin is loaded", vim.g.loaded_crease, true)

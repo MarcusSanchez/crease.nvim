@@ -2,7 +2,7 @@
 -- Vim cuts it. Held against Vim itself: each line is carried out as a
 -- search, and what Vim then has for the last pattern is the pattern.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 lib.run(function(t)
   local check = t.check

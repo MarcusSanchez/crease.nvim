@@ -5,8 +5,8 @@
 -- tests/bench.lua). On the stand-in server, which answers what the real
 -- one is known to leave out.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
-local standin = dofile(here .. "/server.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
+local standin = dofile(here .. "/helpers/server.lua")
 local ranges = require("crease.ranges")
 local folds = require("crease.window.folds")
 local languages = require("crease.languages")

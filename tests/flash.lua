@@ -5,7 +5,7 @@
 -- their own. Flash is whatever copy the bench was given (a directory in
 -- CREASE_TEST_RUNTIME); without one the suite is skipped.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 require("crease").setup()
 lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
@@ -15,7 +15,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
     lib.skip("flash.nvim is not on the runtimepath")
   end
   local flash_dir = vim.fn.fnamemodify(found, ":h:h:h")
-  local s = dofile(here .. "/shapes.lua")(t)
+  local s = dofile(here .. "/helpers/shapes.lua")(t)
   local line, caret = require("crease.line"), require("crease.caret")
   local F = require("crease.integrations.flash")
   local sig = {
@@ -200,7 +200,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
     Here, Flash = %q, %q
     vim.o.runtimepath = Flash .. "," .. vim.o.runtimepath
     function Open()
-      local standin = dofile(Here .. "/server.lua")
+      local standin = dofile(Here .. "/helpers/server.lua")
       Server = standin.new()
       Server.ranges = standin.ranges({ { 4, 6 } })
       vim.fn.writefile(%s, "sig.txt")

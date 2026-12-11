@@ -3,9 +3,9 @@
 -- server says, if wanted), and ways to read a row of the screen and what
 -- 'foldtext' is given. (A Neovim with no interface draws nothing until
 -- it is told to.) A suite gets these by
--- `dofile(here .. "/screen.lua")(t, standin)`.
+-- `dofile(here .. "/helpers/screen.lua")(t, standin)`.
 ---@param t tests.Helpers
----@param standin table the stand-in server (tests/server.lua)
+---@param standin table the stand-in server (tests/helpers/server.lua)
 return function(t, standin)
   local check = t.check
   local crease = require("crease")

@@ -1,13 +1,13 @@
 -- Fold shapes in TOML, with treesitter: taplo answers with no ranges,
 -- so treesitter's folds stay.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 require("crease").setup()
 vim.lsp.enable("taplo")
 lib.suite({ server = "taplo", dir = "toml", file = "config.toml", timeout = 90000 }, function(t)
   local check = t.check
-  local s = dofile(here .. "/shapes.lua")(t)
+  local s = dofile(here .. "/helpers/shapes.lua")(t)
   if not vim.treesitter.language.add("toml") then
     lib.skip("no treesitter parser for toml")
   end

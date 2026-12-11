@@ -5,8 +5,8 @@
 -- line is already closed, the fold is the chain they both belong to. On
 -- the stand-in server.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
-local standin = dofile(here .. "/server.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
+local standin = dofile(here .. "/helpers/server.lua")
 lib.run(function(t)
   local check = t.check
   local crease = require("crease")
@@ -541,7 +541,7 @@ lib.run(function(t)
       require("crease").setup({ persist = { enabled = false } })
       function Served(lines, ranges)
         vim.cmd("silent only | silent %%bwipeout!")
-        local standin = dofile(Here .. "/server.lua")
+        local standin = dofile(Here .. "/helpers/server.lua")
         Server = Server or standin.new()
         Server.ranges = standin.ranges(ranges)
         vim.fn.writefile(lines, "served.txt")
@@ -804,7 +804,7 @@ lib.run(function(t)
   check("typed: the server answers again for a text a line longer: the fold of two branches is closed still", {
     chain(three, 2, "zc", 4, "zc", {
       [[
-        Server.ranges = dofile(Here .. "/server.lua").ranges({ { 1, 2 }, { 3, 4 }, { 5, 6 } })
+        Server.ranges = dofile(Here .. "/helpers/server.lua").ranges({ { 1, 2 }, { 3, 4 }, { 5, 6 } })
         Answered(function()
           vim.api.nvim_buf_set_lines(0, 0, 0, false, { "top" })
         end)
@@ -815,7 +815,7 @@ lib.run(function(t)
     -- with it)
     chain(beside, 9, "zc", 2, "zc", 4, "zc", {
       [[
-        Server.ranges = dofile(Here .. "/server.lua").ranges({ { 1, 2 }, { 3, 4 }, { 5, 6 }, { 8, 9 } })
+        Server.ranges = dofile(Here .. "/helpers/server.lua").ranges({ { 1, 2 }, { 3, 4 }, { 5, 6 }, { 8, 9 } })
         Answered(function()
           vim.api.nvim_buf_set_lines(0, 0, 0, false, { "top" })
         end)
@@ -823,7 +823,7 @@ lib.run(function(t)
     }),
     chain(three, 2, "zc", 4, "zc", {
       [[
-        Server.ranges = dofile(Here .. "/server.lua").ranges({ { 0, 1 }, { 4, 5 } })
+        Server.ranges = dofile(Here .. "/helpers/server.lua").ranges({ { 0, 1 }, { 4, 5 } })
         Answered(function()
           vim.api.nvim_buf_set_lines(0, 3, 4, false, { "  y2" })
         end)

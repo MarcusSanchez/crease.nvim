@@ -2,9 +2,9 @@
 -- notices what it is there to notice. Pieces as the builder makes them,
 -- then tampered with one way at a time.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 lib.run(function(t)
-  local pieces = dofile(here .. "/pieces.lua")
+  local pieces = dofile(here .. "/helpers/pieces.lua")
   local line = require("crease.line")
   require("crease").setup()
   vim.cmd.edit(vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h") .. "/helpers.txt")
@@ -61,7 +61,7 @@ lib.run(function(t)
 
   -- the sweep of a file that treesitter folds: a fold on other lines than
   -- treesitter's own is a fault, though it closes as what it is
-  local s = dofile(here .. "/shapes.lua")(t)
+  local s = dofile(here .. "/helpers/shapes.lua")(t)
   vim.cmd.edit(vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h") .. "/helpers.lua")
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { "local function a()", "  if x then", "    y()", "  end", "end" })
   vim.wait(5000, function()

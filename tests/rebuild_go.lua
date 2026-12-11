@@ -4,7 +4,7 @@
 -- after. (tests/rebuild.lua stages the same on the stand-in server, which
 -- answers what it is told to.)
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 local ranges = require("crease.ranges")
 
 require("crease").setup()

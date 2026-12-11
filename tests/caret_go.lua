@@ -1,16 +1,16 @@
 -- The caret on a closed fold: the motions walk the fold line as it is
 -- drawn, and the real cursor follows to the buffer position each
 -- character stands for. On gopls' folds, with the keys of someone who has
--- remapped much (tests/remapped.lua).
+-- remapped much (tests/helpers/remapped.lua).
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 require("crease").setup()
 lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   local check = t.check
-  local s = dofile(here .. "/shapes.lua")(t)
+  local s = dofile(here .. "/helpers/shapes.lua")(t)
   local line, caret = require("crease.line"), require("crease.caret")
-  dofile(here .. "/remapped.lua")()
+  dofile(here .. "/helpers/remapped.lua")()
   vim.fn.writefile({
     "package main",
     "",

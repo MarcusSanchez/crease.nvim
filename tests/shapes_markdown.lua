@@ -1,13 +1,13 @@
 -- Fold shapes in Markdown, with treesitter: a section folds under its
 -- heading, a code fence through its closing fence.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 require("crease").setup()
 vim.lsp.enable("marksman")
 lib.suite({ server = "marksman", dir = "markdown", file = "README.md", timeout = 90000 }, function(t)
   local check = t.check
-  local s = dofile(here .. "/shapes.lua")(t)
+  local s = dofile(here .. "/helpers/shapes.lua")(t)
   if not vim.treesitter.language.add("markdown") then
     lib.skip("no treesitter parser for markdown")
   end

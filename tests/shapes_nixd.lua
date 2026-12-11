@@ -3,13 +3,13 @@
 -- one. The shapes read as they do with no server folding the file. With
 -- a parser for Nix or with none: the folds are the server's.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 require("crease").setup()
 vim.lsp.enable("nixd")
 lib.suite({ server = "nixd", dir = "nix", file = "pkgs.nix", timeout = 90000 }, function(t)
   local check = t.check
-  local s = dofile(here .. "/shapes.lua")(t)
+  local s = dofile(here .. "/helpers/shapes.lua")(t)
   check("folds come from nixd", s.ranges(60000), true)
   check("the fold expression is the plugin's", vim.wo.foldexpr, "v:lua.require'crease'.foldexpr()")
 

@@ -2,14 +2,14 @@
 -- block comment's ` */` among them, and folds no run of `#include` lines
 -- and no preprocessor conditional. Those two are treesitter's to add.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 local ranges = require("crease.ranges")
 
 require("crease").setup()
 vim.lsp.enable("clangd")
 lib.suite({ server = "clangd", dir = "c", file = "main.c", timeout = 90000 }, function(t)
   local check = t.check
-  local s = dofile(here .. "/shapes.lua")(t)
+  local s = dofile(here .. "/helpers/shapes.lua")(t)
   -- (the regions the server leaves out are treesitter's to add, and what
   -- a fold line goes on with is asked of the syntax tree: these are the
   -- shapes with clangd and a parser both)

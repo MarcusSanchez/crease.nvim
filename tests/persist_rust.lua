@@ -2,7 +2,7 @@
 -- rust-analyzer answers seconds after the file is shown, and a fold of its
 -- own (a wrapped signature) has nothing to close until then.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 lib.suite({ dir = "rust" }, function(t)
   local check = t.check

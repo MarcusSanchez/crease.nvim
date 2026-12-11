@@ -3,8 +3,8 @@
 -- it was run from. (What it says of setup(), of a session, of the keys,
 -- of flash and of errors kept is in the suites of those.)
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
-local standin = dofile(here .. "/server.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
+local standin = dofile(here .. "/helpers/server.lua")
 lib.run(function(t)
   local check = t.check
   local crease = require("crease")
@@ -477,7 +477,7 @@ lib.run(function(t)
         if foldopen then
           vim.opt.foldopen:append(foldopen)
         end
-        local standin = dofile(Here .. "/server.lua")
+        local standin = dofile(Here .. "/helpers/server.lua")
         Server = Server or standin.new()
         Server.ranges = standin.ranges({ { 1, 4 } })
         vim.fn.writefile({ "top", "block {", "  one", "  needle", "  two", "}", "bottom" }, "served.txt")

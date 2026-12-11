@@ -2,7 +2,7 @@
 -- it did when the suites that lean on it were written. One that folds
 -- differently fails here, by name, rather than in every suite built on
 -- its answers.
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 vim.lsp.enable("buf_ls")
 lib.suite({ server = "buf_ls", dir = "proto", file = "acme/v1/shapes.proto", timeout = 90000 }, function(t)
   t.check("the plugin is loaded", vim.g.loaded_crease, true)

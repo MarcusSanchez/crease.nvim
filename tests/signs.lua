@@ -3,10 +3,10 @@
 -- would show it on the diagnostic's own: by window, put right when Vim is
 -- idle and when a diagnostic changes.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
-local standin = dofile(here .. "/server.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
+local standin = dofile(here .. "/helpers/server.lua")
 lib.run(function(t)
-  local s = dofile(here .. "/screen.lua")(t, standin)
+  local s = dofile(here .. "/helpers/screen.lua")(t, standin)
   local check, folded, line = s.check, s.folded, s.line
   local api = vim.api
   local severity = vim.diagnostic.severity

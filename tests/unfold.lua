@@ -4,11 +4,11 @@
 -- cursor is in, which close as it leaves them. Keys are typed into a
 -- session of its own; the folds are read as Vim has them.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 lib.run(function(t)
   local check = t.check
-  local with = dofile(here .. "/unfold_session.lua").open(lib, here)
+  local with = dofile(here .. "/helpers/unfold_session.lua").open(lib, here)
   local session, typed, fresh, sought = with.session, with.typed, with.fresh, with.sought
   local all = "3..7 5..6 9..11 13..14"
 
@@ -976,7 +976,7 @@ lib.run(function(t)
     vim.cmd("silent only | silent %bwipeout!")
     vim.cmd("nohlsearch")
     require("crease").setup({ persist = { enabled = false } })
-    local standin = dofile(Here .. "/server.lua")
+    local standin = dofile(Here .. "/helpers/server.lua")
     Server = Server or standin.new()
     Server.ranges = standin.ranges({ { 1, 5 }, { 3, 4 }, { 7, 9 } })
     vim.fn.writefile({ "top", "fn one {", "  a", "  if x {", "    vim here", "  }", "}", "fn two {", "  b", "  c", "}", "vim" }, "served.txt")

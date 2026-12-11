@@ -2,7 +2,7 @@
 -- answers with nothing, as when the suite that leans on that was written.
 -- A TOML file is folded by treesitter. A taplo that begins to give ranges
 -- fails here, by name.
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 require("crease").setup()
 vim.lsp.enable("taplo")
 lib.suite({ server = "taplo", dir = "toml", file = "config.toml", timeout = 90000 }, function(t)

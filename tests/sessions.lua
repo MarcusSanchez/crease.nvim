@@ -5,7 +5,7 @@
 -- folds kept by their text, what a session closed is opened and the folds
 -- kept are closed; :checkhealth says which it is.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 lib.run(function(t)
   local check = t.check

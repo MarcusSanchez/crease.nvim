@@ -2,7 +2,7 @@
 -- as when the suite that leans on that was written. A nix file is
 -- folded by treesitter, with a server beside it that has nothing to add.
 -- One that begins to fold fails here, by name.
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 require("crease").setup()
 vim.lsp.enable("nil_ls")
 lib.suite({ server = "nil_ls", dir = "nix", file = "pkgs.nix", timeout = 90000 }, function(t)

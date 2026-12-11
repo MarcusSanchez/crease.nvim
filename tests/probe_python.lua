@@ -3,7 +3,7 @@
 -- folded by the regions the plugin reads from its syntax tree, with a
 -- server beside it that has nothing to add. One that begins to fold
 -- fails here, by name.
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 require("crease").setup()
 vim.lsp.enable("ruff")
 lib.suite({ server = "ruff", dir = "python", file = "main.py", timeout = 90000 }, function(t)

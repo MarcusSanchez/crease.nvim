@@ -1,7 +1,7 @@
 -- What the suites of the fold line's text share: a file of given lines,
 -- its fold line as chunks (each checked against the buffer as it is
 -- built) and as text, and one chunk found by its text. A suite gets these
--- by `dofile(here .. "/line_helpers.lua")(t)`.
+-- by `dofile(here .. "/helpers/line_helpers.lua")(t)`.
 ---@param t tests.Helpers
 return function(t)
   local line = require("crease.line")

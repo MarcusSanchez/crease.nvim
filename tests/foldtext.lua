@@ -1,10 +1,10 @@
 -- Which windows draw their folds the plugin's way: the 'foldtext' option
 -- taken with the folds and given back with them, and the switches.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
-local standin = dofile(here .. "/server.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
+local standin = dofile(here .. "/helpers/server.lua")
 lib.run(function(t)
-  local s = dofile(here .. "/screen.lua")(t, standin)
+  local s = dofile(here .. "/helpers/screen.lua")(t, standin)
   local check, crease, line, ours, vims = s.check, s.crease, s.line, s.ours, s.vims
   local dir, path, file, row, given = s.dir, s.path, s.file, s.row, s.given
 

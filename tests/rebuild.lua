@@ -4,8 +4,8 @@
 -- nothing else closes, and all of it waits while someone is typing. On the
 -- stand-in server, so that the answer comes when the suite says.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
-local standin = dofile(here .. "/server.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
+local standin = dofile(here .. "/helpers/server.lua")
 lib.run(function(t)
   local check = t.check
   local ranges = require("crease.ranges")

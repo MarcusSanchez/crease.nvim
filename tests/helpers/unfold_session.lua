@@ -2,7 +2,7 @@
 -- they read it with: a Neovim of its own, the folds read as Vim has them.
 local M = {}
 
----@param lib table tests/lib.lua
+---@param lib table tests/helpers/lib.lua
 ---@param here string the directory of the suites
 function M.open(lib, here)
   local session = lib.child({
@@ -123,7 +123,7 @@ function M.open(lib, here)
         for _, r in ipairs(Rows) do
           rows[#rows + 1] = { r[1] + by, r[2] + by }
         end
-        return dofile(Here .. "/server.lua").ranges(rows)
+        return dofile(Here .. "/helpers/server.lua").ranges(rows)
       end
       -- Change the text and wait until the server has been asked about
       -- it and its answer is in. (Keys are typed before this is called,
@@ -156,7 +156,7 @@ function M.open(lib, here)
           return false
         end)
         Servers = Servers + 1
-        Server = dofile(Here .. "/server.lua").new("again" .. Servers)
+        Server = dofile(Here .. "/helpers/server.lua").new("again" .. Servers)
         Server.ranges = ranges
         Server.attach(buf)
         vim.wait(2000, function()
@@ -173,7 +173,7 @@ function M.open(lib, here)
         vim.fn.setreg("/", "")
         vim.o.ignorecase, vim.o.smartcase, vim.o.hlsearch = true, false, true
         require("crease").setup(vim.tbl_deep_extend("force", { persist = { enabled = false } }, opts or {}))
-        local standin = dofile(Here .. "/server.lua")
+        local standin = dofile(Here .. "/helpers/server.lua")
         Server = Server or standin.new()
         Server.ranges = Moved(0)
         Server.held = held or false

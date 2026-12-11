@@ -1,7 +1,7 @@
 -- Server folds in a real buffer: what gopls answers for the Go fixture
 -- becomes the folds Vim holds, the imports close, a toggle folds and
 -- unfolds, and an edit is followed.
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 local ranges = require("crease.ranges")
 local folds = require("crease.window.folds")
 

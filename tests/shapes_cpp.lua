@@ -1,14 +1,14 @@
 -- Fold shapes in C++, with clangd: namespaces, a class template, a
 -- lambda, try and catch, brace initialisers.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 local ranges = require("crease.ranges")
 
 require("crease").setup()
 vim.lsp.enable("clangd")
 lib.suite({ server = "clangd", dir = "cpp", file = "main.cpp", timeout = 90000 }, function(t)
   local check = t.check
-  local s = dofile(here .. "/shapes.lua")(t)
+  local s = dofile(here .. "/helpers/shapes.lua")(t)
   -- (the run of `#include` lines is treesitter's to add, and what a fold
   -- line goes on with is asked of the syntax tree: these are the shapes
   -- with clangd and a parser both)

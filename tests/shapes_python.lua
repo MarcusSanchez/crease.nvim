@@ -4,14 +4,14 @@
 -- keeps its brackets, a block ends with no closer, and each branch of an
 -- if, a try or a loop is a region by itself.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 local ranges = require("crease.ranges")
 
 require("crease").setup()
 vim.lsp.enable("ruff")
 lib.suite({ server = "ruff", dir = "python", file = "main.py", timeout = 90000 }, function(t)
   local check = t.check
-  local s = dofile(here .. "/shapes.lua")(t)
+  local s = dofile(here .. "/helpers/shapes.lua")(t)
   if not vim.treesitter.language.add("python") then
     lib.skip("no treesitter parser for python")
   end

@@ -111,10 +111,11 @@ passed=0 failed=0 skipped=0
 # would pass over it. `silent` hides what a command says and nothing
 # else; an error a command may rightly end in is caught by name.
 silences='(^|[^[:alnum:]_])sil(e|en|ent)?!|emsg_silent'
-# (looked for in the suite's file and in every file here that is no suite:
-# the library, the stand-in server, the helpers the suites load)
+# (looked for in the suite's file and in every file that is no suite: the
+# bench's init here, and in helpers/ the library, the stand-in server and
+# what else the suites load)
 helpers=()
-for file in "$here"/*.lua; do
+for file in "$here"/*.lua "$here"/helpers/*.lua; do
   name=${file##*/}
   [[ " $plain $bench " == *" ${name%.lua} "* ]] || helpers+=("$file")
 done

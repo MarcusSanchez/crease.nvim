@@ -2,7 +2,7 @@
 -- fold apart and together, a match, a literal, and the branches of an
 -- if / else if / else, which fold as they do in Go.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 local crease = require("crease")
 local ranges = require("crease.ranges")
 local folds = require("crease.window.folds")

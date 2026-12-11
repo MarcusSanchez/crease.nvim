@@ -3,8 +3,8 @@
 -- folds, among which a fold kept may find nothing to close. Staged on the
 -- stand-in server.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
-local standin = dofile(here .. "/server.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
+local standin = dofile(here .. "/helpers/server.lua")
 lib.run(function(t)
   local check = t.check
   local ranges = require("crease.ranges")

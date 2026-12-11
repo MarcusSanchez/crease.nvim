@@ -2,7 +2,7 @@
 -- parser, the buffer is highlighted and the folds query runs. A language
 -- whose parser is not installed is skipped (CREASE_TEST_RUNTIME, see
 -- tests/bench.lua); Lua and Markdown come with Neovim.
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 local languages = {
   -- filetype, parser, a few lines, where a keyword starts (0-based), and
   -- what its highlight is called

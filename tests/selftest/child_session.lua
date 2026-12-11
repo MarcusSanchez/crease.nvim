@@ -3,7 +3,7 @@
 -- word of the child's own: the suite passes. (A Neovim that keeps no
 -- such announcement is made to: one of that very shape is said as the
 -- child starts.)
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*/[^/]*$") .. "/helpers/lib.lua")
 lib.run(function(t)
   local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")
   vim.fn.writefile({ "one", "two" }, dir .. "/named.txt")

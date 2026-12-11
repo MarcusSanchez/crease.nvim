@@ -3,13 +3,13 @@
 -- the case in which a chain's fold must stop at its own `}` and not run
 -- on to the outer `} else {`.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 require("crease").setup()
 vim.lsp.enable("zls")
 lib.suite({ server = "zls", dir = "zig", file = "src/main.zig", timeout = 90000 }, function(t)
   local check = t.check
-  local s = dofile(here .. "/shapes.lua")(t)
+  local s = dofile(here .. "/helpers/shapes.lua")(t)
   -- (what a fold line goes on with after a bracket is asked of the syntax
   -- tree: these are the shapes with zls and a parser both)
   if not vim.treesitter.language.add("zig") then

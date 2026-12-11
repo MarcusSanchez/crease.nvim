@@ -1,6 +1,6 @@
 -- sources.lsp = false: a server that would fold the buffer is attached,
 -- and is never asked.
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 local ranges = require("crease.ranges")
 
 require("crease").setup({ sources = { lsp = false } })

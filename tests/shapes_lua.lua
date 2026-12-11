@@ -2,13 +2,13 @@
 -- function stops a line short of its `end`, a branch a line short of
 -- the `elseif`, `else` or `end` that ends it; and the usual brackets.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 require("crease").setup()
 vim.lsp.enable("lua_ls")
 lib.suite({ server = "lua_ls", dir = "lua", file = "main.lua", timeout = 90000 }, function(t)
   local check = t.check
-  local s = dofile(here .. "/shapes.lua")(t)
+  local s = dofile(here .. "/helpers/shapes.lua")(t)
   -- (what a fold line goes on with is asked of the syntax tree where no
   -- fold says: these are the shapes with the server and a parser both)
   if not vim.treesitter.language.add("lua") then

@@ -2,7 +2,7 @@
 -- theirs: setup() in the init or called late, buffers shown before it,
 -- sessions from before the plugin, and the windows that are to be left
 -- alone.
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 lib.run(function(t)
   local check = t.check
   local ours = require("crease.window.options").foldexpr

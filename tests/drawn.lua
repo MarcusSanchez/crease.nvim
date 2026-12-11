@@ -2,10 +2,10 @@
 -- its colours and its scroll against the same line open, the caret and
 -- the labels through the hooks, and what is drawn when it fails.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
-local standin = dofile(here .. "/server.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
+local standin = dofile(here .. "/helpers/server.lua")
 lib.run(function(t)
-  local s = dofile(here .. "/screen.lua")(t, standin)
+  local s = dofile(here .. "/helpers/screen.lua")(t, standin)
   local check, crease, line, guard, ours = s.check, s.crease, s.line, s.guard, s.ours
   local file, folded, leave, fill, row = s.file, s.folded, s.leave, s.fill, s.row
   local whole, given, alike, scrolled, pieces = s.whole, s.given, s.alike, s.scrolled, s.pieces

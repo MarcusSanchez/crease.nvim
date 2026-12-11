@@ -1,6 +1,6 @@
 -- the same child, which says something of its own as it starts: that
 -- counts, the file's announcement beside it or not
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*/[^/]*$") .. "/helpers/lib.lua")
 lib.run(function(t)
   local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")
   vim.fn.writefile({ "one", "two" }, dir .. "/named.txt")

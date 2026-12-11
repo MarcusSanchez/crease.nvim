@@ -4,7 +4,7 @@
 -- already, and that a key through its mapping is the key itself where
 -- the caret has no part.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 lib.run(function(t)
   local check = t.check

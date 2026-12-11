@@ -2,7 +2,7 @@
 -- fold levels come some time after the file is shown, and its first passes
 -- can rebuild the window's folds, opening what was closed in between.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 lib.run(function(t)
   local check = t.check

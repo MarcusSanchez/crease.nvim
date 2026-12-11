@@ -1,7 +1,7 @@
 -- What setup() does to Vim's fold options, and the fold expression where
 -- no language server folds: treesitter's levels, else indentation, as the
 -- `sources` option allows; and an error inside it kept instead of lost.
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 lib.run(function(t)
   local crease = require("crease")
   local folds = require("crease.window.folds")

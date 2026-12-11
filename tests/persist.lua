@@ -2,7 +2,7 @@
 -- session here is a Neovim of its own, started on the file the way someone
 -- starts theirs; they share this suite's state directory.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 lib.run(function(t)
   local check = t.check

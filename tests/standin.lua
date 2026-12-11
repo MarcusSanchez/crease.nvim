@@ -1,8 +1,8 @@
 -- The suites' own tools, checked before anything leans on them: the
--- stand-in language server (tests/server.lua) and the child Neovim
+-- stand-in language server (tests/helpers/server.lua) and the child Neovim
 -- (lib.child).
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
-local standin = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/server.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
+local standin = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/server.lua")
 lib.run(function(t)
   local check = t.check
   local folding = "textDocument/foldingRange"
@@ -370,7 +370,7 @@ lib.run(function(t)
       })
       _G.server = dofile(%q).new("startup")
       _G.server.enable({ "go" })
-    ]]):format(here .. "/server.lua"),
+    ]]):format(here .. "/helpers/server.lua"),
   })
   child.lua("vim.wait(2000, function() return #vim.lsp.get_clients({ bufnr = 0 }) == 1 end, 5)")
   -- (the server attaches after Neovim has started, as a real one does: its

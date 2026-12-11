@@ -2,12 +2,12 @@
 -- closed fold opens it for the visit only. On a file folded by
 -- indentation, through the keys of the fixture.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 lib.run(function(t)
   local check = t.check
   require("crease").setup()
-  dofile(here .. "/remapped.lua")()
+  dofile(here .. "/helpers/remapped.lua")()
   vim.o.shiftwidth = 4 -- (the file's indent; Vim's own value is 8, and nothing would fold)
   -- (the visit is what a search does where its matches are not
   -- highlighted: with 'hlsearch' on, the folds of every match are open
@@ -160,7 +160,7 @@ lib.run(function(t)
   -- A visit outlives the server's first answer: the folds are built anew
   -- then, and what counts as closed is closed again, the visited fold with
   -- it. It is opened again under the cursor.
-  local standin = dofile(here .. "/server.lua")
+  local standin = dofile(here .. "/helpers/server.lua")
   local server = standin.new()
   server.ranges = standin.ranges({ { 1, 4 }, { 2, 3 }, { 9, 10 } })
   server.held = true

@@ -1,6 +1,6 @@
 -- The README held to the code: the defaults it prints, the examples it
 -- gives, the keys and the help tags it names.
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 lib.run(function(t)
   local check = t.check
   local root = vim.env.CREASE_ROOT

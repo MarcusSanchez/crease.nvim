@@ -2,7 +2,7 @@
 -- as when the suite that leans on that was written. A shell script is
 -- folded by treesitter, with a server beside it that has nothing to add.
 -- One that begins to fold fails here, by name.
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 require("crease").setup()
 vim.lsp.enable("bashls")
 lib.suite({ server = "bashls", dir = "sh", file = "script.sh", timeout = 90000 }, function(t)

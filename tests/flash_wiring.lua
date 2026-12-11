@@ -4,7 +4,7 @@
 -- switched off every hook is flash's own again. (Flash itself is another
 -- suite's.)
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 lib.run(function(t)
   local check = t.check

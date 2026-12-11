@@ -4,7 +4,7 @@
 -- `}, log)`), wrapped parameters keep their `) -> R {` and the body folds
 -- with the whole function, `} else {` stays visible with the else branch its
 -- own fold. No server needed.
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 local N = require("crease.ranges").normalise
 local crossing = {} -- folds that cross, of every answer normalised here
 local function shapes(ranges, lines, filetype)

@@ -1,4 +1,4 @@
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*/[^/]*$") .. "/helpers/lib.lua")
 lib.run(function(t)
   local function mine(path)
     return path:find("/own_dirs/xdg/", 1, true) ~= nil

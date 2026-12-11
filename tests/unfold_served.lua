@@ -4,11 +4,11 @@
 -- Keys are typed into a session of its own; the folds are read as Vim
 -- has them.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 lib.run(function(t)
   local check = t.check
-  local with = dofile(here .. "/unfold_session.lua").open(lib, here)
+  local with = dofile(here .. "/helpers/unfold_session.lua").open(lib, here)
   local session, typed, fresh, sought = with.session, with.typed, with.fresh, with.sought
   -- a file where two folds share a line (the chain of an if and its
   -- else). A branch open beside a closed one has the line they share
@@ -452,7 +452,7 @@ lib.run(function(t)
     for i = 1, #Rows - 2 do
       rows[i] = { Rows[i][1] + 1, Rows[i][2] + 1 }
     end
-    Server.ranges = dofile(Here .. "/server.lua").ranges(rows)
+    Server.ranges = dofile(Here .. "/helpers/server.lua").ranges(rows)
     Answered(function()
       vim.api.nvim_buf_set_lines(0, 0, 0, false, { "new" })
     end)
@@ -476,7 +476,7 @@ lib.run(function(t)
   typed("/vim<CR>")
   session.lua([[
     Server.ranges =
-      dofile(Here .. "/server.lua").ranges({ { 1, 12 }, { 2, 3 }, { 4, 8 }, { 5, 6 }, { 9, 10 }, { 14, 15 }, { 17, 22 } })
+      dofile(Here .. "/helpers/server.lua").ranges({ { 1, 12 }, { 2, 3 }, { 4, 8 }, { 5, 6 }, { 9, 10 }, { 14, 15 }, { 17, 22 } })
     Answered(function()
       vim.api.nvim_buf_set_lines(0, 24, 25, false, { "end all" })
     end)
@@ -502,7 +502,7 @@ lib.run(function(t)
   chain()
   typed("/vim<CR>")
   session.lua([[
-    Server.ranges = dofile(Here .. "/server.lua").ranges({
+    Server.ranges = dofile(Here .. "/helpers/server.lua").ranges({
       { 1, 13 },
       { 2, 4 },
       { 5, 9 },
@@ -542,7 +542,7 @@ lib.run(function(t)
   typed("/vim<CR>", "gg")
   session.lua([[
     Server.ranges =
-      dofile(Here .. "/server.lua").ranges({ { 1, 12 }, { 2, 3 }, { 5, 6 }, { 14, 15 }, { 17, 22 }, { 18, 19 }, { 20, 21 } })
+      dofile(Here .. "/helpers/server.lua").ranges({ { 1, 12 }, { 2, 3 }, { 5, 6 }, { 14, 15 }, { 17, 22 }, { 18, 19 }, { 20, 21 } })
     Answered(function()
       vim.api.nvim_buf_set_lines(0, 24, 25, false, { "end all" })
     end)
@@ -567,7 +567,7 @@ lib.run(function(t)
   typed("/vim<CR>")
   session.lua([[
     Server.ranges =
-      dofile(Here .. "/server.lua").ranges({ { 1, 12 }, { 2, 3 }, { 5, 6 }, { 14, 15 }, { 17, 22 }, { 18, 19 }, { 20, 21 } })
+      dofile(Here .. "/helpers/server.lua").ranges({ { 1, 12 }, { 2, 3 }, { 5, 6 }, { 14, 15 }, { 17, 22 }, { 18, 19 }, { 20, 21 } })
     Answered(function()
       vim.api.nvim_buf_set_lines(0, 24, 25, false, { "end all" })
     end)
@@ -591,7 +591,7 @@ lib.run(function(t)
   typed("/vim<CR>")
   session.lua([[
     Server.ranges =
-      dofile(Here .. "/server.lua").ranges({ { 1, 12 }, { 2, 3 }, { 4, 8 }, { 5, 6 }, { 9, 10 }, { 14, 15 }, { 17, 22 } })
+      dofile(Here .. "/helpers/server.lua").ranges({ { 1, 12 }, { 2, 3 }, { 4, 8 }, { 5, 6 }, { 9, 10 }, { 14, 15 }, { 17, 22 } })
     Answered(function()
       vim.api.nvim_buf_set_lines(0, 12, 13, false, { "  after all" })
     end)
@@ -707,7 +707,7 @@ lib.run(function(t)
       vim.cmd("nohlsearch")
       vim.fn.setreg("/", "")
       require("crease").setup({ persist = { enabled = false } })
-      local standin = dofile(Here .. "/server.lua")
+      local standin = dofile(Here .. "/helpers/server.lua")
       Server = Server or standin.new()
       Server.ranges = standin.ranges(rows)
       Server.held = true

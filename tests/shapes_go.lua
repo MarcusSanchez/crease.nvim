@@ -1,12 +1,12 @@
 -- Fold shapes in Go, with gopls: which lines a fold takes, closing bracket
 -- and all, and what it reads as closed.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 require("crease").setup()
 lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   local check = t.check
-  local s = dofile(here .. "/shapes.lua")(t)
+  local s = dofile(here .. "/helpers/shapes.lua")(t)
   -- (what a fold line goes on with after a bracket is asked of the syntax
   -- tree: these are the shapes with gopls and a parser both)
   if not vim.treesitter.language.add("go") then

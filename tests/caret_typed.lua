@@ -6,11 +6,11 @@
 -- own: what the plugin does when Vim is idle between two keys is part
 -- of what is checked.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 lib.run(function(t)
   local check = t.check
-  local with = dofile(here .. "/unfold_session.lua").open(lib, here)
+  local with = dofile(here .. "/helpers/unfold_session.lua").open(lib, here)
   local session, typed = with.session, with.typed
   session.lua([[
     vim.opt.whichwrap:append("h")
@@ -33,7 +33,7 @@ lib.run(function(t)
     function Served(lines, rows, name)
       vim.cmd("silent only | silent %bwipeout!")
       require("crease").setup({ persist = { enabled = false } })
-      local standin = dofile(Here .. "/server.lua")
+      local standin = dofile(Here .. "/helpers/server.lua")
       Server = Server or standin.new()
       Server.ranges = standin.ranges(rows)
       Server.held = false

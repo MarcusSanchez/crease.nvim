@@ -2,7 +2,7 @@
 -- cursor is hidden while it shows, and whether a word motion that crosses
 -- a fold's dots opens the fold. On a file folded by indentation.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 lib.run(function(t)
   local check = t.check
@@ -84,7 +84,7 @@ lib.run(function(t)
   -- or passes the fold by: as the motion says, or as the option says where
   -- the motion says nothing. On a fold with text after its dots (a
   -- server's: a wrapped signature), from the word before them.
-  local standin = dofile(here .. "/server.lua")
+  local standin = dofile(here .. "/helpers/server.lua")
   local server = standin.new()
   server.ranges = standin.ranges({ { 0, 2 }, { 3, 4 } })
   vim.filetype.add({ extension = { sfx = "standinft" } })
@@ -2282,7 +2282,7 @@ lib.run(function(t)
         return Fold_text(...)
       end
     ]],
-    here .. "/server.lua"
+    here .. "/helpers/server.lua"
   )
   local closed = keyed.lua([[
     local closed = {}

@@ -3,7 +3,7 @@
 -- the stand-in server, with every order and every pair of lines, is
 -- tests/toggle.lua.)
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 local crease = require("crease")
 local ranges = require("crease.ranges")
 local folds = require("crease.window.folds")

@@ -2,12 +2,12 @@
 -- treesitter (Lua, C, a language inside another), from Vim's own syntax,
 -- from extmarks. With the parsers that come with Neovim.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
-local standin = dofile(here .. "/server.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
+local standin = dofile(here .. "/helpers/server.lua")
 lib.run(function(t)
   local check = t.check
   local line = require("crease.line")
-  local helpers = dofile(here .. "/line_helpers.lua")(t)
+  local helpers = dofile(here .. "/helpers/line_helpers.lua")(t)
   local file, chunks, reads, piece = helpers.file, helpers.chunks, helpers.reads, helpers.piece
   local unsound = helpers.unsound
 

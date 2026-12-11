@@ -1,12 +1,12 @@
 -- Fold shapes in Nix, with treesitter: nil gives no folds.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 require("crease").setup()
 vim.lsp.enable("nil_ls")
 lib.suite({ server = "nil_ls", dir = "nix", file = "pkgs.nix", timeout = 90000 }, function(t)
   local check = t.check
-  local s = dofile(here .. "/shapes.lua")(t)
+  local s = dofile(here .. "/helpers/shapes.lua")(t)
   if not vim.treesitter.language.add("nix") then
     lib.skip("no treesitter parser for nix")
   end

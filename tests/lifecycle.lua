@@ -4,8 +4,8 @@
 -- reload, detach, and Neovims started with the server there before the
 -- plugin or the plugin before the server.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
-local standin = dofile(here .. "/server.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
+local standin = dofile(here .. "/helpers/server.lua")
 lib.run(function(t)
   local check = t.check
   local ranges = require("crease.ranges")
@@ -823,7 +823,7 @@ lib.run(function(t)
     _G.server = dofile(%q).new()
     _G.server.ranges = dofile(%q).ranges({ { 0, 1 }, { 4, 7 }, { 5, 6 } })
     _G.server.enable({ "standinft" })
-  ]]):format(here .. "/server.lua", here .. "/server.lua")
+  ]]):format(here .. "/helpers/server.lua", here .. "/helpers/server.lua")
   local held = [[
     vim.wait(2000, function()
       return require("crease.ranges").has(0)

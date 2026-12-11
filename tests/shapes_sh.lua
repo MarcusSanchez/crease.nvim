@@ -1,14 +1,14 @@
 -- Fold shapes in a shell script, with treesitter: bash-language-server
 -- gives no folds. `fi`, `done` and `esac` close the fold line.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 local ranges = require("crease.ranges")
 
 require("crease").setup()
 vim.lsp.enable("bashls")
 lib.suite({ server = "bashls", dir = "sh", file = "script.sh", timeout = 90000 }, function(t)
   local check = t.check
-  local s = dofile(here .. "/shapes.lua")(t)
+  local s = dofile(here .. "/helpers/shapes.lua")(t)
   if not vim.treesitter.language.add("bash") then
     lib.skip("no treesitter parser for bash")
   end

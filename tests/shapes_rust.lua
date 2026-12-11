@@ -1,12 +1,12 @@
 -- Fold shapes in Rust, with rust-analyzer: a fold hides its closing
 -- bracket, and wrapped parameters keep their `) -> R {`.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 require("crease").setup()
 lib.suite({ server = "rust_analyzer", dir = "rust", file = "src/lib.rs", timeout = 120000 }, function(t)
   local check = t.check
-  local s = dofile(here .. "/shapes.lua")(t)
+  local s = dofile(here .. "/helpers/shapes.lua")(t)
   -- (what a fold line goes on with after a bracket is asked of the syntax
   -- tree: these are the shapes with rust-analyzer and a parser both)
   if not vim.treesitter.language.add("rust") then

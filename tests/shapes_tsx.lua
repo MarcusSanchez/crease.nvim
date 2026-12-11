@@ -2,14 +2,14 @@
 -- tag, a wrapped opening tag through its `/>` or `>`, a class through its
 -- brace; each fold line shows the closer.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 local ranges = require("crease.ranges")
 
 require("crease").setup()
 vim.lsp.enable("vtsls")
 lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 }, function(t)
   local check = t.check
-  local s = dofile(here .. "/shapes.lua")(t)
+  local s = dofile(here .. "/helpers/shapes.lua")(t)
   -- (the elements the server leaves out are treesitter's to add, and what
   -- a fold line goes on with is asked of the syntax tree: these are the
   -- shapes with vtsls and a parser both)

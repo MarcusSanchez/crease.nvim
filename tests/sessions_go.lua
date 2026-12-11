@@ -3,7 +3,7 @@
 -- session is loaded that line is in another fold, gopls having yet to
 -- answer. What is closed in the end is what was closed.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 lib.suite({ dir = "go" }, function(t)
   local check = t.check

@@ -1,7 +1,7 @@
 -- rust-analyzer while it loads its workspace again: of a file opened just
 -- then it says null, no folds and no error, and has them a moment later.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 local ranges = require("crease.ranges")
 
 require("crease").setup()

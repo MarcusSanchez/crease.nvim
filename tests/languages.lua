@@ -1,6 +1,6 @@
 -- crease.languages: what each filetype is known by.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 lib.run(function(t)
   local keywords = require("crease.languages").keywords
   local function words(set)
@@ -105,7 +105,7 @@ lib.run(function(t)
   -- a language of the user's: the same tables, given to setup() by filetype
   local crease = require("crease")
   local normalise = require("crease.ranges.normalise")
-  local helpers = dofile(here .. "/line_helpers.lua")(t)
+  local helpers = dofile(here .. "/helpers/line_helpers.lua")(t)
   local fish = {
     keywords = {
       open = { "function", "if", "for", "while", "switch", "begin" },
@@ -315,7 +315,7 @@ lib.run(function(t)
   -- a real language given by the user, on a Neovim as it comes: Vim script
   -- is folded by treesitter (its parser comes with Neovim), and nothing is
   -- built in of its words
-  local s = dofile(here .. "/shapes.lua")(t)
+  local s = dofile(here .. "/helpers/shapes.lua")(t)
   local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")
   local script = {
     "function! Greet(name) abort", -- 1

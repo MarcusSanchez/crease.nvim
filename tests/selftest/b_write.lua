@@ -1,4 +1,4 @@
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*/[^/]*$") .. "/helpers/lib.lua")
 lib.suite({ dir = "go", file = "main.go" }, function(t)
   vim.api.nvim_buf_set_lines(0, 0, 1, false, { "// changed by b_write" })
   vim.cmd("silent write")

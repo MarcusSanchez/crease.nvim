@@ -2,7 +2,7 @@
 -- fixture the way it did when the suites that lean on it were written. A
 -- zls that folds differently fails here, by name, rather than in every
 -- suite built on its answers.
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 vim.lsp.enable("zls")
 lib.suite({ server = "zls", dir = "zig", file = "src/main.zig", timeout = 90000 }, function(t)
   t.check("the plugin is loaded", vim.g.loaded_crease, true)

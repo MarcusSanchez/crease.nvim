@@ -1,6 +1,6 @@
 -- What the suites of fold shapes share: fold where a line is, and say
 -- which lines closed and what the closed fold reads as. A suite gets
--- these by `dofile(here .. "/shapes.lua")(t)`.
+-- these by `dofile(here .. "/helpers/shapes.lua")(t)`.
 ---@param t tests.Helpers
 return function(t)
   local crease = require("crease")

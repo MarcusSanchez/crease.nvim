@@ -1,7 +1,7 @@
 -- A file changed on disk and read again, with a real server: what was
 -- closed is closed again among rust-analyzer's folds of the new text.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 local crease = require("crease")
 local ranges = require("crease.ranges")
 local folds = require("crease.window.folds")

@@ -2,10 +2,10 @@
 -- again as long as both stand: when it is, and everything that has it
 -- built anew.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
-local standin = dofile(here .. "/server.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
+local standin = dofile(here .. "/helpers/server.lua")
 lib.run(function(t)
-  local s = dofile(here .. "/screen.lua")(t, standin)
+  local s = dofile(here .. "/helpers/screen.lua")(t, standin)
   local check, crease, line, file, folded = s.check, s.crease, s.line, s.file, s.folded
 
   --- The fold line of the lines, built: how many times a line of the

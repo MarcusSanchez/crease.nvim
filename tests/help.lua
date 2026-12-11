@@ -1,7 +1,7 @@
 -- The help file held to the code: the defaults it prints, the examples it
 -- gives, the functions, highlight groups and keys it names, and where its
 -- links lead.
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 lib.run(function(t)
   local check = t.check
   local root = vim.env.CREASE_ROOT

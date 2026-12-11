@@ -2,7 +2,7 @@
 -- 'foldtext' takes: the caret and the labels laid over them, and what
 -- the window has scrolled past cut off. On chunks written by hand.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 lib.run(function(t)
   local check = t.check
   local line = require("crease.line")

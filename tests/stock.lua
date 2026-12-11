@@ -7,7 +7,7 @@
 -- Vim: both sessions have the plugin's 'foldopen', its watch on the keys
 -- and its autocommands. What is shown is the part the mappings have.
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 
 lib.run(function(t)
   local check = t.check
@@ -83,7 +83,7 @@ lib.run(function(t)
       -- and an if with its else
       function Folded()
         vim.cmd("silent %%bwipeout!")
-        local standin = dofile(Here .. "/server.lua")
+        local standin = dofile(Here .. "/helpers/server.lua")
         Server = Server or standin.new()
         Server.ranges = standin.ranges({ { 0, 2 }, { 3, 9 }, { 4, 5 }, { 6, 7 } })
         vim.fn.writefile({

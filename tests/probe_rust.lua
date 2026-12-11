@@ -2,7 +2,7 @@
 -- the fixture the way it did when the suites that lean on it were written.
 -- A rust-analyzer that folds differently fails here, by name, rather than
 -- in every suite built on its answers.
-local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/lib.lua")
+local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 lib.suite({ server = "rust_analyzer", dir = "rust", file = "src/lib.rs" }, function(t)
   t.check("the plugin is loaded", vim.g.loaded_crease, true)
   local file = vim.uv.fs_realpath(vim.api.nvim_buf_get_name(0))

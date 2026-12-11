@@ -4,7 +4,7 @@
 -- stand-in server in tests/lifecycle.lua, as far as a real one can be made
 -- to do it on demand.)
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
-local lib = dofile(here .. "/lib.lua")
+local lib = dofile(here .. "/helpers/lib.lua")
 local ranges = require("crease.ranges")
 local folds = require("crease.window.folds")
 
