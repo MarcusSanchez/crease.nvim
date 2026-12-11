@@ -172,6 +172,7 @@ printf 'return {}\n' > "$copy/child.lua"
 printf 'vim.cmd("silent! lua error()")\n' > "$copy/helpers/pass.lua"
 runner="$copy/run.sh" runner pass
 expect "and in a file of helpers/ that has the suite's own name" 1 "the suite silences errors" "0 passed, 1 failed"
+
 runner own_dirs
 expect "a suite has its own directories and a started Neovim" 0 "1 passed, 0 failed, 0 skipped"
 
