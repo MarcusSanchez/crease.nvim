@@ -27,6 +27,33 @@ M.foldexpr = "v:lua.require'crease'.foldexpr()"
 --- What 'foldtext' is set to.
 M.foldtext = "v:lua.require'crease'.foldtext()"
 
+--- What each text asked about comes to, read as a call.
+local written = {} ---@type table<string, string>
+
+--- Whether an option's text is `call` (one of the two above), as it
+--- stands or written another way that Vim takes for the same call: the
+--- module's name in brackets, in either quote marks; the line's number
+--- said outright (`v:lnum`); blanks inside the brackets. (An option is asked
+--- about at every key: what a text comes to is kept.)
+---@param text string
+---@param call string
+---@return boolean
+local function same(text, call)
+  if text == call then
+    return true
+  end
+  local comes_to = written[text]
+  if not comes_to then
+    comes_to = text
+      :gsub("%(%s+", "(")
+      :gsub("%s+%)", ")")
+      :gsub("^v:lua%.require%((['\"])crease%1%)%.", "v:lua.require'crease'.")
+      :gsub("%(v:lnum%)$", "()")
+    written[text] = comes_to
+  end
+  return comes_to == call
+end
+
 --- Fold expressions that are nobody's choice: Vim's default, and the one
 --- Neovim's Lua filetype plugin gives every Lua file.
 local unchosen = { ["0"] = true, ["v:lua.vim.treesitter.foldexpr()"] = true }
@@ -38,7 +65,8 @@ local function file()
 end
 
 --- Whether a window folds the plugin's way: by an expression, and that
---- expression the plugin's own (the current window, if none is given).
+--- expression the plugin's own, written as above or another way that is
+--- the same call (the current window, if none is given).
 --- This is what the plugin takes over and gives back. A window whose own
 --- expression calls the plugin's does not fold the plugin's way in this
 --- sense, and its folds are the plugin's to work out all the same, its
@@ -47,16 +75,17 @@ end
 ---@return boolean
 local function ours(win)
   local wo = vim.wo[win or 0]
-  return wo.foldmethod == "expr" and wo.foldexpr == M.foldexpr
+  return wo.foldmethod == "expr" and same(wo.foldexpr, M.foldexpr)
 end
 
 --- Whether a window draws its closed folds the plugin's way: its
---- 'foldtext' is the plugin's (the current window, if none is given).
+--- 'foldtext' is the plugin's, written as above or another way that is
+--- the same call (the current window, if none is given).
 --- Only there is the caret at work, and are flash's labels drawn.
 ---@param win? integer
 ---@return boolean
 local function draws(win)
-  return vim.wo[win or 0].foldtext == M.foldtext
+  return same(vim.wo[win or 0].foldtext, M.foldtext)
 end
 
 M.ours, M.draws = ours, draws
@@ -245,7 +274,7 @@ local function draw()
   local text = vim.wo.foldtext
   if not (config.options.options.foldtext and config.options.line.enabled) then
     -- switched off: the fold line the plugin gave is given back, once
-    if recorded(drawn) and text == M.foldtext and not returned("line") then
+    if recorded(drawn) and same(text, M.foldtext) and not returned("line") then
       vim.cmd("noautocmd setlocal foldtext<")
     end
     returned("line", true)
@@ -253,11 +282,11 @@ local function draw()
     if text == "foldtext()" or text == vim.go.foldtext then
       vim.wo[0][0].foldtext = M.foldtext
     end
-    if vim.wo.foldtext == M.foldtext then
+    if draws() then
       recorded(drawn, true)
       returned("line", false)
     end
-  elseif text == M.foldtext then
+  elseif same(text, M.foldtext) then
     vim.cmd("noautocmd setlocal foldtext<")
   end
 end

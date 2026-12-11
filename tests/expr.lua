@@ -269,6 +269,87 @@ lib.run(function(t)
   fill(lua, "lua")
   check("the fold expression works again once the cause is gone", crease.foldexpr(1), ">1")
 
+  -- The plugin's expression written another way that Vim takes for the
+  -- same call (the module's name in brackets, in either quote marks; the
+  -- line's number said outright; blanks inside the brackets) is the plugin's
+  -- own: such a window is the plugin's in full, and is given its fold
+  -- line. What merely calls it is not, nor what Vim does not take.
+  local theirs = require("crease.window.options")
+  --- Whether a window given that expression is the plugin's, whether it
+  --- has the plugin's fold line, and the fold level of an indented line.
+  local function written(expr)
+    vim.cmd("enew!")
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "a", "  b", "  c", "d" })
+    vim.bo.shiftwidth = 2
+    vim.wo[0][0].foldmethod, vim.wo[0][0].foldexpr = "expr", expr
+    vim.cmd("normal! zx")
+    return { theirs.ours(), vim.wo.foldtext == theirs.foldtext, vim.fn.foldlevel(2) }
+  end
+  check(
+    "the plugin's expression written another way that is the same call: the plugin's own window, with its fold line",
+    {
+      written("v:lua.require('crease').foldexpr()"),
+      written([[v:lua.require("crease").foldexpr()]]),
+      written("v:lua.require'crease'.foldexpr(v:lnum)"),
+      written("v:lua.require( 'crease' ).foldexpr( v:lnum )"),
+    },
+    { { true, true, 1 }, { true, true, 1 }, { true, true, 1 }, { true, true, 1 } }
+  )
+  check("an expression that calls it some other way: not the plugin's own", {
+    written([[luaeval("require('crease').foldexpr()")]]),
+    written("v:lua.require'crease.ranges'.foldexpr()"),
+  }, { { false, false, 1 }, { false, false, 1 } })
+  check(
+    "nor one that Vim does not take for that call: a blank outside the brackets, quote marks that differ, another line",
+    {
+      written([[v:lua.require"crease".foldexpr()]]),
+      written("v:lua.require'crease'.fold expr()"),
+      written("v:lua.require'crease'.foldexpr ()"),
+      written("v:lua.require ('crease').foldexpr()"),
+      written([[v:lua.require('crease").foldexpr()]]),
+      written("v:lua.require('crease').foldexpr(1)"),
+    },
+    {
+      { false, false, 0 },
+      { false, false, 0 },
+      { false, false, 0 },
+      { false, false, 0 },
+      { false, false, 0 },
+      { false, false, 0 },
+    }
+  )
+  --- The same for the fold line, in a window of the plugin's: whether it
+  --- draws the plugin's way, and whether the caret is at work there.
+  local function drawn(text)
+    written(ours)
+    vim.wo[0][0].foldtext = text
+    return { theirs.draws(), require("crease.caret").active(vim.api.nvim_get_current_win()) }
+  end
+  check("the fold line written so: drawn the plugin's way, the caret at work; called some other way, not", {
+    drawn("v:lua.require('crease').foldtext()"),
+    drawn([[v:lua.require("crease").foldtext()]]),
+    drawn("v:lua.require'crease'.foldtext( )"),
+    drawn([[luaeval("require('crease').foldtext()")]]),
+  }, { { true, true }, { true, true }, { true, true }, { false, false } })
+  --- What such a window has for a fold line once `after` has been done:
+  --- the line written so, the expression the plugin's own.
+  local function line_after(after)
+    written(ours)
+    vim.wo[0][0].foldtext = "v:lua.require('crease').foldtext()"
+    vim.wo[0][0].foldexpr = ours -- (said again: the fold line there is seen)
+    after()
+    return vim.wo.foldtext
+  end
+  check("the fold line written so goes with the folds as the plugin's own: given back when they are no more its own", {
+    line_after(function()
+      vim.wo[0][0].foldmethod = "manual"
+    end),
+    line_after(function()
+      crease.setup({ options = { foldtext = false } })
+    end),
+  }, { "foldtext()", "foldtext()" })
+  crease.setup()
+
   -- Vim does not work the folds of an expression out again when Insert
   -- mode is left (its own indent method does): a line whose level was
   -- taken while it was blank would keep it. The plugin has them worked out

@@ -204,6 +204,10 @@ window is given back.
     you want the plugin's folds; what you set is left alone: >vim
         setlocal foldmethod=expr foldexpr=v:lua.require'crease'.foldexpr()
 <
+    Written with the module's name in brackets, as
+    `v:lua.require('crease').foldexpr()`, it is the same expression to
+    the plugin; so is the fold line's, 'foldtext'. (Vim takes about twice
+    as long over a line's level by that spelling.)
     A server's new answer has the folds worked out again in the windows
     that fold by the plugin's expression, and in those whose own
     expression calls it: there the fold keys choose a region too
