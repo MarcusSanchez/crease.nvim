@@ -41,7 +41,7 @@ lib.run(function(t)
   end
   local there = {}
   for name, kind in vim.fs.dir(source) do
-    if name ~= "init.lua" then
+    if name ~= "init.lua" and name:sub(1, 1) ~= "." then
       there[#there + 1] = kind == "directory" and name .. "/" or name
     end
   end
@@ -58,24 +58,27 @@ lib.run(function(t)
     return vim.fn.isdirectory(source .. "/" .. name) == 1 and name .. "/" or name .. ".lua"
   end
   --- A line's code: a line that is a comment has none, and what follows
-  --- a `--` is cut off (but one that stands in quote marks).
+  --- a `--` is cut off (but one right after a quote mark).
   local function code(line)
     return line:find("^%s*%-%-") and "" or (line:gsub("([^\"'])%-%-.*$", "%1"))
   end
   -- every module of the plugin's a file names in a `require`, in its code
   -- or in a string a mapping, an option or a command is given, by the
-  -- part each is of. (The file the plugin starts in asks for them all,
-  -- and is no part; it is asked for by a string alone.)
-  local ahead = {}
+  -- part each is of. (The file the plugin starts in asks for most of
+  -- them, and is no part.) What the list lets one part ask of a later one
+  -- is counted: the map says that it does.
+  local ahead, excused = {}, 0
   for _, file in ipairs(files) do
     local within = file:sub(#source + 2)
     local own = part_of(within:match("^([^/]+)/") or within:gsub("%.lua$", ""))
     if within ~= "init.lua" then
       for _, line in ipairs(vim.fn.readfile(file)) do
-        for name in code(line):gmatch("require%s*%(?%s*[\"']crease%.([%w_]+)") do
+        for name in code(line):gmatch("require[%s(,]*[\"']crease%.([%w_]+)") do
           local asked = part_of(name)
           local later = (place[asked] or math.huge) > (place[own] or 0)
-          if later and not (own == "ranges/" and asked == "fold/") then
+          if later and own == "ranges/" and asked == "fold/" then
+            excused = excused + 1
+          elseif later then
             ahead[#ahead + 1] = within .. " asks for " .. asked
           end
         end
@@ -83,7 +86,10 @@ lib.run(function(t)
     end
   end
   table.sort(ahead)
-  check("a part asks only for parts the list has before it, but ranges/ for fold/", ahead, {})
+  check("a part asks only for parts the list has before it, but ranges/ for fold/, as it does", {
+    excused > 0,
+    ahead,
+  }, { true, {} })
 
   -- what it names --------------------------------------------------------------------------
 
@@ -125,7 +131,7 @@ lib.run(function(t)
     local own = part_of(within:match("^([^/]+)/") or within:gsub("%.lua$", ""))
     for _, line in ipairs(vim.split(besides[file], "\n")) do
       for _, event in ipairs(fired) do
-        if code(line):find('"' .. event .. '"', 1, true) and not vim.list_contains(hearing, own) then
+        if code(line):find("[\"']" .. event .. "[\"']") and not vim.list_contains(hearing, own) then
           hearing[#hearing + 1] = own
         end
       end

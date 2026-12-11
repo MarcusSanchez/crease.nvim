@@ -10,12 +10,14 @@
 -- `require`) only for parts that stand before it in this list:
 --
 --   config/         the options, their defaults and their checking
---   guard.lua       errors Neovim would swallow, kept and said once
+--   guard.lua       errors Neovim would swallow, kept and said once; an
+--                   error of Vim's own said as Vim says it
 --   languages/      what is known of each language
 --   window/         a window as Vim has it: its folds read, closed and
 --                   opened by their lines, and the options taken over
---   ranges/         a buffer's folds: its servers asked, their answers
---                   normalised, the fold expression, the rebuild
+--   ranges/         a buffer's folds: its servers asked, what its syntax
+--                   tree adds, the answers normalised, the fold
+--                   expression, the rebuild
 --   fold/           a fold made of a region, and which of two neighbours
 --                   has the line they share; the fold commands; what is
 --                   put right after a fold command of Vim's own
@@ -25,7 +27,8 @@
 --   caret/          the caret on a fold line
 --   reader.lua      the keys as Vim reads them: a fold command, or a
 --                   search of the word under the cursor, told to
---                   whoever asked
+--                   whoever asked; and the window a key that jumps
+--                   by a search was read in
 --   search/         a search's visit, and its matches unfolded
 --   keys.lua        the keys mapped
 --   integrations/   flash.nvim on a closed fold
@@ -44,9 +47,10 @@
 -- fold expression (crease.ranges.expr) gives Vim those levels, or
 -- treesitter's, or those of the indentation. A rebuild
 -- (crease.ranges.rebuild) has the buffer's windows work their folds out
--- again, what was closed kept closed (crease.ranges.windows, and across
--- the first rebuild of a buffer crease.window.folds). For each closed
--- fold it draws, Vim asks for the fold line (crease.line).
+-- again, what was closed kept closed (crease.ranges.windows; and
+-- crease.window.folds, across a rebuild that brings a buffer folds by
+-- region where it had none). Where a window draws the plugin's way, Vim
+-- asks for the fold line of each closed fold it draws (crease.line).
 --
 -- What a part needs of one it does not ask for comes through a hook: a
 -- field declared empty, called by the one part and set by the other.
@@ -55,25 +59,27 @@
 -- asked to be told (`tell` of crease.reader).
 --
 -- A rebuild is told of by three events (User autocommands, with the
--- buffer in `data.buf`; they are the plugin's own). Where a rebuild is
--- the first to give a buffer the folds of its server, or of its
--- language's own regions: CreaseRebuilding before what is closed is
--- read, and CreaseRebuilt once it is closed again. After every rebuild:
+-- buffer in `data.buf`; they are the plugin's own). Where a rebuild
+-- brings a buffer the folds of its server, or of its language's own
+-- regions, and it had none of them (a file opened or read again, a
+-- server come back): CreaseRebuilding before what is closed is read,
+-- and CreaseRebuilt once it is closed again. After every rebuild:
 -- CreaseFolded. They are heard in `signs.lua`, `persist/`, `caret/` and
 -- `search/`.
 --
 -- Whether a window is the plugin's is three questions, each a function:
 -- whether it folds by the plugin's expression (`ours` of
--- crease.window.options: there the fold keys act by region); whether its
--- folds are the plugin's to work out again (`folds` of
+-- crease.window.options: only there do the fold keys act by region);
+-- whether its folds are the plugin's to work out again (`folds` of
 -- crease.ranges.expr: that, or an expression of its own that has asked
 -- the plugin's); and whether it draws its closed folds the plugin's way
--- (`draws` of crease.window.options: there the caret is at work).
+-- (`draws` of crease.window.options: only there is the caret at work).
 --
 -- Vim reaches some functions by a string (an option's `v:lua`, the `lua`
--- of a mapping or of a command): a search for who calls one is to look
--- inside quotes too. The suites are in tests/; `make test` runs the
--- runner's own test, and then those that need nothing but Neovim.
+-- of a mapping, of keys fed or of a command): a search for who calls one
+-- is to look inside quotes too. The suites are in tests/; `make test`
+-- runs the runner's own test, and then those that need nothing but
+-- Neovim.
 local M = {}
 
 -- An older Neovim lacks what the plugin stands on. None of it is loaded

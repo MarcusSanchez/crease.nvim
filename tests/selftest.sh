@@ -161,7 +161,7 @@ runner="$copy/run.sh" runner pass
 expect "a copy of the runner passes a suite beside files of its own that silence nothing" 0 "1 passed, 0 failed, 0 skipped"
 printf 'vim.cmd("silent! lua error()")\n' > "$copy/helpers/own.lua"
 runner="$copy/run.sh" runner pass
-expect "a file the suites load that silences errors" 1 "the suite silences errors" "0 passed, 1 failed"
+expect "a file of helpers/ that silences errors" 1 "the suite silences errors" "0 passed, 1 failed"
 printf 'return {}\n' > "$copy/helpers/own.lua"
 printf 'vim.cmd("silent! lua error()")\n' > "$copy/child.lua"
 runner="$copy/run.sh" runner pass
