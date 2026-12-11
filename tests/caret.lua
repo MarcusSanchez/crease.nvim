@@ -727,6 +727,33 @@ lib.run(function(t)
     through("v" .. noted .. "<Esc>"),
     vim.fn.foldclosed(11) .. ".." .. vim.fn.foldclosedend(11),
   }, { true, { { 11, 1 }, { 11, 58 }, { 11, 1 } }, "11..68" })
+  -- (placing the caret has the screen drawn at once: by then the window
+  -- is to be where it stays, or every line is drawn a second time on
+  -- another row)
+  local tops = {} ---@type integer[] the window's first line at each drawing of the fold closed
+  local watch = vim.api.nvim_create_namespace("crease_test_drawn")
+  local function closing(keys)
+    tall(10)
+    on_brace(10)
+    tops = {}
+    vim.api.nvim_set_decoration_provider(watch, {
+      on_start = function()
+        if vim.fn.foldclosed(11) ~= -1 then
+          tops[#tops + 1] = vim.fn.line("w0")
+        end
+      end,
+    })
+    press(keys .. "<Esc>")
+    settled()
+    vim.cmd("redraw")
+    vim.api.nvim_set_decoration_provider(watch, {})
+    return { #tops > 0, vim.fn.line("w0"), vim.fn.uniq(tops) }
+  end
+  check(
+    "the folds closed again after v and after i: each drawing of them has the window where it stays",
+    { closing("v"), closing("i") },
+    { { true, 1, { 1 } }, { true, 1, { 1 } } }
+  )
   _G.crease_test_note = nil
   vim.keymap.del("n", "v")
   vim.cmd("silent bwipeout!")

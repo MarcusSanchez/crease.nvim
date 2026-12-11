@@ -53,8 +53,10 @@ local function reclose_later(win, buf, r)
       local again = ranges.has(buf) and api.nvim_buf_get_changedtick(buf) ~= r.tick
       local row = row_of(win)
       close_again(win, buf, r, again)
-      caret_at_cursor(win, buf)
+      -- (the window before the caret: placing the caret has the screen
+      -- drawn at once, and the window is to be where it stays by then)
       to_row(win, row)
+      caret_at_cursor(win, buf)
       if not again then
         return
       end
