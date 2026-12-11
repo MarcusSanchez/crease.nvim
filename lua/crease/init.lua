@@ -69,11 +69,12 @@
 --
 -- Whether a window is the plugin's is three questions, each a function:
 -- whether it folds by the plugin's expression (`ours` of
--- crease.window.options: only there do the fold keys act by region);
+-- crease.window.options: such a window is taken over, and given back);
 -- whether its folds are the plugin's to work out again (`folds` of
 -- crease.ranges.expr: that, or an expression of its own that has asked
--- the plugin's); and whether it draws its closed folds the plugin's way
--- (`draws` of crease.window.options: only there is the caret at work).
+-- the plugin's; there the fold keys act by region); and whether it
+-- draws its closed folds the plugin's way (`draws` of
+-- crease.window.options: only there is the caret at work).
 --
 -- Words the source uses. A range is a server's folding range, or one
 -- read from the syntax tree, as the normaliser leaves it: rows `s` to

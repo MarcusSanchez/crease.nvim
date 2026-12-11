@@ -206,8 +206,9 @@ window is given back.
 <
     A server's new answer has the folds worked out again in the windows
     that fold by the plugin's expression, and in those whose own
-    expression calls it. A window that folds by another expression is
-    left to itself.
+    expression calls it: there the fold keys choose a region too
+    (|crease-fold|). A window that folds by another expression is left
+    to itself.
 'foldlevel'                                               `options.foldlevel`
     Set to 99 when a window the plugin has first shows a file, if it is
     still 0. Vim's default closes every fold of a file as it opens; the
@@ -310,8 +311,10 @@ switch it on and act as Vim's do: every fold counts as open then, so `za`
 and `zA` close. Where a file's folds are treesitter's own or by
 indentation there are no regions to choose between, and each is Vim's own
 key; so it is in a window that folds another way, by
-its differences in diff mode say. Every other `z` command is Vim's own
-everywhere.
+its differences in diff mode say. In a window whose own expression calls
+the plugin's they choose a region, and where a key that closes finds no
+region to close, Vim's own key follows: that expression may have a fold of
+its own there. Every other `z` command is Vim's own everywhere.
 
 A file changed on disk and read again (|:checktime|, 'autoread') has its
 server asked again. Where every fold still begins and ends on the lines it

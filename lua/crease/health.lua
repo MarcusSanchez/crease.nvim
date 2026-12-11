@@ -229,10 +229,13 @@ local function flash()
 end
 
 --- How the window folds, and how it stands with the plugin for it, which
---- is returned (`standing` of crease.window.options).
+--- is returned (`standing` of crease.window.options); and whether it
+--- folds by an expression of its own that calls the plugin's.
+---@return string standing, boolean asks
 local function way_of_folding(win, buf, config)
   local theirs = require("crease.window.options")
   local standing = theirs.standing(win)
+  local asks = standing ~= "ours" and require("crease.ranges.expr").folds(win)
   local method = vim.wo[win].foldmethod
   local way = method == "expr" and ("the expression `%s`"):format(vim.wo[win].foldexpr) or ("`%s`"):format(method)
   if standing == "ours" and config.options.options.foldexpr and theirs.marked(win) then
@@ -265,6 +268,11 @@ local function way_of_folding(win, buf, config)
         .. " while autocommands were off",
       { "It is taken over when a file is next shown in it (`:edit`)." }
     )
+  elseif asks and standing == "chosen" then
+    vim.health.ok(
+      ("It folds by %s, which calls the plugin's: its folds are the plugin's to work out,"):format(way)
+        .. " as in a window that folds the plugin's way"
+    )
   elseif vim.wo[win].diff then
     vim.health.info("It is in diff mode, which folds what did not change: left alone")
   else
@@ -283,10 +291,13 @@ local function way_of_folding(win, buf, config)
         )
     )
   end
-  return standing
+  if asks and standing ~= "chosen" then
+    vim.health.info("That expression calls the plugin's: the window's folds are the plugin's to work out all the same")
+  end
+  return standing, asks
 end
 
---- Where the folds of a window that folds the plugin's way come from.
+--- Where the folds of a window come from whose folds are the plugin's.
 local function folds_from(buf, st, clients)
   local from = require("crease.ranges.expr").source(buf)
   if from == "server" then
@@ -356,7 +367,7 @@ local function parser(filetype)
 end
 
 --- What draws the window's closed folds, and what colours them.
-local function closed_folds(win, buf, standing, config)
+local function closed_folds(win, buf, standing, asks, config)
   local theirs = require("crease.window.options")
   local text = vim.wo[win].foldtext
   if theirs.draws(win) then
@@ -375,6 +386,11 @@ local function closed_folds(win, buf, standing, config)
         text,
         last_set("foldtext", win)
       )
+    )
+  elseif asks and config.options.options.foldtext and config.options.line.enabled then
+    vim.health.info(
+      ("Its closed folds are drawn by `%s`: the plugin's fold line is given only to a window"):format(text)
+        .. " that folds by the plugin's own expression"
     )
   end
 end
@@ -396,15 +412,15 @@ local function window(config)
       filetype == "" and "of no filetype" or ("filetype `%s`"):format(filetype)
     )
   )
-  local standing = way_of_folding(win, buf, config)
+  local standing, asks = way_of_folding(win, buf, config)
   local st = require("crease.ranges.state").states[buf]
   local clients = vim.lsp.get_clients({ bufnr = buf })
-  if standing == "ours" then
+  if standing == "ours" or asks then
     folds_from(buf, st, clients)
   end
   servers(buf, st, clients, config)
   parser(filetype)
-  closed_folds(win, buf, standing, config)
+  closed_folds(win, buf, standing, asks, config)
 end
 
 function M.check()

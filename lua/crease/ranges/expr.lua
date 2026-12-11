@@ -66,33 +66,50 @@ local function level(lnum)
 end
 
 --- The windows the expression has been asked for, each with the buffer
---- it was last asked for there. Vim asks it with the window current, so a
+--- it was last asked for there, and the window's 'foldexpr' when it first
+--- asked for that buffer. Vim asks it with the window current, so a
 --- window whose own expression calls the plugin's is told from one that
 --- folds another way altogether; and Vim keeps a window's way of folding
 --- for every buffer it shows, so a window that asks for one buffer may
 --- fold the next its own way, with no word of the change. (Forgotten for
---- a window when it is told to fold another way, and when it closes.)
-local asked = {} ---@type table<integer, integer>
+--- a window when it is told to fold another way, and when it closes. An
+--- expression set with no word of it, as the plugin sets one when it
+--- gives a window back, is told by the one kept here.)
+local asked = {} ---@type table<integer, { [1]: integer, [2]: string }>
 
 --- 'foldexpr': server levels, else treesitter's, else indentation, as far
 --- as the `sources` option allows. An error in here would be swallowed by
 --- Neovim and leave a file without folds and without a word: it is kept
 --- for :checkhealth, said once, and the line gets level 0.
 function M.foldexpr(lnum)
-  asked[api.nvim_get_current_win()] = api.nvim_get_current_buf()
+  local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
+  local note = asked[win]
+  if not (note and note[1] == buf) then
+    asked[win] = { buf, vim.wo.foldexpr }
+  end
   return guard.call("the fold expression", "0", level, lnum or vim.v.lnum)
 end
 
 --- Whether a window's folds are the plugin's to have worked out again:
 --- it folds the plugin's way (`ours` of crease.window.options), or by an
 --- expression of its own that has asked the plugin's for the buffer the
---- window shows.
+--- window shows. There the fold keys act by region.
 ---@param win integer
 function M.folds(win)
   if vim.wo[win].foldmethod ~= "expr" then
     return false
+  elseif options.ours(win) then
+    return true
   end
-  return options.ours(win) or asked[win] == api.nvim_win_get_buf(win)
+  local note = asked[win]
+  if not (note and note[1] == api.nvim_win_get_buf(win)) then
+    return false
+  elseif note[2] ~= vim.wo[win].foldexpr then
+    -- (another expression by now: if it asks, it is noted anew)
+    asked[win] = nil
+    return false
+  end
+  return true
 end
 
 --- (forgotten for a buffer when its filetype is set: asked again then)

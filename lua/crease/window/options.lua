@@ -39,10 +39,10 @@ end
 
 --- Whether a window folds the plugin's way: by an expression, and that
 --- expression the plugin's own (the current window, if none is given).
---- This is what the plugin takes over and gives back, and where its fold
---- keys act by region. A window whose own expression calls the plugin's
---- does not fold the plugin's way in this sense, and its folds are the
---- plugin's to work out all the same: see `folds` of crease.ranges.expr.
+--- This is what the plugin takes over and gives back. A window whose own
+--- expression calls the plugin's does not fold the plugin's way in this
+--- sense, and its folds are the plugin's to work out all the same, its
+--- fold keys acting by region: see `folds` of crease.ranges.expr.
 ---@param win? integer
 ---@return boolean
 local function ours(win)

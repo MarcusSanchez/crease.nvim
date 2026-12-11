@@ -361,6 +361,34 @@ lib.run(function(t)
   vim.cmd("setlocal foldmethod< foldexpr<")
   vim.cmd("edit")
   check("and that does give it back", says(report(), "It folds the plugin's way"), "ok")
+  -- (an expression of the window's own that calls the plugin's: its folds
+  -- are the plugin's, and nothing is to be given back)
+  file("asks.txt")
+  function _G.CreaseTestAsks()
+    return crease.foldexpr()
+  end
+  vim.cmd("setlocal foldmethod=expr foldexpr=v:lua.CreaseTestAsks()")
+  vim.cmd("normal! zx")
+  check(
+    "a window whose own expression calls the plugin's: said, with where its folds come from and what draws them",
+    all(report(), {
+      "It folds by the expression `v:lua.CreaseTestAsks()`, which calls the plugin's",
+      "Its folds are by indentation",
+      "Its closed folds are drawn by `foldtext()`: the plugin's fold line is given only to a window",
+      "left alone",
+      "give it to the plugin",
+    }),
+    { "ok", "ok", "said", "not said", "not said" }
+  )
+  vim.w.crease_disable = true
+  check(
+    "and of such a window kept out by a mark: that its expression calls the plugin's all the same",
+    all(report(), { "It is kept out by its mark", "That expression calls the plugin's" }),
+    { "said", "said" }
+  )
+  vim.w.crease_disable = nil
+  vim.cmd("setlocal foldmethod< foldexpr<")
+  _G.CreaseTestAsks = nil
   -- (what the file itself asks for is asked for again whenever it is
   -- read: no setting of the window's takes that away)
   file("moded.txt", { "one", "  two", "four", "# vim: set foldmethod=marker:" })

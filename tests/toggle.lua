@@ -458,6 +458,110 @@ lib.run(function(t)
   vim.cmd("only")
   vim.cmd("normal! zR")
 
+  -- a window whose own expression calls the plugin's ------------------------------------------------------
+
+  -- (its folds are worked out by the plugin's expression: the fold keys
+  -- choose a region there as in a window that folds by that expression)
+  function _G.CreaseTestAsks()
+    return crease.foldexpr()
+  end
+  vim.cmd("split")
+  vim.cmd("setlocal foldmethod=expr foldexpr=v:lua.CreaseTestAsks() foldlevel=99")
+  vim.cmd("normal! zx")
+  check("a window whose own expression calls the plugin's: the fold keys choose a region there too", {
+    require("crease.window.options").ours(),
+    toggled(19, 21),
+    toggled(20),
+    out_of_step(),
+  }, { false, "18..22", "20..22", {} })
+  vim.cmd("close")
+  vim.cmd("normal! zR")
+  -- (a window that folds another way has Vim's own keys all the same,
+  -- also where a fold of its own has a region's very lines)
+  vim.cmd("split")
+  vim.cmd("setlocal foldmethod=manual")
+  vim.cmd("normal! zE")
+  vim.cmd("20,22fold")
+  vim.cmd("normal! zR")
+  vim.cmd("21,22fold")
+  check(
+    "a window that folds by hand: Vim's own key there, also where one of its folds has a region's lines",
+    toggled(21),
+    "21..22"
+  )
+  vim.cmd("close")
+  vim.cmd("normal! zR")
+  -- (a window that asked the plugin's expression and is given another
+  -- with no word of it, as the plugin gives a window back: it asks no
+  -- more. Given one that asks, it is taken to ask once it has.)
+  local function asks()
+    return require("crease.ranges.expr").folds(vim.api.nvim_get_current_win())
+  end
+  function _G.CreaseTestOther()
+    return "0"
+  end
+  vim.cmd("split")
+  vim.cmd("normal! zx")
+  local asked = { asks() }
+  vim.cmd("noautocmd setlocal foldexpr=v:lua.CreaseTestOther()")
+  vim.cmd("normal! zx")
+  asked[#asked + 1] = asks()
+  vim.cmd("noautocmd setlocal foldexpr=v:lua.CreaseTestAsks()")
+  vim.cmd("normal! zx")
+  asks()
+  vim.cmd("normal! zx")
+  asked[#asked + 1] = asks()
+  check("a window given another expression with no word of it: its folds are the plugin's no more", asked, {
+    true,
+    false,
+    true,
+  })
+  vim.cmd("close")
+  vim.cmd("normal! zR")
+  -- (and where that expression has folds of its own, which are no
+  -- region's, the key is Vim's own: it closes the fold Vim has there)
+  vim.fn.writefile({ "f(", "  a,", ")", "", "x", "  y", "  z", "w" }, dir .. "/adds.txt")
+  vim.cmd.split(vim.fn.fnameescape(dir .. "/adds.txt"))
+  local adding = standin.new("adding")
+  adding.ranges = standin.ranges({ { 0, 1 } })
+  adding.attach(vim.api.nvim_get_current_buf())
+  settle()
+  function _G.CreaseTestAdds()
+    local level = crease.foldexpr()
+    local own = { [5] = "1", [6] = "2", [7] = "2", [8] = "1" }
+    return own[vim.v.lnum] or level
+  end
+  vim.cmd("setlocal foldmethod=expr foldexpr=v:lua.CreaseTestAdds() foldlevel=99")
+  vim.cmd("normal! zx")
+  local nowhere = refused([[vim.api.nvim_win_set_cursor(0, { 4, 0 }); require("crease.ranges").toggle()]])
+  check("there, on a line that expression folds and no region holds: the key is Vim's own", {
+    spans(ranges.ranges(0)),
+    toggled(6),
+    toggled(2),
+    nowhere,
+  }, { "1..3", "6..7", "1..3", "E490: No fold found" })
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 6, 0 })
+  ranges.close()
+  ranges.close()
+  check(
+    "and on a closed fold of that expression's with no region round it: Vim's own, the fold round it",
+    closed(),
+    "5..8"
+  )
+  vim.cmd("normal! zR")
+  vim.api.nvim_win_set_cursor(0, { 6, 0 })
+  vim.cmd("normal! zc")
+  vim.cmd("setlocal nofoldenable")
+  ranges.toggle()
+  check("and with folding switched off there: Vim's own key as it is then, which switches it on and closes", {
+    vim.wo.foldenable,
+    closed(),
+  }, { true, "5..8" })
+  vim.cmd("bwipeout!")
+  _G.CreaseTestAsks, _G.CreaseTestAdds, _G.CreaseTestOther = nil, nil, nil
+  vim.cmd("normal! zR")
+
   -- without server folds the toggle is Vim's ---------------------------------------------------------------
 
   vim.cmd("enew")
