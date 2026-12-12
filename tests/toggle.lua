@@ -1204,6 +1204,73 @@ lib.run(function(t)
     chain(noted, idle("zM")),
     chain(noted, "zM"),
   }, { "1:0 " .. body, "1:0 " .. body })
+  -- (a level command in the one command of Insert mode's CTRL-O: read as
+  -- one typed in Normal mode, so that a comment closed by a key before it
+  -- is closed after it, when the typing has ended)
+  check(
+    "CTRL-O zM in Insert mode: when the typing has ended the comment is open; one closed by a key before is closed",
+    {
+      chain(noted, 6, "i<C-o>zM<Esc>", { [[vim.api.nvim_exec_autocmds("SafeState", {})]] }),
+      chain(noted, 1, "zc", 6, "i<C-o>zM<Esc>", { [[vim.api.nvim_exec_autocmds("SafeState", {})]] }),
+    },
+    { "3:0 " .. body, "3:0 1..2 // a note ... | " .. body }
+  )
+  -- (and in a window that is not the current one, by `:windo` or by a
+  -- function: its comments are open when Vim is next idle, not only once
+  -- it is entered)
+  local two_windows = [[
+    local function closed(win)
+      return vim.api.nvim_win_call(win, function()
+        local out, l = {}, 1
+        while l <= vim.fn.line("$") do
+          local s = vim.fn.foldclosed(l)
+          if s ~= -1 then
+            out[#out + 1] = s .. ".." .. vim.fn.foldclosedend(l)
+            l = vim.fn.foldclosedend(l) + 1
+          else
+            l = l + 1
+          end
+        end
+        return table.concat(out, " ")
+      end)
+    end
+    local here = vim.api.nvim_get_current_win()
+    vim.cmd("split")
+    local other = vim.api.nvim_get_current_win()
+    vim.api.nvim_exec_autocmds("SafeState", {})
+    vim.cmd("wincmd p")
+    vim.api.nvim_exec_autocmds("SafeState", {})
+    LEVELED
+    vim.api.nvim_exec_autocmds("SafeState", {})
+    local at_once = closed(other)
+    vim.api.nvim_exec_autocmds("SafeState", {})
+    vim.cmd("wincmd p")
+    vim.api.nvim_exec_autocmds("SafeState", {})
+    Seen = { closed(here), at_once, closed(other) }
+    vim.cmd("only")
+  ]]
+  local function elsewhere(leveled, ...)
+    local steps = { ... }
+    steps[#steps + 1] = { (two_windows:gsub("LEVELED", leveled)) }
+    chain(noted, unpack(steps))
+    return session.lua("return Seen")
+  end
+  check(
+    "zM in a window that is not the current one: its comments open at the idle moment after, as once it is entered",
+    {
+      elsewhere('vim.cmd("windo normal! zM") vim.api.nvim_set_current_win(here)'),
+      elsewhere('vim.api.nvim_win_call(other, function() vim.cmd("normal! zM") end)'),
+      elsewhere('vim.cmd("windo normal! zM") vim.api.nvim_set_current_win(here)', 1, "zc"),
+    },
+    { { "3..7", "3..7", "3..7" }, { "", "3..7", "3..7" }, { "1..2 3..7", "1..2 3..7", "1..2 3..7" } }
+  )
+  check("the level set there by an option's command, with no key read; and zM there a second time at the same level", {
+    elsewhere('vim.api.nvim_win_call(other, function() vim.cmd("setlocal foldlevel=0") end)'),
+    elsewhere(
+      'vim.cmd("windo normal! zM") vim.api.nvim_set_current_win(here) vim.api.nvim_exec_autocmds("SafeState", {}) '
+        .. 'vim.cmd("windo normal! zM") vim.api.nvim_set_current_win(here)'
+    ),
+  }, { { "", "3..7", "3..7" }, { "3..7", "3..7", "3..7" } })
   -- (every comment of the window's buffer, those below what it shows too)
   local tall = { "fn f() {", "  x", "}" }
   for n = 1, 60 do

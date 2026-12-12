@@ -2,7 +2,8 @@
 -- mapped to no key: it listens (vim.on_key), while somebody has it listen
 -- (M.listen). A fold command of Vim's own read (`z` and the key after
 -- it) is told to whoever asked: through two hooks of crease.window.folds
--- (fold_key, fold_read: in Normal mode only), and to those who asked here
+-- (fold_key, fold_read: in Normal mode only, fold_read in the one command
+-- of Insert mode's CTRL-O too), and to those who asked here
 -- (M.tell: in Visual mode too), who are told of a search made of the word
 -- under the cursor as well. And the window a key that jumps by a search
 -- was read in is noted, for whoever follows the jump (M.jumped,
@@ -116,12 +117,26 @@ end
 local function read(key, typed)
   local mode = vim.api.nvim_get_mode().mode
   local visual = mode:find("^[vV\22]") ~= nil
-  if mode ~= "n" and not visual then
+  -- (the one command of Insert mode's CTRL-O is a command of Normal
+  -- mode: a fold command there is told to who puts the folds right
+  -- after one, and nothing else of its keys is read)
+  local one = mode:find("^ni") ~= nil
+  if mode ~= "n" and not visual and not one then
     before = nil -- (an operator is pending, or text is being typed: Vim's own)
     return
   end
   local win, k, was = vim.api.nvim_get_current_win(), vim.fn.keytrans(key), before
   before = nil
+  if one then
+    if asked_for(typed) then
+      return
+    elseif was == "z" and folds.fold_read then
+      guard.try("a fold command of Vim's, read", folds.fold_read, win, k)
+    elseif not was and (k == "z" or takes[k]) then
+      before = k -- (`z`, or a key whose next key is its own: a register's name)
+    end
+    return
+  end
   if pending and k ~= "z" and was ~= "z" then
     pending = nil -- (the jump was not followed by a move of the cursor: nothing is awaited)
   end

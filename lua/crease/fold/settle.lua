@@ -112,12 +112,21 @@ local to_a_level = { m = true, M = true, r = true, R = true, x = true, X = true 
 --- of the first such command where several are read before that.
 local before = {} ---@type table<integer, { buf: integer, closed: table<string, true> }>
 
+--- The fold level a window that was not the current one had its comments
+--- opened at (`comments_elsewhere`), with its buffer: once for a level,
+--- until Vim is idle in the window itself, or another such command is
+--- read there.
+local elsewhere = {} ---@type table<integer, { buf: integer, fl: integer }>
+
 --- Told of such a command as it is read, before it is carried out.
 ---@param win integer
 ---@param key? string the key after its `z`
 function M.read(win, key)
   stirred = win
   leveled = leveled or by_level[key] == true
+  if to_a_level[key] then
+    elsewhere[win] = nil
+  end
   local buf = api.nvim_win_get_buf(win)
   local st = states[buf]
   -- (only where the buffer's folds are known: a note made before they
@@ -303,13 +312,37 @@ local function foldlevel_changed(win, buf, fl)
   if not known then
     for other in pairs(levels) do -- (a window that is no more)
       if not api.nvim_win_is_valid(other) then
-        levels[other], before[other] = nil, nil
+        levels[other], before[other], elsewhere[other] = nil, nil, nil
       end
     end
   end
   levels[win] = { buf = buf, fl = fl }
   local changed = known ~= nil and known.buf == buf and known.fl ~= fl
   return changed
+end
+
+--- A command that closes by level, run in a window that is not the
+--- current one (`:windo`, a function): its comments are opened when Vim
+--- is idle, as the current window's are, and not only once it is
+--- entered. What is noted of the window stays as it is: when Vim is
+--- idle in it, everything else is put right there, and the comments
+--- by the same note once more.
+local function comments_elsewhere(win)
+  local buf = api.nvim_win_get_buf(win)
+  local st, fl = states[buf], vim.wo[win].foldlevel
+  local known, noted, seen = levels[win], before[win], elsewhere[win]
+  local changed = known ~= nil and known.buf == buf and known.fl ~= fl
+  -- (a note of another buffer the window showed is none for this one)
+  local held = noted and noted.buf == buf and noted.closed or nil
+  if not (st and st.levels and (changed or held)) or (seen and seen.buf == buf and seen.fl == fl) then
+    return
+  end
+  elsewhere[win] = { buf = buf, fl = fl }
+  if expr.folds(win) then
+    api.nvim_win_call(win, function()
+      comments_open(st, buf, held)
+    end)
+  end
 end
 
 --- Each chain that one of the folds dropped stood in is put to the
@@ -357,14 +390,24 @@ end
 --- line (see chains_after), and what the command left of a range, among
 --- the lines the window shows, is put right before it is drawn (see
 --- M.leftover).
+--- (And the comments of the tab page's other windows are opened, after
+--- a command there that closes by level: `comments_elsewhere`.)
 function M.settle()
   local buf, win = api.nvim_get_current_buf(), api.nvim_get_current_win()
   local st = states[buf]
+  if not config.options.level_comments and api.nvim_get_mode().mode == "n" then
+    for _, other in ipairs(api.nvim_tabpage_list_wins(0)) do
+      if other ~= win then
+        comments_elsewhere(other)
+      end
+    end
+  end
   -- (the idle moment comes while text is typed too: nothing is done then,
   -- and what was read waits for the one after the typing)
   if not (st and st.levels and api.nvim_get_mode().mode == "n") then
     return
   end
+  elsewhere[win] = nil
   local was, level, at_cursor, noted = stirred, leveled, opened, before[win]
   stirred, leveled, opened, before[win] = nil, false, false, nil
   local fl = vim.wo[win].foldlevel
