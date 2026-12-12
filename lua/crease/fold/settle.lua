@@ -11,6 +11,7 @@ local api = vim.api
 local config = require("crease.config")
 local expr = require("crease.ranges.expr")
 local folds = require("crease.window.folds")
+local guard = require("crease.guard")
 local making = require("crease.fold.make")
 local state = require("crease.ranges.state")
 local windows = require("crease.ranges.windows")
@@ -423,7 +424,7 @@ function M.leftover(win, buf, first, last)
   if not noted then
     noted = { buf = buf }
     leftovers[win] = noted
-    vim.schedule(function()
+    vim.schedule(guard.wrap("what a fold command of Vim's left, put right", function()
       leftovers[win] = nil
       -- (and a server's answer may have come to nothing since: no ranges
       -- then, and nothing to be left of)
@@ -433,7 +434,7 @@ function M.leftover(win, buf, first, last)
           put_right(st, noted.buf, noted)
         end)
       end
-    end)
+    end))
   end
   noted[#noted + 1] = of
 end

@@ -20,6 +20,7 @@
 local M = {}
 
 local config = require("crease.config")
+local guard = require("crease.guard")
 
 --- What 'foldexpr' is set to.
 M.foldexpr = "v:lua.require'crease'.foldexpr()"
@@ -349,9 +350,9 @@ end
 --- the fold line is Vim's again (`draw` gives it back).
 local function diff_set()
   if not vim.v.option_new or vim.v.option_new == 0 or vim.v.option_new == "0" then
-    vim.schedule(function()
+    vim.schedule(guard.wrap("the windows taken again after diff mode", function()
       claim(nil, "shown")
-    end)
+    end))
   else
     draw()
   end
@@ -401,9 +402,9 @@ function M.setup()
     if next(taken) or next(drawn) then
       vim.api.nvim_create_autocmd("BufWinEnter", {
         group = group,
-        callback = function(ev)
+        callback = guard.wrap("a window given back as its buffer is shown", function(ev)
           claim(ev.buf)
-        end,
+        end),
       })
     end
     return
@@ -416,49 +417,59 @@ function M.setup()
     vim.api.nvim_create_autocmd("VimEnter", {
       group = group,
       once = true,
-      callback = function()
+      callback = guard.wrap("the windows taken once Neovim has started", function()
         claim(nil, "shown")
-      end,
+      end),
     })
   end
   vim.api.nvim_create_autocmd({ "BufWinEnter", "FileType" }, {
     group = group,
-    callback = function(ev)
+    callback = guard.wrap("a window taken as its buffer is shown or its filetype set", function(ev)
       claim(ev.buf, ev.event == "BufWinEnter" and "shown" or nil)
-    end,
+    end),
   })
   vim.api.nvim_create_autocmd("SessionLoadPost", {
     group = group,
-    callback = function()
+    callback = guard.wrap("the windows taken anew after a session", function()
       claim(nil, "anew")
-    end,
+    end),
   })
-  vim.api.nvim_create_autocmd({ "BufLeave", "WinLeave" }, { group = group, callback = leaving })
+  vim.api.nvim_create_autocmd({ "BufLeave", "WinLeave" }, {
+    group = group,
+    callback = guard.wrap("a buffer's fold level noted as it is left", leaving),
+  })
   -- what is no file is found out late: a terminal is one only after it
   -- has entered its window, a scratch buffer when its maker says so
   vim.api.nvim_create_autocmd("TermOpen", {
     group = group,
-    callback = function(ev)
+    callback = guard.wrap("a terminal's window given back", function(ev)
       release(ev.buf)
-    end,
+    end),
   })
   vim.api.nvim_create_autocmd("OptionSet", {
     group = group,
     pattern = "buftype",
-    callback = function(ev)
+    callback = guard.wrap("a window given back as its buffer is made no file", function(ev)
       release(ev.buf ~= 0 and ev.buf or vim.api.nvim_get_current_buf())
-    end,
+    end),
   })
   -- (diff mode switched on or off)
-  vim.api.nvim_create_autocmd("OptionSet", { group = group, pattern = "diff", callback = diff_set })
+  vim.api.nvim_create_autocmd("OptionSet", {
+    group = group,
+    pattern = "diff",
+    callback = guard.wrap("the fold line and the windows as diff mode is set", diff_set),
+  })
   -- a window told by hand to fold another way, or the plugin's way again:
   -- the fold line goes and comes with the folds
   vim.api.nvim_create_autocmd("OptionSet", {
     group = group,
     pattern = { "foldmethod", "foldexpr" },
-    callback = draw,
+    callback = guard.wrap("the fold line given or taken as the folding is set", draw),
   })
-  vim.api.nvim_create_autocmd({ "WinClosed", "BufDelete", "BufWipeout" }, { group = group, callback = forget })
+  vim.api.nvim_create_autocmd({ "WinClosed", "BufDelete", "BufWipeout" }, {
+    group = group,
+    callback = guard.wrap("a window or a buffer gone, forgotten by the options", forget),
+  })
 end
 
 return M

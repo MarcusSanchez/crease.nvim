@@ -163,14 +163,15 @@ local function ask(buf, client, asked)
       -- does not stand in for this one)
       if st.asking[client.id] ~= edits then
         st.asking[client.id] = edits
-        vim.defer_fn(function()
+        local asked_again = guard.wrap("a server asked again after it was busy", function()
           if st.asking[client.id] == edits then
             st.asking[client.id] = nil
           end
           if states[buf] == st and st.edits == edits and vim.lsp.buf_is_attached(buf, client.id) then
             ask(buf, client, (asked or 0) + 1)
           end
-        end, wait)
+        end)
+        vim.defer_fn(asked_again, wait)
       end
       return
     elseif err then

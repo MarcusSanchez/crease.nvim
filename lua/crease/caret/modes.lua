@@ -10,6 +10,7 @@ local M = {}
 
 local api = vim.api
 local arriving = require("crease.caret.arrive")
+local guard = require("crease.guard")
 local ranges = require("crease.ranges")
 local record = require("crease.caret.record")
 local revealing = require("crease.caret.reveal")
@@ -46,7 +47,7 @@ local function reclose_later(win, buf, r)
   end
   api.nvim_create_autocmd("SafeState", {
     once = true,
-    callback = function()
+    callback = guard.wrap("the folds closed again after a mode", function()
       if not here() then
         return unmark(r)
       end
@@ -62,7 +63,7 @@ local function reclose_later(win, buf, r)
       end
       local id = api.nvim_create_autocmd("User", {
         pattern = "CreaseFolded",
-        callback = function(ev)
+        callback = guard.wrap("the folds closed once more after a server's answer", function(ev)
           if ev.data.buf ~= buf then
             return
           end
@@ -72,15 +73,16 @@ local function reclose_later(win, buf, r)
             caret_at_cursor(win, buf)
           end
           return true -- (once)
-        end,
+        end),
       })
       -- (no answer that changes the folds: the marks are not kept for ever)
-      vim.defer_fn(function()
+      local taken_off = guard.wrap("the marks of folds opened for a mode taken off", function()
         if pcall(api.nvim_del_autocmd, id) then
           unmark(r)
         end
-      end, 3000)
-    end,
+      end)
+      vim.defer_fn(taken_off, 3000)
+    end),
   })
 end
 

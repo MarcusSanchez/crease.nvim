@@ -304,6 +304,35 @@ lib.run(function(t)
     )
     guard.errors["a wrapped handler, tried"], guard.counts["a wrapped handler, tried"] = nil, nil
   end
+  -- (a buffer's listener goes through it too: an error as the text
+  -- changes is kept, and the listener is there for the next change)
+  do
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "one two" })
+    local st = require("crease.ranges.listen").kept(buf)
+    local get_text, told = vim.api.nvim_buf_get_text, vim.notify
+    vim.notify = function() end
+    vim.api.nvim_buf_get_text = function()
+      error("staged, as the text changes")
+    end
+    local changed = {
+      pcall(vim.api.nvim_buf_set_text, buf, 0, 4, 0, 4, { "x" }),
+      (pcall(vim.api.nvim_buf_set_text, buf, 0, 4, 0, 4, { "y" })),
+    }
+    vim.api.nvim_buf_get_text = get_text
+    vim.wait(20, function()
+      return false
+    end)
+    vim.notify = told
+    check("an error in a buffer's listener as the text changes: kept under its name, the listener there still", {
+      changed,
+      (guard.errors["an edit's folds moved"] or ""):find("staged", 1, true) ~= nil,
+      guard.counts["an edit's folds moved"],
+      st.edits,
+    }, { { true, true }, true, 2, 2 })
+    guard.errors["an edit's folds moved"], guard.counts["an edit's folds moved"] = nil, nil
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end
 
   -- The plugin's expression written another way that Vim takes for the
   -- same call (the module's name in brackets, in either quote marks; the

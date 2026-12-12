@@ -168,12 +168,12 @@ function M.setup()
   local expression = api.nvim_create_augroup("crease_expression", { clear = true })
   api.nvim_create_autocmd({ "FileType", "BufWipeout" }, {
     group = expression,
-    callback = function(ev)
+    callback = guard.wrap("a buffer's way of folding seen anew at its filetype or its end", function(ev)
       treesitter[ev.buf] = nil
       if ev.event == "FileType" then
         grown(ev.buf)
       end
-    end,
+    end),
   })
   -- (a fold made of a run of branches, opened since: gone;
   -- and what a fold command of Vim's own left of a range, put right)
@@ -197,22 +197,22 @@ function M.setup()
   api.nvim_create_autocmd("OptionSet", {
     group = expression,
     pattern = { "foldmethod", "foldexpr" },
-    callback = function()
+    callback = guard.wrap("a window's asking forgotten as its folding is set", function()
       expr.asked[api.nvim_get_current_win()] = nil
-    end,
+    end),
   })
   api.nvim_create_autocmd("WinClosed", {
     group = expression,
-    callback = function(ev)
+    callback = guard.wrap("a closed window's asking forgotten", function(ev)
       expr.asked[tonumber(ev.match)] = nil
-    end,
+    end),
   })
   -- a buffer loaded again is a file opened again
   api.nvim_create_autocmd({ "BufUnload", "BufWipeout" }, {
     group = expression,
-    callback = function(ev)
+    callback = guard.wrap("what was kept of a buffer's folds forgotten as it is unloaded", function(ev)
       autofolded[ev.buf], gone[ev.buf], reread[ev.buf], loading[ev.buf] = nil, nil, nil, nil
-    end,
+    end),
   })
   folds.reach = reach
   local group = api.nvim_create_augroup("crease_ranges", { clear = true })
@@ -224,12 +224,15 @@ function M.setup()
       update(buf)
     end
   end
-  api.nvim_create_autocmd("BufWinEnter", { group = group, callback = shown })
+  api.nvim_create_autocmd("BufWinEnter", {
+    group = group,
+    callback = guard.wrap("a buffer's folds as a window shows it", shown),
+  })
   api.nvim_create_autocmd({ "BufReadPre", "BufNewFile" }, {
     group = group,
-    callback = function(ev)
+    callback = guard.wrap("a file noted as it begins to be read", function(ev)
       loading[ev.buf] = true
-    end,
+    end),
   })
   -- the buffers there are, in a language whose own regions fold a file
   -- (or in one no more: `sources.treesitter` switched off)
@@ -239,10 +242,16 @@ function M.setup()
   if not config.options.sources.lsp then
     return
   end
-  api.nvim_create_autocmd("LspAttach", { group = group, callback = came })
+  api.nvim_create_autocmd("LspAttach", {
+    group = group,
+    callback = guard.wrap("a buffer's folds as a server comes to it", came),
+  })
   attach_those_there()
   api.nvim_create_autocmd("LspNotify", { group = group, callback = guard.wrap("a server asked after a change", told) })
-  api.nvim_create_autocmd("LspDetach", { group = group, callback = left })
+  api.nvim_create_autocmd("LspDetach", {
+    group = group,
+    callback = guard.wrap("a buffer's folds as a server leaves it", left),
+  })
 end
 
 return M

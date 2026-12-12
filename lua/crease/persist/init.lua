@@ -414,11 +414,11 @@ end
 --- which is to find the window as it was taken up.)
 local function forget_window(ev)
   local win = tonumber(ev.match)
-  vim.schedule(function()
+  vim.schedule(guard.wrap("a closed window forgotten by the folds kept", function()
     if not vim.api.nvim_win_is_valid(win) then
       windows[win], reloading[win] = nil, nil
     end
-  end)
+  end))
 end
 
 function M.setup()
@@ -433,25 +433,32 @@ function M.setup()
   end
   -- (an error in an autocommand as Neovim is left can stop every exit
   -- autocommand after it, anyone's)
-  local function guarded(what, fn)
-    return function(ev)
-      guard.try(what, fn, ev)
-    end
-  end
   vim.api.nvim_create_autocmd({ "BufWinLeave", "BufWritePost", "BufUnload" }, {
     group = group,
-    callback = guarded(keeping, save_and_note),
+    callback = guard.wrap(keeping, save_and_note),
   })
-  vim.api.nvim_create_autocmd("ExitPre", { group = group, callback = save_all })
-  vim.api.nvim_create_autocmd("BufWinEnter", { group = group, callback = guarded(closing, take_up) })
-  vim.api.nvim_create_autocmd("WinNew", { group = group, callback = guarded(closing, take_up_copy) })
-  vim.api.nvim_create_autocmd("WinEnter", { group = group, callback = note_entered })
-  vim.api.nvim_create_autocmd("SessionLoadPost", { group = group, callback = load_after_session })
-  vim.api.nvim_create_autocmd("WinClosed", { group = group, callback = forget_window })
+  vim.api.nvim_create_autocmd("ExitPre", {
+    group = group,
+    callback = guard.wrap("the folds of every file kept as Neovim is left", save_all),
+  })
+  vim.api.nvim_create_autocmd("BufWinEnter", { group = group, callback = guard.wrap(closing, take_up) })
+  vim.api.nvim_create_autocmd("WinNew", { group = group, callback = guard.wrap(closing, take_up_copy) })
+  vim.api.nvim_create_autocmd("WinEnter", {
+    group = group,
+    callback = guard.wrap("noting the window entered last", note_entered),
+  })
+  vim.api.nvim_create_autocmd("SessionLoadPost", {
+    group = group,
+    callback = guard.wrap("the folds kept closed anew after a session", load_after_session),
+  })
+  vim.api.nvim_create_autocmd("WinClosed", {
+    group = group,
+    callback = guard.wrap("a closed window put off to be forgotten by the folds kept", forget_window),
+  })
   vim.api.nvim_create_autocmd("User", {
     group = group,
     pattern = { "CreaseRebuilding", "CreaseRebuilt" },
-    callback = guarded(closing, function(ev)
+    callback = guard.wrap(closing, function(ev)
       (ev.match == "CreaseRebuilding" and rebuilding or rebuilt)(ev.data.buf)
     end),
   })

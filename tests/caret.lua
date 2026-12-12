@@ -817,6 +817,29 @@ lib.run(function(t)
     }, { true, 2 })
     guard.errors["the caret kept up with the cursor"], guard.counts["the caret kept up with the cursor"] = nil, nil
   end
+  -- (and in what closes the folds again once Vim is idle, after Insert
+  -- mode begun on a fold line: a handler made then, for that once)
+  do
+    local guard, ranges = require("crease.guard"), require("crease.ranges")
+    local has, told = ranges.has, vim.notify
+    vim.notify = function() end
+    tall(10)
+    on_brace(10)
+    ranges.has = function()
+      error("staged, as the folds close again")
+    end
+    local typed = { pcall(press, "iZ<Esc>"), (pcall(settled)) }
+    ranges.has = has
+    vim.wait(20, function()
+      return false
+    end)
+    vim.notify = told
+    check("an error as the folds close again after Insert mode: kept under its name, nothing raised", {
+      typed,
+      (guard.errors["the folds closed again after a mode"] or ""):find("staged", 1, true) ~= nil,
+    }, { { true, true }, true })
+    guard.errors["the folds closed again after a mode"], guard.counts["the folds closed again after a mode"] = nil, nil
+  end
   _G.crease_test_note = nil
   vim.keymap.del("n", "v")
   vim.cmd("silent bwipeout!")

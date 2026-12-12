@@ -15,6 +15,7 @@ local api = vim.api
 
 local caret = require("crease.caret")
 local config = require("crease.config")
+local guard = require("crease.guard")
 local line = require("crease.line")
 
 ---@class crease.flash.Drawn a closed fold as flash sees it
@@ -428,11 +429,11 @@ function M.setup()
   -- plugin: flash loaded late, or loaded anew
   api.nvim_create_autocmd({ "VimEnter", "User" }, {
     group = group,
-    callback = function(ev)
+    callback = guard.wrap("flash hooked into once it is loaded", function(ev)
       if (ev.event == "VimEnter" or ev.match == "LazyLoad") and package.loaded["flash"] then
         try()
       end
-    end,
+    end),
   })
   if want == true then
     if not pcall(require, "flash") then

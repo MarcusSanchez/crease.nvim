@@ -63,43 +63,23 @@ lib.run(function(t)
   t.check("on this one it sets the plugin up", { made()[1] > 0, made()[2] > 0, made()[3] }, { true, true, true })
   t.check("setup() with nothing keeps the defaults", config.options, config.defaults)
 
-  -- Which of the autocommands setup() makes go through the guard
-  -- (crease.guard), so that an error in one is kept and said once: by
-  -- group, the events whose function the guard's wrapper made. They are
-  -- those that come often: at a move of the cursor, whenever Vim is idle,
-  -- as the text or the mode changes.
-  local guarded = {}
+  -- Every autocommand setup() makes goes through the guard (crease.guard),
+  -- so that an error in one is kept and said once: Neovim is handed a
+  -- function the guard's wrapper made. Those that are handed another, by
+  -- group and event; and how many there are in all.
+  local outside, made_here = {}, 0
   for _, a in ipairs(vim.api.nvim_get_autocmds({})) do
     local group = (a.group_name or ""):match("^crease_(.*)")
     local from = type(a.callback) == "function" and debug.getinfo(a.callback, "S").source or ""
-    if group and from:find("/lua/crease/guard.lua", 1, true) then
-      guarded[group] = guarded[group] or {}
-      table.insert(guarded[group], a.event)
+    if group then
+      made_here = made_here + 1
+      if not from:find("/lua/crease/guard.lua", 1, true) then
+        outside[#outside + 1] = group .. " " .. a.event
+      end
     end
   end
-  for _, events in pairs(guarded) do
-    table.sort(events)
-  end
-  t.check("the autocommands that go through the guard, by group: those of a move, an idle moment, a change", guarded, {
-    caret = {
-      "BufLeave",
-      "CursorMoved",
-      "InsertEnter",
-      "InsertEnter",
-      "InsertLeave",
-      "ModeChanged",
-      "ModeChanged",
-      "SafeState",
-      "TextChanged",
-      "WinEnter",
-      "WinLeave",
-    },
-    expression = { "InsertLeave", "SafeState", "TextChanged" },
-    line = { "DiagnosticChanged" },
-    ranges = { "LspNotify" },
-    search = { "CursorMoved", "User", "User" },
-    search_unfold = { "CmdlineChanged", "CmdlineChanged", "User" },
-  })
+  table.sort(outside)
+  t.check("no autocommand setup() makes is outside the guard, of the 92 it makes", { outside, made_here }, { {}, 92 })
 
   require("crease").setup({ caret = { hide_cursor = false }, close_imports = false })
   t.check("an option is overridden", config.options.close_imports, false)

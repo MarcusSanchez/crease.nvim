@@ -124,14 +124,14 @@ local function kept(buf)
           again(buf, st)
         end
       end),
-      on_reload = function()
+      on_reload = guard.wrap("a buffer's folds as its file is read again", function()
         reloaded(buf, st)
-      end,
-      on_detach = function()
+      end),
+      on_detach = guard.wrap("a buffer's folds let go with the buffer", function()
         if states[buf] == st then
           states[buf] = nil
         end
-      end,
+      end),
     })
   end
   return states[buf]

@@ -114,9 +114,9 @@ local function hear(buf)
         return true
       end
     end),
-    on_detach = function()
+    on_detach = guard.wrap("a search's listener let go with its buffer", function()
       heard[buf] = nil
-    end,
+    end),
   }) or nil
 end
 
@@ -855,35 +855,45 @@ function M.setup()
   if unfolding then
     vim.api.nvim_create_autocmd("SafeState", {
       group = shows,
-      callback = function()
-        guard.try("a search's matches unfolded", unfold)
-      end,
+      callback = guard.wrap("a search's matches unfolded", unfold),
     })
     vim.api.nvim_create_autocmd("User", {
       group = shows,
       pattern = "CreaseFolded",
       callback = guard.wrap("a search's matches to be looked for again after a rebuild", refolded),
     })
-    vim.api.nvim_create_autocmd("WinLeave", { group = shows, callback = window_leaving })
+    vim.api.nvim_create_autocmd("WinLeave", {
+      group = shows,
+      callback = guard.wrap("a search's folds as their window is left", window_leaving),
+    })
     -- (a window made from another on the buffer has its folds, open as
     -- they are: the note of that one is its own too)
-    vim.api.nvim_create_autocmd("WinNew", { group = shows, callback = split_off })
+    vim.api.nvim_create_autocmd("WinNew", {
+      group = shows,
+      callback = guard.wrap("a search's folds as a window is split off", split_off),
+    })
     -- (the search's folds put back before Vim keeps a window's folds as
     -- they are: as the cursor leaves a buffer, and as a window closes)
-    vim.api.nvim_create_autocmd("BufLeave", { group = shows, callback = buffer_leaving })
-    vim.api.nvim_create_autocmd("WinClosed", { group = shows, callback = window_closing })
+    vim.api.nvim_create_autocmd("BufLeave", {
+      group = shows,
+      callback = guard.wrap("a search's folds as the cursor leaves their buffer", buffer_leaving),
+    })
+    vim.api.nvim_create_autocmd("WinClosed", {
+      group = shows,
+      callback = guard.wrap("a search's folds as their window closes", window_closing),
+    })
     -- (a search being typed: begun, left, changed)
     vim.api.nvim_create_autocmd("CmdlineEnter", {
       group = shows,
       pattern = { "/", "\\?" },
-      callback = function()
+      callback = guard.wrap("a search begun to be typed", function()
         begun, began = true, vim.api.nvim_win_get_cursor(0)
-      end,
+      end),
     })
     vim.api.nvim_create_autocmd("CmdlineLeave", {
       group = shows,
       pattern = { "/", "\\?" },
-      callback = typing_ended,
+      callback = guard.wrap("a typed search carried out or given up", typing_ended),
     })
     vim.api.nvim_create_autocmd("CmdlineChanged", {
       group = shows,

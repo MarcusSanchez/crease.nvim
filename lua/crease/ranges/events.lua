@@ -6,6 +6,7 @@ local M = {}
 
 local api = vim.api
 local folds = require("crease.window.folds")
+local guard = require("crease.guard")
 local listening = require("crease.ranges.listen")
 local rebuild = require("crease.ranges.rebuild")
 local regions = require("crease.ranges.regions")
@@ -127,32 +128,32 @@ local function left(ev)
   for _, c in ipairs(vim.lsp.get_clients({ bufnr = ev.buf })) do
     if c.id ~= ev.data.client_id and supports(c, ev.buf) then
       -- another server still folds the buffer: its ranges alone, now
-      vim.schedule(function()
+      vim.schedule(guard.wrap("the folds of the servers that remain, after one has gone", function()
         if states[ev.buf] == st and api.nvim_buf_is_loaded(ev.buf) then
           apply(ev.buf, st)
         end
-      end)
+      end))
       return
     end
   end
   if st.tree then
     -- (its own regions fold it still: they alone, now)
-    vim.schedule(function()
+    vim.schedule(guard.wrap("a file's own regions alone, after its server has gone", function()
       if states[ev.buf] == st and api.nvim_buf_is_loaded(ev.buf) then
         apply(ev.buf, st)
       end
-    end)
+    end))
     return
   end
   if api.nvim_buf_is_loaded(ev.buf) then
     gone[ev.buf] = { text = text_of(ev.buf), closed = folds.snapshot(ev.buf) }
   end
   states[ev.buf] = nil -- back to treesitter's folds
-  vim.schedule(function()
+  vim.schedule(guard.wrap("Neovim's own folds back, after the last server has gone", function()
     if api.nvim_buf_is_valid(ev.buf) then
       update(ev.buf)
     end
-  end)
+  end))
 end
 
 --- A buffer whose first answer came while no window showed it is shown:
@@ -161,7 +162,7 @@ local function shown(ev)
   loading[ev.buf] = nil
   local st = states[ev.buf]
   if st and (st.unshown or not autofolded[ev.buf]) then
-    vim.schedule(function()
+    vim.schedule(guard.wrap("a buffer's first folds, a moment after it is shown", function()
       if not api.nvim_buf_is_valid(ev.buf) then
         return
       elseif states[ev.buf] == st and st.unshown then
@@ -173,7 +174,7 @@ local function shown(ev)
       else
         autofold(ev.buf)
       end
-    end)
+    end))
   end
 end
 

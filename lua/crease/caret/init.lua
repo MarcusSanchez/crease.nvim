@@ -142,20 +142,26 @@ function M.setup()
   take_hor()
   api.nvim_create_autocmd("WinClosed", {
     group = group,
-    callback = function(ev)
+    callback = guard.wrap("a closed window's caret forgotten", function(ev)
       states[tonumber(ev.match)] = nil
       dropped[tonumber(ev.match)] = nil
       homes[tonumber(ev.match)] = nil
-    end,
+    end),
   })
   api.nvim_create_autocmd("ModeChanged", {
     group = group,
     pattern = "*:no*",
-    callback = operator_began,
+    callback = guard.wrap("the cursor's place noted as an operator begins", operator_began),
   })
-  api.nvim_create_autocmd("WinResized", { group = group, callback = resized })
+  api.nvim_create_autocmd("WinResized", {
+    group = group,
+    callback = guard.wrap("the caret placed anew in a window resized", resized),
+  })
   if config.options.caret.floats then
-    api.nvim_create_autocmd("WinNew", { group = group, callback = float_made })
+    api.nvim_create_autocmd("WinNew", {
+      group = group,
+      callback = guard.wrap("a window that floats moved along with the caret", float_made),
+    })
   end
   api.nvim_create_autocmd("InsertEnter", {
     group = group,

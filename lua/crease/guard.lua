@@ -1,10 +1,10 @@
 -- Entry points Neovim calls and does not listen to. An error raised inside
 -- a fold expression or a fold text is swallowed: no message, nothing in
 -- v:errmsg, the folds are just gone. So those run through here: the first
--- error of each is kept, said once, and shown by :checkhealth. Handlers of
--- events that come often (a move of the cursor, an idle moment, a change of
--- text) run through here too (M.wrap): an error in an autocommand Neovim
--- does say, and says again every time.
+-- error of each is kept, said once, and shown by :checkhealth. What the
+-- plugin has Neovim call at an event, a moment later or as a buffer changes
+-- runs through here too (M.wrap): an error in an autocommand Neovim does
+-- say, and says again every time.
 --
 -- And an error of Vim's own, said to the user as Vim says it (M.say).
 local M = {}

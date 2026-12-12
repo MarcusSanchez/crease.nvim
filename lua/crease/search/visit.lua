@@ -51,13 +51,13 @@ local function watch(buf)
       watched[buf] = nil
       return true -- (listened to again at the next visit)
     end),
-    on_reload = function()
+    on_reload = guard.wrap("a visit ended by its file read again", function()
       edited(buf)
-    end,
-    on_detach = function()
+    end),
+    on_detach = guard.wrap("a visit ended with its buffer", function()
       edited(buf)
       watched[buf] = nil
-    end,
+    end),
   }) or nil
 end
 
@@ -225,7 +225,7 @@ local function await_search()
   local win = vim.api.nvim_get_current_win()
   local before = vim.api.nvim_win_get_cursor(win)
   awaited = win
-  vim.schedule(function() -- the jump happens after this event
+  vim.schedule(guard.wrap("a typed search's jump followed", function() -- the jump happens after this event
     if awaited ~= win then
       return -- (followed already, when the cursor moved; or another window's search is awaited by now)
     end
@@ -238,7 +238,7 @@ local function await_search()
     if after[1] ~= before[1] or after[2] ~= before[2] then
       reveal() -- a search that found nothing moved nothing: no visit
     end
-  end)
+  end))
 end
 
 --- The cursor has moved: a visited fold it has left closes (`leave`);
@@ -338,7 +338,11 @@ function M.setup(group, unfolding)
     vim.opt.foldopen:remove("search")
     took_search = true
   end
-  vim.api.nvim_create_autocmd("CmdlineLeave", { group = group, pattern = { "/", "\\?" }, callback = await_search })
+  vim.api.nvim_create_autocmd("CmdlineLeave", {
+    group = group,
+    pattern = { "/", "\\?" },
+    callback = guard.wrap("a typed search's jump awaited", await_search),
+  })
   vim.api.nvim_create_autocmd("CursorMoved", {
     group = group,
     callback = guard.wrap("a search's visit followed", after_move),
@@ -347,18 +351,24 @@ function M.setup(group, unfolding)
   -- it forgets the key read before with the jump, crease.reader)
   vim.api.nvim_create_autocmd("SafeState", {
     group = group,
-    callback = function()
+    callback = guard.wrap("the reader of keys told that Vim is idle", function()
       idle() -- (Vim waits for a key: no jump is under way)
-    end,
+    end),
   })
   vim.api.nvim_create_autocmd("WinLeave", {
     group = group,
-    callback = function()
+    callback = guard.wrap("the window left last, noted for a visit", function()
       from = vim.api.nvim_get_current_win()
-    end,
+    end),
   })
-  vim.api.nvim_create_autocmd("WinNew", { group = group, callback = copy_visit })
-  vim.api.nvim_create_autocmd("WinClosed", { group = group, callback = close_visit })
+  vim.api.nvim_create_autocmd("WinNew", {
+    group = group,
+    callback = guard.wrap("a visit taken along into a new window", copy_visit),
+  })
+  vim.api.nvim_create_autocmd("WinClosed", {
+    group = group,
+    callback = guard.wrap("a closing window's visit ended", close_visit),
+  })
   vim.api.nvim_create_autocmd("User", {
     group = group,
     pattern = { "CreaseRebuilding", "CreaseFolded" },

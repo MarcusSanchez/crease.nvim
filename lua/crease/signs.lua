@@ -56,12 +56,13 @@ local function drawn_late(win)
     return
   end
   again[win] = true
-  vim.defer_fn(function()
+  local once_more = guard.wrap("a status column drawn once more for a sign", function()
     again[win] = nil
     if api.nvim_win_is_valid(win) then
       pcall(api.nvim__redraw, { win = win, statuscolumn = true })
     end
-  end, 80)
+  end)
+  vim.defer_fn(once_more, 80)
 end
 
 --- By buffer: how often its diagnostics have changed. (The sources that
@@ -286,9 +287,7 @@ end
 function M.setup()
   local group = api.nvim_create_augroup("crease_signs", { clear = true })
   local function careful(fn)
-    return function(...)
-      guard.try("a fold's sign", fn, ...)
-    end
+    return guard.wrap("a fold's sign", fn)
   end
   local function on(events, pattern, fn)
     api.nvim_create_autocmd(events, { group = group, pattern = pattern, callback = careful(fn) })

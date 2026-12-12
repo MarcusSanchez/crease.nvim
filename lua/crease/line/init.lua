@@ -75,17 +75,24 @@ function M.setup()
     highlights()
     M.forget()
   end
-  vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = recoloured })
+  vim.api.nvim_create_autocmd("ColorScheme", {
+    group = group,
+    callback = guard.wrap("the fold line's colours after a colourscheme", recoloured),
+  })
   -- (Neovim's own colours follow 'background', and load no colourscheme for it)
-  vim.api.nvim_create_autocmd("OptionSet", { group = group, pattern = "background", callback = recoloured })
+  vim.api.nvim_create_autocmd("OptionSet", {
+    group = group,
+    pattern = "background",
+    callback = guard.wrap("the fold line's colours after 'background' is set", recoloured),
+  })
   -- (how wide some characters are drawn, in every buffer: either changes
   -- a fold line with no change of the text)
   vim.api.nvim_create_autocmd("OptionSet", {
     group = group,
     pattern = { "ambiwidth", "emoji" },
-    callback = function()
+    callback = guard.wrap("the fold lines forgotten as the width of characters is set", function()
       M.forget()
-    end,
+    end),
   })
   -- (a source of diagnostics may have its first one in the buffer, or its
   -- last. The sign of a closed fold leans on this handler too, and on its
@@ -98,10 +105,10 @@ function M.setup()
   -- again, and its fold lines are built again)
   vim.api.nvim_create_autocmd({ "FileType", "BufWipeout" }, {
     group = group,
-    callback = function(ev)
+    callback = guard.wrap("a buffer's fold lines forgotten at its filetype or its end", function(ev)
       unparsed[ev.buf] = nil
       M.forget(ev.buf)
-    end,
+    end),
   })
 end
 
