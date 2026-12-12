@@ -49,7 +49,11 @@ window in question. It says:
 - an error raised inside the fold expression or the fold line. Neovim
   itself discards those, and a file is left without folds, or a fold
   without its line, and without a message. The plugin says so the first
-  time it happens, and keeps that error for the health check;
+  time it happens, and keeps that error for the health check. It does
+  the same with an error of its own in what it does at an event or at
+  a key, or inside flash, which Neovim would say again each time: it
+  is said once, and kept. A command of the plugin's that meets one
+  fails as a key of Vim's fails, each time;
 - what has become of the options of Vim's it leans on: `search` or `hor`
   given back to 'foldopen' since setup(), what a session will do to the
   folds, and what hiding the cursor asks of a terminal;
@@ -1125,8 +1129,8 @@ require("crease.caret").motion({key}, {run}, {cross})
     where the cursor is on a closed fold, and as Vim's own key anywhere
     else (|crease-caret|). {key} is as it is typed, or its name
     (`"<Left>"`). {run}, a function, carries out a word motion of your own
-    in place of Vim's key. {cross}, true or false, says for this call what
-    `caret.cross` says for all. >lua
+    in place of Vim's key; what it raises is raised to you. {cross}, true
+    or false, says for this call what `caret.cross` says for all. >lua
         vim.keymap.set("n", "w", function()
           require("crease.caret").motion("w")
         end)

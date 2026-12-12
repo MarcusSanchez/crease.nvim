@@ -380,6 +380,35 @@ lib.run(function(t)
     )
     guard.errors["a key, tried"], guard.counts["a key, tried"] = nil, nil
   end
+  -- (and a function that is somebody else's, called inside what runs
+  -- under the guard: what it returns is handed back; what it raises is
+  -- raised again as it was, a string or no string, and kept under no name)
+  do
+    local raised = {}
+    local theirs = guard.theirs(function(a, b)
+      if a == "raise" then
+        error(b, 0)
+      end
+      return a, b
+    end)
+    local function inside(...)
+      return (select("#", theirs(...)))
+    end
+    local got = {
+      guard.try("another's function, tried", inside, 1, 2),
+      select(2, guard.try("another's function, tried", inside, 1, 2)),
+      select(2, pcall(guard.try, "another's function, tried", inside, "raise", "a string of theirs")),
+      select(2, pcall(guard.try, "another's function, tried", inside, "raise", raised)) == raised,
+      guard.errors["another's function, tried"] == nil,
+    }
+    check("another's function inside the guard: handed back what it returns; what it raises raised as it was", got, {
+      true,
+      2,
+      "a string of theirs",
+      true,
+      true,
+    })
+  end
 
   -- The plugin's expression written another way that Vim takes for the
   -- same call (the module's name in brackets, in either quote marks; the

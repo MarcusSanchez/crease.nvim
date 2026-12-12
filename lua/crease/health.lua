@@ -440,7 +440,7 @@ function M.check()
   end
   vim.health.ok("setup() has been called")
   -- the errors kept (crease.guard): what Neovim would have swallowed, or
-  -- would say at every key
+  -- would say again at every event and every key
   local guard = require("crease.guard")
   if next(guard.errors) == nil then
     vim.health.ok(

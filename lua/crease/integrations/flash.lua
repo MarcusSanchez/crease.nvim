@@ -77,6 +77,16 @@ local function seen(win, buf, folds, m)
   end
 end
 
+--- The matches of a list as flash is to see them (`seen`): those in
+--- hidden text left out.
+local function all_seen(win, buf, matches)
+  local folds, out = {}, {}
+  for _, m in ipairs(matches) do
+    out[#out + 1] = seen(win, buf, folds, m)
+  end
+  return out
+end
+
 --- Flash's own search of a window, with every closed fold seen as its
 --- drawn line. It is flash's search still, so that what flash asks of it
 --- beyond the matches on the screen (the next match from here, wherever
@@ -89,24 +99,25 @@ local function searcher(win, state)
   local Search = require("flash.search")
   local search = Search.new(win, state)
   local buf = api.nvim_win_get_buf(win)
+  -- (what flash's own search raises is flash's, and is raised to it;
+  -- what the plugin makes of its matches goes through the guard, and
+  -- where that fails the matches are flash's own)
+  local find = guard.theirs(Search.find)
   function search:get(opts)
-    local folds, out = {}, {}
-    for _, m in ipairs(Search.get(self, opts)) do
-      out[#out + 1] = seen(win, buf, folds, m)
-    end
-    return out
+    local theirs = Search.get(self, opts)
+    return guard.call("flash's matches seen through the folds", theirs, all_seen, win, buf, theirs)
   end
-  function search:find(opts)
+  local function found(self, opts)
     opts = require("flash.search.matcher").defaults(opts)
     local folds = {}
     if opts.count == 0 then
-      local m = Search.find(self, opts)
+      local m = find(self, opts)
       return m and seen(win, buf, folds, m)
     end
     -- the count is of matches that are drawn: on from each hidden one
     local left, hidden = opts.count, {}
     while true do
-      local m = Search.find(self, vim.tbl_extend("force", opts, { count = 1 }))
+      local m = find(self, vim.tbl_extend("force", opts, { count = 1 }))
       if not m then
         return
       end
@@ -125,6 +136,13 @@ local function searcher(win, state)
       end
       opts = vim.tbl_extend("force", opts, { match = m, current = false })
     end
+  end
+  function search:find(opts)
+    local ok, m = guard.try("flash's next match seen through the folds", found, self, opts)
+    if ok then
+      return m
+    end
+    return Search.find(self, opts)
   end
   return search
 end
@@ -347,14 +365,19 @@ local function install()
       error(err, 0)
     end
   end
+  --- The plugin's matcher, labeler and label format into what flash's
+  --- options come to, wherever nobody gave one.
+  local function given(opts)
+    opts.matcher = opts.matcher or M.matcher
+    opts.labeler = opts.labeler or M.labeler
+    if opts.label and type(opts.label.format) == "function" then
+      opts.label.format = formatted(opts.label.format)
+    end
+  end
   Config.get = function(...)
     local opts = get(...)
     if on and not keeping then
-      opts.matcher = opts.matcher or M.matcher
-      opts.labeler = opts.labeler or M.labeler
-      if opts.label and type(opts.label.format) == "function" then
-        opts.label.format = formatted(opts.label.format)
-      end
+      guard.try("flash's options given the plugin's matcher and labeler", given, opts)
     end
     return opts
   end
@@ -369,25 +392,38 @@ local function install()
     end
     return from(fn)
   end
-  Highlight.update = function(state)
-    -- (flash notes the closed fold of every match, and draws what is in
-    -- one at the fold's first column: a match on a drawn character is
-    -- drawn where it is, whoever labelled it)
+  -- (flash notes the closed fold of every match, and draws what is in
+  -- one at the fold's first column: a match on a drawn character is
+  -- drawn where it is, whoever labelled it)
+  local function drawn_where_it_is(state)
     for _, m in ipairs(state.results or {}) do
       if m.cell then
         m.fold = nil
       end
     end
+  end
+  -- (flash's own drawing and clearing are done whatever becomes of the
+  -- plugin's part, which goes through the guard)
+  Highlight.update = function(state)
+    guard.try("flash's matches on a fold line drawn where they are", drawn_where_it_is, state)
     update(state)
-    M.publish(state) -- (switched off, no match has a cell: nothing is published)
+    -- (switched off, no match has a cell: nothing is published)
+    guard.try("flash's labels put onto fold lines", M.publish, state)
   end
   Highlight.clear = function(ns)
     clear(ns)
-    M.unpublish()
+    guard.try("flash's labels taken off fold lines", M.unpublish)
   end
+  -- (what flash's own jump raises is flash's, and is raised to it; the
+  -- plugin's part of a jump goes through the guard, and where that
+  -- fails the jump is flash's own)
+  local theirs = guard.theirs(_jump)
   Jump._jump = function(match, state, opts)
     if on then
-      return jump(_jump, match, state, opts)
+      local ok, result = guard.try("flash's jump onto a fold line", jump, theirs, match, state, opts)
+      if ok then
+        return result
+      end
     end
     return _jump(match, state, opts)
   end

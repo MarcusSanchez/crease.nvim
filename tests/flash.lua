@@ -194,6 +194,138 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   )
   key("<Esc>")
 
+  -- A fault of the plugin's own in what it has put into flash: it is kept
+  -- and said once, and flash goes on as flash alone does: its own matches,
+  -- its own labels, its own jump. What flash itself raises is raised
+  -- still, and nothing of it is kept.
+  do
+    local guard, Search = require("crease.guard"), require("flash.search")
+    local told, active, publish, unpublish, to_caret, get =
+      vim.notify, caret.active, F.publish, F.unpublish, caret.jump, Search.get
+    vim.notify = function() end
+    local function staged()
+      error("staged, in flash")
+    end
+    local function search()
+      vim.api.nvim_win_set_cursor(win, { 1, 0 })
+      return require("flash.state").new({
+        pattern = "in",
+        labels = "abc",
+        search = { multi_window = false, wrap = true, mode = "exact" },
+        jump = { autojump = false },
+      })
+    end
+    if vim.fn.foldclosed(5) == -1 then
+      s.fold(6)
+    end
+    -- (the matches seen through the folds: failing, they are flash's own,
+    -- the two in the hidden text among them)
+    caret.active = staged
+    local seen = { pcall(search) }
+    caret.active = active
+    local theirs = seen[1] and #seen[2].results
+    if seen[1] then
+      seen[2]:hide()
+    end
+    -- (the labels put onto the fold line, and taken off)
+    F.publish = staged
+    local drawn = { pcall(search) }
+    F.publish, F.unpublish = publish, staged
+    local hidden = drawn[1] and pcall(drawn[2].hide, drawn[2])
+    F.unpublish = unpublish
+    F.unpublish()
+    -- (the jump to a match on the fold line: failing, it is flash's own)
+    local st = search()
+    local to
+    for _, m in ipairs(st.results) do
+      to = m.cell and m.label or to
+    end
+    caret.jump = staged
+    local jumped = pcall(st.jump, st, to)
+    caret.jump = to_caret
+    local landed = cursor()
+    st:hide()
+    -- (the next match, which flash asks for by itself: flash's own search
+    -- raising inside what the plugin makes of it is raised to flash, and
+    -- nothing is kept; the plugin's seeing of the match failing, the match
+    -- is flash's own)
+    local find, from = Search.find, require("flash.search.matcher").from
+    Search.find = function()
+      error("flash's own, inside")
+    end
+    local inside = { pcall(function()
+      return from(F.matcher)(win, st):find({ count = 0 })
+    end) }
+    local nothing_kept = guard.errors["flash's next match seen through the folds"] == nil
+    -- (flash's own jump has opened the fold: closed again, for the match
+    -- to be one on a fold line)
+    if vim.fn.foldclosed(5) == -1 then
+      s.fold(6)
+    end
+    local theirs_next = { pos = { 8, 3 }, end_pos = { 8, 4 }, win = win }
+    Search.find = function()
+      return theirs_next
+    end
+    caret.active = staged
+    local next_one =
+      { pcall(function()
+        return from(F.matcher)(win, st):find({ count = 0 }) == theirs_next
+      end) }
+    caret.active = active
+    Search.find = find
+    -- (flash's own search raising)
+    Search.get = function()
+      error("flash's own")
+    end
+    local own = { pcall(search) }
+    Search.get = get
+    vim.wait(20, function()
+      return false
+    end)
+    vim.notify = told
+    local kept = {}
+    for _, name in ipairs({
+      "flash's matches seen through the folds",
+      "flash's labels put onto fold lines",
+      "flash's labels taken off fold lines",
+      "flash's jump onto a fold line",
+      "flash's next match seen through the folds",
+    }) do
+      kept[#kept + 1] = (guard.errors[name] or ""):find("staged, in flash", 1, true) ~= nil
+      guard.errors[name], guard.counts[name] = nil, nil
+    end
+    check("a fault of the plugin's own in what it put into flash: kept, and flash goes on as flash alone", {
+      seen[1],
+      theirs,
+      drawn[1],
+      hidden,
+      jumped,
+      landed,
+      kept,
+      own[1],
+      tostring(own[2]):find("flash's own", 1, true) ~= nil,
+      inside[1],
+      tostring(inside[2]):find("flash's own, inside", 1, true) ~= nil,
+      nothing_kept,
+      next_one,
+      next(guard.errors) == nil,
+    }, {
+      true,
+      4,
+      true,
+      true,
+      true,
+      "8:3",
+      { true, true, true, true, true },
+      false,
+      true,
+      false,
+      true,
+      true,
+      { true, true },
+      true,
+    })
+  end
   -- Typed, in a session started with flash in its init: the stand-in
   -- server folds the same file the same way.
   local init = ([[
