@@ -502,4 +502,26 @@ lib.run(function(t)
     'crease: `keys.caret["w"]` is to be true, false, a key, or { key, cross = true or false }, not a table',
   })
   crease.setup()
+  -- (what a motion key asks first fails: the key is Vim's own then, and
+  -- the fault is kept)
+  do
+    local guard, caret = require("crease.guard"), require("crease.caret")
+    local plain, told = caret.plain, vim.notify
+    vim.notify = function() end
+    caret.plain = function()
+      error("staged, at a motion key")
+    end
+    local keyed = { pcall(vim.fn.maparg("l", "n", false, true).callback) }
+    caret.plain = plain
+    vim.wait(20, function()
+      return false
+    end)
+    vim.notify = told
+    check("an error in what a motion key asks first: the key is Vim's own, and the fault is kept", {
+      keyed,
+      (guard.errors["choosing between Vim's motion key and the caret's"] or ""):find("staged", 1, true) ~= nil,
+    }, { { true, "l" }, true })
+    guard.errors["choosing between Vim's motion key and the caret's"], guard.counts["choosing between Vim's motion key and the caret's"] =
+      nil, nil
+  end
 end)

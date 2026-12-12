@@ -791,6 +791,32 @@ lib.run(function(t)
     vim.fn.foldclosed(18) .. ".." .. vim.fn.foldclosedend(18),
   }, { true, "11..18", "11..18", "15..19" })
   vim.cmd("close")
+  -- (an error in what follows every move of the cursor: kept and said
+  -- once, and not raised at every key)
+  do
+    local guard, folds = require("crease.guard"), require("crease.window.folds")
+    local opening, told = folds.opening, vim.notify
+    vim.notify = function() end
+    tall(10)
+    folds.opening = function()
+      error("staged, at the cursor's move")
+    end
+    vim.api.nvim_win_set_cursor(0, { 1, 0 })
+    for i = 1, 3 do
+      vim.api.nvim_win_set_cursor(0, { i == 2 and 1 or 11, 0 })
+      vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+    end
+    folds.opening = opening
+    vim.wait(20, function()
+      return false
+    end)
+    vim.notify = told
+    check("an error at the cursor's move: kept under its name, counted, and the caret's handler goes on", {
+      (guard.errors["the caret kept up with the cursor"] or ""):find("staged", 1, true) ~= nil,
+      guard.counts["the caret kept up with the cursor"],
+    }, { true, 2 })
+    guard.errors["the caret kept up with the cursor"], guard.counts["the caret kept up with the cursor"] = nil, nil
+  end
   _G.crease_test_note = nil
   vim.keymap.del("n", "v")
   vim.cmd("silent bwipeout!")

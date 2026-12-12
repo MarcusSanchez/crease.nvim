@@ -55,7 +55,7 @@ end
 --- (M.tell): of a fold command read in a window (`fold`: the key after
 --- `z`), and of a key read in a window that makes a search of the word
 --- under the cursor (`search`: `*`, `#`, `gd` and their like).
-local told = {} ---@type { fold: (fun(win: integer, key: string))?, search: (fun(win: integer))? }[]
+local told = {} ---@type { who: string, fold: (fun(win: integer, key: string))?, search: (fun(win: integer))? }[]
 local askers = {} ---@type table<string, integer> where each asker stands among them, by its name
 
 --- Told by whoever is to hear of the keys read what to tell it of: a
@@ -67,7 +67,7 @@ local askers = {} ---@type table<string, integer> where each asker stands among 
 ---@param of_search? fun(win: integer)
 function M.tell(who, of_fold, of_search)
   askers[who] = askers[who] or #told + 1
-  told[askers[who]] = { fold = of_fold, search = of_search }
+  told[askers[who]] = { who = who, fold = of_fold, search = of_search }
 end
 
 --- A search of the word under the cursor is made in a window: whoever
@@ -75,7 +75,7 @@ end
 local function made(win)
   for _, to in ipairs(told) do
     if to.search then
-      to.search(win)
+      guard.try(to.who .. ", told of a search of the word under the cursor", to.search, win)
     end
   end
 end
@@ -143,7 +143,7 @@ local function read(key, typed)
     end
     for _, to in ipairs(told) do
       if to.fold then
-        to.fold(win, k)
+        guard.try(to.who .. ", told of a fold command read", to.fold, win, k)
       end
     end
   elseif (was == "[" or was == "]") and (k == "s" or k == "S") then

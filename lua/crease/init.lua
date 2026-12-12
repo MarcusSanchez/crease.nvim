@@ -10,8 +10,9 @@
 -- `require`) only for parts that stand before it in this list:
 --
 --   config/         the options, their defaults and their checking
---   guard.lua       errors Neovim would swallow, kept and said once; an
---                   error of Vim's own said as Vim says it
+--   guard.lua       errors Neovim would swallow, or say at every key,
+--                   kept and said once; an error of Vim's own said as
+--                   Vim says it
 --   languages/      what is known of each language
 --   window/         a window as Vim has it: its folds read, closed and
 --                   opened by their lines, and the options taken over

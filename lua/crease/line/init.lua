@@ -28,6 +28,7 @@ M.labels = nil
 
 local build = require("crease.line.build")
 local draw = require("crease.line.draw")
+local guard = require("crease.guard")
 local settling = require("crease.fold.settle")
 local tree = require("crease.line.tree")
 local unparsed = tree.unparsed
@@ -89,7 +90,10 @@ function M.setup()
   -- (a source of diagnostics may have its first one in the buffer, or its
   -- last. The sign of a closed fold leans on this handler too, and on its
   -- running before the sign's own: crease.signs)
-  vim.api.nvim_create_autocmd("DiagnosticChanged", { group = group, callback = M.diagnosed })
+  vim.api.nvim_create_autocmd("DiagnosticChanged", {
+    group = group,
+    callback = guard.wrap("a fold line's diagnostics", M.diagnosed),
+  })
   -- (a parser may have been installed since: a file read again is asked
   -- again, and its fold lines are built again)
   vim.api.nvim_create_autocmd({ "FileType", "BufWipeout" }, {

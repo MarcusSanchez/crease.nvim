@@ -7,6 +7,7 @@ local api = vim.api
 local config = require("crease.config")
 local expr = require("crease.ranges.expr")
 local folds = require("crease.window.folds")
+local guard = require("crease.guard")
 local making = require("crease.fold.make")
 local state = require("crease.ranges.state")
 local windows = require("crease.ranges.windows")
@@ -161,7 +162,7 @@ local function update(buf, first)
   -- (one autocommand, however many are waiting: the group is cleared)
   api.nvim_create_autocmd("ModeChanged", {
     group = api.nvim_create_augroup("crease_rebuild", { clear = true }),
-    callback = function()
+    callback = guard.wrap("the folds built again when typing ends", function()
       if typing() then
         return
       end
@@ -173,7 +174,7 @@ local function update(buf, first)
         end
       end
       return true -- done: the autocommand goes
-    end,
+    end),
   })
 end
 

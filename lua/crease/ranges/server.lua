@@ -9,6 +9,7 @@ local M = {}
 M.again = { 250, 500, 1000, 2000, 4000, 8000 }
 
 local api = vim.api
+local guard = require("crease.guard")
 local levels = require("crease.ranges.levels")
 local normalise = require("crease.ranges.normalise")
 local rebuild = require("crease.ranges.rebuild")
@@ -140,7 +141,7 @@ local function ask(buf, client, asked)
   end
   local edits = st.edits
   local params = { textDocument = vim.lsp.util.make_text_document_params(buf) }
-  client:request("textDocument/foldingRange", params, function(err, result)
+  local answered = guard.wrap("a server's answer", function(err, result)
     if states[buf] ~= st or not api.nvim_buf_is_valid(buf) then
       return
     elseif not vim.lsp.buf_is_attached(buf, client.id) then
@@ -182,7 +183,8 @@ local function ask(buf, client, asked)
     if not st.tree then
       apply(buf, st)
     end
-  end, buf)
+  end)
+  client:request("textDocument/foldingRange", params, answered, buf)
 end
 
 local function supports(client, buf)

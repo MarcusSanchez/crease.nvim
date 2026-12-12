@@ -1,7 +1,10 @@
 -- Entry points Neovim calls and does not listen to. An error raised inside
 -- a fold expression or a fold text is swallowed: no message, nothing in
 -- v:errmsg, the folds are just gone. So those run through here: the first
--- error of each is kept, said once, and shown by :checkhealth.
+-- error of each is kept, said once, and shown by :checkhealth. Handlers of
+-- events that come often (a move of the cursor, an idle moment, a change of
+-- text) run through here too (M.wrap): an error in an autocommand Neovim
+-- does say, and says again every time.
 --
 -- And an error of Vim's own, said to the user as Vim says it (M.say).
 local M = {}
@@ -23,17 +26,31 @@ local function describe(err)
   return debug.traceback(text, 2)
 end
 
+--- What is made of an error raised under each name: where it was raised
+--- for the first, nothing more for the rest. (One function a name, made
+--- once: the guard is called at every key.)
+local handlers = {} ---@type table<string, fun(err: any): any>
+
+local function handler(what)
+  local made = handlers[what]
+  if not made then
+    -- (where it was raised is worked out for the first failure only: a
+    -- fold expression that fails does so on every line, at every rebuild)
+    made = function(err)
+      return M.errors[what] == nil and describe(err) or true
+    end
+    handlers[what] = made
+  end
+  return made
+end
+
 --- Call `fn` with the arguments given. If it raises, remember the error
 --- under `what` (the first time) and say so (once).
 ---@param what string the entry point, as a reader would name it
 ---@param fn function
 ---@return boolean ok, any result what `fn` returned, if it did not raise
 function M.try(what, fn, ...)
-  -- (where it was raised is worked out for the first failure only: a fold
-  -- expression that fails does so on every line, at every rebuild)
-  local ok, result = xpcall(fn, function(err)
-    return M.errors[what] == nil and describe(err) or true
-  end, ...)
+  local ok, result = xpcall(fn, handler(what), ...)
   if ok then
     return true, result
   end
@@ -58,6 +75,22 @@ function M.call(what, fallback, fn, ...)
     return result
   end
   return fallback
+end
+
+--- `fn` as Neovim is to call it at an event: through `M.try` under
+--- `what`. What `fn` returns is handed back, since Neovim acts on it (an
+--- autocommand that returns true is deleted, a buffer's listener let
+--- go); nothing is, where it raised.
+---@param what string
+---@param fn function
+---@return function
+function M.wrap(what, fn)
+  return function(...)
+    local ok, result = M.try(what, fn, ...)
+    if ok then
+      return result
+    end
+  end
 end
 
 --- An error said as Vim says its own: an error message, which stops what

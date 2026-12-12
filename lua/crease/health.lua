@@ -439,10 +439,13 @@ function M.check()
     return
   end
   vim.health.ok("setup() has been called")
-  -- what Neovim would have swallowed
+  -- the errors kept (crease.guard): what Neovim would have swallowed, or
+  -- would say at every key
   local guard = require("crease.guard")
   if next(guard.errors) == nil then
-    vim.health.ok("No errors in the fold expression, the fold line or the folds kept")
+    vim.health.ok(
+      "No errors in the fold expression, the fold line, the folds kept or what the plugin does as you type and move"
+    )
   end
   for what, err in pairs(guard.errors) do
     vim.health.error(

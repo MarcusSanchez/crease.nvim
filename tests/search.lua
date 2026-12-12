@@ -866,6 +866,44 @@ lib.run(function(t)
     visited(),
   }, { { "3:4", -1, 5 }, 1 })
   vim.cmd("close")
+  -- (Neovim takes away for good a reader of keys that raises: an error
+  -- in whom the reader tells is kept under that one's name, and the keys
+  -- go on being read)
+  do
+    local guard = require("crease.guard")
+    local heard, sought, was_notify = 0, 0, vim.notify
+    vim.notify = function() end
+    require("crease.reader").tell("the suite", function()
+      heard = heard + 1
+      if heard == 1 then
+        error("staged, as a key is read")
+      end
+    end, function()
+      sought = sought + 1
+      if sought == 1 then
+        error("staged, as a search's key is read")
+      end
+    end)
+    star()
+    local read = { pcall(key, "zv"), pcall(key, "zv"), pcall(key, "zv") }
+    vim.api.nvim_win_set_cursor(0, { 1, 0 })
+    local searched = { pcall(key, "*"), (pcall(key, "*")) }
+    t.wait(20)
+    vim.notify = was_notify
+    check("an error in whom a key read is told to: kept under that name, and the keys after it are read still", {
+      read,
+      heard > 1,
+      (guard.errors["the suite, told of a fold command read"] or ""):find("staged", 1, true) ~= nil,
+      searched,
+      sought > 1,
+      (guard.errors["the suite, told of a search of the word under the cursor"] or ""):find("staged", 1, true) ~= nil,
+    }, { { true, true, true }, true, true, { true, true }, true, true })
+    guard.errors["the suite, told of a search of the word under the cursor"] = nil
+    guard.counts["the suite, told of a search of the word under the cursor"] = nil
+    guard.errors["the suite, told of a fold command read"], guard.counts["the suite, told of a fold command read"] =
+      nil, nil
+    require("crease.reader").tell("the suite")
+  end
   -- / as the motion of an operator moves nothing: no visit
   star()
   vim.api.nvim_win_set_cursor(0, { 1, 0 })

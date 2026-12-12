@@ -328,7 +328,11 @@ lib.run(function(t)
   health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
   check(
     "and :checkhealth says there is nothing to show",
-    health:find("No errors in the fold expression, the fold line or the folds kept", 1, true) ~= nil,
+    health:find(
+      "No errors in the fold expression, the fold line, the folds kept or what the plugin does as you type and move",
+      1,
+      true
+    ) ~= nil,
     true
   )
   vim.cmd("bwipeout!")

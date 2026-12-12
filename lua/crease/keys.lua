@@ -7,6 +7,7 @@ local M = {}
 
 local caret = require("crease.caret")
 local config = require("crease.config")
+local guard = require("crease.guard")
 local ranges = require("crease.ranges")
 
 --- What setup() mapped, by the key as Neovim names it: to take back at
@@ -33,6 +34,18 @@ local own_off_a_fold = {
   r = "<Cmd>lua require('crease.caret').edit('r')<CR>",
   v = "<Cmd>lua require('crease.caret').visual()<CR>",
 }
+
+--- What a key of the caret's comes to where it is pressed: the key
+--- itself, Vim's own, off a fold line or where the caret has no part;
+--- else the caret's call. (Asked through the guard: where the asking
+--- fails, the key is Vim's own.)
+local function own_or(key, call)
+  return vim.fn.foldclosed(".") == -1 and key or call
+end
+
+local function plain_or(key, call)
+  return caret.plain() and key or call
+end
 
 --- A key by the name Neovim gives it, however it was written.
 local function name(lhs)
@@ -107,7 +120,7 @@ local function map_caret_key(map, want)
     map(
       lhs,
       function()
-        return vim.fn.foldclosed(".") == -1 and key or call
+        return guard.call("choosing between Vim's r or v and the caret's", key, own_or, key, call)
       end,
       key == "v" and "select from a fold line" or key .. " on a fold line",
       want.asked,
@@ -124,7 +137,7 @@ local function map_caret_key(map, want)
     -- (where the caret has no part the key is Vim's own in every
     -- respect: a key run for the user is not the key)
     map(lhs, function()
-      return caret.plain() and key or call
+      return guard.call("choosing between Vim's motion key and the caret's", key, plain_or, key, call)
     end, key .. " along a fold line", want.asked, { expr = true, replace_keycodes = true })
   end
 end

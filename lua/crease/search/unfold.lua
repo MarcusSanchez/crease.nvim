@@ -96,7 +96,7 @@ local function hear(buf)
     return
   end
   heard[buf] = vim.api.nvim_buf_attach(buf, false, {
-    on_lines = function(_, _, _, first, _, last)
+    on_lines = guard.wrap("a search's folds followed through a change", function(_, _, _, first, _, last)
       local shown_here = false
       for _, s in pairs(showing) do
         shown_here = shown_here or s.buf == buf
@@ -113,7 +113,7 @@ local function hear(buf)
         heard[buf] = nil
         return true
       end
-    end,
+    end),
     on_detach = function()
       heard[buf] = nil
     end,
@@ -859,7 +859,11 @@ function M.setup()
         guard.try("a search's matches unfolded", unfold)
       end,
     })
-    vim.api.nvim_create_autocmd("User", { group = shows, pattern = "CreaseFolded", callback = refolded })
+    vim.api.nvim_create_autocmd("User", {
+      group = shows,
+      pattern = "CreaseFolded",
+      callback = guard.wrap("a search's matches to be looked for again after a rebuild", refolded),
+    })
     vim.api.nvim_create_autocmd("WinLeave", { group = shows, callback = window_leaving })
     -- (a window made from another on the buffer has its folds, open as
     -- they are: the note of that one is its own too)
@@ -884,7 +888,7 @@ function M.setup()
     vim.api.nvim_create_autocmd("CmdlineChanged", {
       group = shows,
       pattern = { "/", "\\?" },
-      callback = typing_changed,
+      callback = guard.wrap("a search being typed, to be followed in a moment", typing_changed),
     })
   else
     -- switched off: every window as it was

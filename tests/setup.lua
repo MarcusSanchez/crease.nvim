@@ -63,6 +63,44 @@ lib.run(function(t)
   t.check("on this one it sets the plugin up", { made()[1] > 0, made()[2] > 0, made()[3] }, { true, true, true })
   t.check("setup() with nothing keeps the defaults", config.options, config.defaults)
 
+  -- Which of the autocommands setup() makes go through the guard
+  -- (crease.guard), so that an error in one is kept and said once: by
+  -- group, the events whose function the guard's wrapper made. They are
+  -- those that come often: at a move of the cursor, whenever Vim is idle,
+  -- as the text or the mode changes.
+  local guarded = {}
+  for _, a in ipairs(vim.api.nvim_get_autocmds({})) do
+    local group = (a.group_name or ""):match("^crease_(.*)")
+    local from = type(a.callback) == "function" and debug.getinfo(a.callback, "S").source or ""
+    if group and from:find("/lua/crease/guard.lua", 1, true) then
+      guarded[group] = guarded[group] or {}
+      table.insert(guarded[group], a.event)
+    end
+  end
+  for _, events in pairs(guarded) do
+    table.sort(events)
+  end
+  t.check("the autocommands that go through the guard, by group: those of a move, an idle moment, a change", guarded, {
+    caret = {
+      "BufLeave",
+      "CursorMoved",
+      "InsertEnter",
+      "InsertEnter",
+      "InsertLeave",
+      "ModeChanged",
+      "ModeChanged",
+      "SafeState",
+      "TextChanged",
+      "WinEnter",
+      "WinLeave",
+    },
+    expression = { "InsertLeave", "SafeState", "TextChanged" },
+    line = { "DiagnosticChanged" },
+    ranges = { "LspNotify" },
+    search = { "CursorMoved", "User", "User" },
+    search_unfold = { "CmdlineChanged", "CmdlineChanged", "User" },
+  })
+
   require("crease").setup({ caret = { hide_cursor = false }, close_imports = false })
   t.check("an option is overridden", config.options.close_imports, false)
   t.check("a nested option is overridden", config.options.caret.hide_cursor, false)

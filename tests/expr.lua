@@ -269,6 +269,42 @@ lib.run(function(t)
   fill(lua, "lua")
   check("the fold expression works again once the cause is gone", crease.foldexpr(1), ">1")
 
+  -- What Neovim calls at an event goes through the guard by a wrapper of
+  -- it: what the function returns is handed back (an autocommand that
+  -- returns true is deleted, a buffer's listener let go), and what it
+  -- raises is kept and said once, with nothing handed back.
+  do
+    local handed = guard.wrap
+      and guard.wrap("a wrapped handler, tried", function(a, b)
+        if a == "raise" then
+          error("staged")
+        end
+        return a and b
+      end)
+    local said = {}
+    vim.notify = function(msg)
+      said[#said + 1] = msg
+    end
+    local wrapped = handed and { handed(true, true), handed(true, false), handed("raise"), handed("raise") } or {}
+    vim.wait(20, function()
+      return false
+    end)
+    vim.notify = notify
+    check(
+      "a handler through the guard: what it returns is handed back; what it raises is kept, counted and said once",
+      {
+        wrapped[1],
+        wrapped[2],
+        wrapped[3] == nil and wrapped[4] == nil,
+        guard.counts["a wrapped handler, tried"],
+        (guard.errors["a wrapped handler, tried"] or ""):find("staged", 1, true) ~= nil,
+        #said,
+      },
+      { true, false, true, 2, true, 1 }
+    )
+    guard.errors["a wrapped handler, tried"], guard.counts["a wrapped handler, tried"] = nil, nil
+  end
+
   -- The plugin's expression written another way that Vim takes for the
   -- same call (the module's name in brackets, in either quote marks; the
   -- line's number said outright; blanks inside the brackets) is the plugin's

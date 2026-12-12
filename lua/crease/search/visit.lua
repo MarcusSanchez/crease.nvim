@@ -46,11 +46,11 @@ local function watch(buf)
     return
   end
   watched[buf] = vim.api.nvim_buf_attach(buf, false, {
-    on_lines = function()
+    on_lines = guard.wrap("a visit ended by a change", function()
       edited(buf)
       watched[buf] = nil
       return true -- (listened to again at the next visit)
-    end,
+    end),
     on_reload = function()
       edited(buf)
     end,
@@ -339,7 +339,10 @@ function M.setup(group, unfolding)
     took_search = true
   end
   vim.api.nvim_create_autocmd("CmdlineLeave", { group = group, pattern = { "/", "\\?" }, callback = await_search })
-  vim.api.nvim_create_autocmd("CursorMoved", { group = group, callback = after_move })
+  vim.api.nvim_create_autocmd("CursorMoved", {
+    group = group,
+    callback = guard.wrap("a search's visit followed", after_move),
+  })
   -- (the reader of keys is told that Vim is idle here and nowhere else:
   -- it forgets the key read before with the jump, crease.reader)
   vim.api.nvim_create_autocmd("SafeState", {
@@ -359,7 +362,7 @@ function M.setup(group, unfolding)
   vim.api.nvim_create_autocmd("User", {
     group = group,
     pattern = { "CreaseRebuilding", "CreaseFolded" },
-    callback = around_rebuild,
+    callback = guard.wrap("a visit's folds kept over a rebuild", around_rebuild),
   })
 end
 

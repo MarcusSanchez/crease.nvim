@@ -11,6 +11,7 @@ M.pause = 120
 
 local api = vim.api
 local folds = require("crease.window.folds")
+local guard = require("crease.guard")
 local rebuild = require("crease.ranges.rebuild")
 local server = require("crease.ranges.server")
 local state = require("crease.ranges.state")
@@ -40,7 +41,7 @@ local function again(buf, st)
   end
   st.waiting = true
   local function wait(edits)
-    vim.defer_fn(function()
+    local reread = guard.wrap("a buffer's folds read again after a change", function()
       if states[buf] ~= st then
         return
       elseif st.edits ~= edits then
@@ -50,7 +51,8 @@ local function again(buf, st)
       if api.nvim_buf_is_loaded(buf) then
         apply(buf, st)
       end
-    end, M.pause)
+    end)
+    vim.defer_fn(reread, M.pause)
   end
   wait(st.edits)
 end
@@ -108,7 +110,7 @@ local function kept(buf)
     local st = { owners = {}, answers = {}, edits = 0 }
     states[buf] = st
     api.nvim_buf_attach(buf, false, {
-      on_bytes = function(_, _, _, start_row, start_col, _, old_row, _, _, new_row)
+      on_bytes = guard.wrap("an edit's folds moved", function(_, _, _, start_row, start_col, _, old_row, _, _, new_row)
         if states[buf] ~= st then
           return true
         end
@@ -121,7 +123,7 @@ local function kept(buf)
         if st.tree then
           again(buf, st)
         end
-      end,
+      end),
       on_reload = function()
         reloaded(buf, st)
       end,

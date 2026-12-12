@@ -28,6 +28,7 @@ local config = require("crease.config")
 local events = require("crease.ranges.events")
 local expr = require("crease.ranges.expr")
 local folds = require("crease.window.folds")
+local guard = require("crease.guard")
 local making = require("crease.fold.make")
 local normalise = require("crease.ranges.normalise")
 local rebuild = require("crease.ranges.rebuild")
@@ -177,11 +178,20 @@ function M.setup()
   -- (a fold made of a run of branches, opened since: gone;
   -- and what a fold command of Vim's own left of a range, put right)
   folds.fold_read = settling.read
-  api.nvim_create_autocmd("SafeState", { group = expression, callback = settling.settle })
+  api.nvim_create_autocmd("SafeState", {
+    group = expression,
+    callback = guard.wrap("the folds put right when Vim is idle", settling.settle),
+  })
   -- (the lines typed in have their levels by indentation worked out; a
   -- syntax tree that nobody else reads is read again as the text changes)
-  api.nvim_create_autocmd("InsertLeave", { group = expression, callback = insert_ended })
-  api.nvim_create_autocmd("TextChanged", { group = expression, callback = text_changed })
+  api.nvim_create_autocmd("InsertLeave", {
+    group = expression,
+    callback = guard.wrap("the folds worked out after Insert mode", insert_ended),
+  })
+  api.nvim_create_autocmd("TextChanged", {
+    group = expression,
+    callback = guard.wrap("a changed text's folds read again", text_changed),
+  })
   -- a window told to fold another way asks the expression no more, until
   -- it does
   api.nvim_create_autocmd("OptionSet", {
@@ -231,7 +241,7 @@ function M.setup()
   end
   api.nvim_create_autocmd("LspAttach", { group = group, callback = came })
   attach_those_there()
-  api.nvim_create_autocmd("LspNotify", { group = group, callback = told })
+  api.nvim_create_autocmd("LspNotify", { group = group, callback = guard.wrap("a server asked after a change", told) })
   api.nvim_create_autocmd("LspDetach", { group = group, callback = left })
 end
 

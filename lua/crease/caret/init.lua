@@ -29,6 +29,7 @@ local config = require("crease.config")
 local edit = require("crease.caret.edit")
 local float = require("crease.caret.float")
 local folds = require("crease.window.folds")
+local guard = require("crease.guard")
 local home = require("crease.caret.home")
 local line = require("crease.line")
 local modes = require("crease.caret.modes")
@@ -156,16 +157,29 @@ function M.setup()
   if config.options.caret.floats then
     api.nvim_create_autocmd("WinNew", { group = group, callback = float_made })
   end
-  api.nvim_create_autocmd("InsertEnter", { group = group, callback = insert_enter })
-  api.nvim_create_autocmd("InsertLeave", { group = group, callback = insert_leave })
+  api.nvim_create_autocmd("InsertEnter", {
+    group = group,
+    callback = guard.wrap("the folds opened for Insert mode", insert_enter),
+  })
+  api.nvim_create_autocmd("InsertLeave", {
+    group = group,
+    callback = guard.wrap("the folds to be closed again after Insert mode", insert_leave),
+  })
   -- (Visual mode, and Select mode it may turn into)
-  api.nvim_create_autocmd("ModeChanged", { group = group, pattern = "[vVsS\x16\x13]*:*", callback = visual_ended })
+  api.nvim_create_autocmd("ModeChanged", {
+    group = group,
+    pattern = "[vVsS\x16\x13]*:*",
+    callback = guard.wrap("the folds to be closed again after Visual mode", visual_ended),
+  })
   -- (SafeState: a fold opened under the caret by a key that moves nothing,
   -- zo, fires none of the others. WinEnter: back in a window whose caret
   -- is still there, the cursor is hidden again.)
   local events =
     { "CursorMoved", "TextChanged", "InsertEnter", "WinLeave", "BufLeave", "ModeChanged", "SafeState", "WinEnter" }
-  api.nvim_create_autocmd(events, { group = group, callback = caught_up })
+  api.nvim_create_autocmd(
+    events,
+    { group = group, callback = guard.wrap("the caret kept up with the cursor", caught_up) }
+  )
 end
 
 return M
