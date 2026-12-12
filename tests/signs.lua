@@ -254,8 +254,8 @@ lib.run(function(t)
   idle()
   check("signs switched off for diagnostics: none on a fold's line either", signs(win), {})
   vim.diagnostic.config({ signs = true }, source)
-  diagnosed(buf, { { 7, 4, 7, 7 } })
-  check("on again, and a diagnostic set: there", signs(win), { "5 E DiagnosticSignError" })
+  idle()
+  check("on again, with nothing else changed: back", signs(win), { "5 E DiagnosticSignError" })
   vim.diagnostic.config({
     signs = { text = { [severity.ERROR] = "X" }, numhl = { [severity.ERROR] = "DiagnosticSignError" } },
   }, source)

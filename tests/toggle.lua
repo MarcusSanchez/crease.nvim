@@ -1271,6 +1271,19 @@ lib.run(function(t)
         .. 'vim.cmd("windo normal! zM") vim.api.nvim_set_current_win(here)'
     ),
   }, { { "", "3..7", "3..7" }, { "3..7", "3..7", "3..7" } })
+  -- (a window there that does not fold the plugin's way is left as it is:
+  -- its folds are Vim's own, whatever lines they are of. And what was seen
+  -- of a window from elsewhere is forgotten when Vim is idle in it: the
+  -- level set there again later is followed again)
+  check("there, a window that folds by hand is left as it is; and the level set again once Vim was idle in it", {
+    elsewhere('vim.api.nvim_win_call(other, function() vim.cmd("setlocal foldmethod=manual foldlevel=0") end)'),
+    elsewhere(
+      'local function level(l) vim.api.nvim_win_call(other, function() vim.cmd("setlocal foldlevel=" .. l) end) end '
+        .. 'local function idle() vim.api.nvim_exec_autocmds("SafeState", {}) end '
+        .. 'level(0) idle() vim.cmd("wincmd p") idle() vim.cmd("setlocal foldlevel=9") idle() vim.cmd("wincmd p") idle() '
+        .. "level(0)"
+    ),
+  }, { { "", "1..2 3..7", "1..2 3..7" }, { "", "3..7", "3..7" } })
   -- (every comment of the window's buffer, those below what it shows too)
   local tall = { "fn f() {", "  x", "}" }
   for n = 1, 60 do
@@ -1371,6 +1384,9 @@ lib.run(function(t)
   check("with `level_comments` on, a level closes comments as Vim does", {
     chain(noted, idle("zM")),
   }, { "1:0 1..2 // a note ... | " .. body })
+  check("with `level_comments` on, in a window that is not the current one too: its comments are left closed", {
+    elsewhere('vim.cmd("windo normal! zM") vim.api.nvim_set_current_win(here)'),
+  }, { { "1..2 3..7", "1..2 3..7", "1..2 3..7" } })
   session.lua("require('crease').setup({ persist = { enabled = false } })")
   -- (the chain the cursor is in, and no other: one that an Ex command
   -- opened, which no key tells of, has its two fold lines still)
