@@ -198,22 +198,40 @@ lib.run(function(t)
     { { "5 E DiagnosticSignError" } }
   )
   idle()
-  -- (the other closed fold hides no sign: once seen so, it is not asked again)
-  local get, asked = api.nvim_buf_get_extmarks, 0
-  api.nvim_buf_get_extmarks = function(...)
-    asked = asked + 1
-    return get(...)
+  -- (the other closed fold hides no sign: once seen so, it is not asked
+  -- again. One thing is asked of each source at every idle moment:
+  -- whether Neovim shows any sign of it at all)
+  local get, asked, any = api.nvim_buf_get_extmarks, 0, 0
+  api.nvim_buf_get_extmarks = function(b, ns, from, to, opts)
+    if opts and opts.limit == 1 then
+      any = any + 1
+    else
+      asked = asked + 1
+    end
+    return get(b, ns, from, to, opts)
   end
   idle()
   api.nvim_buf_get_extmarks = get
-  check("an idle moment with nothing changed asks for no marks, of a fold that hides none either", {
+  check("an idle moment with nothing changed asks for no fold's marks, of a fold that hides none either", {
     asked,
+    any,
     vim.fn.foldclosed(1),
     signs(win),
-  }, { 0, 1, { "5 E DiagnosticSignError" } })
+  }, { 0, 1, 1, { "5 E DiagnosticSignError" } })
 
   -- the settings for diagnostics -----------------------------------------------------------------
 
+  -- (hidden by a call and shown again, with no word of a change: the
+  -- sign follows at the idle moment after each)
+  vim.diagnostic.hide(source, buf)
+  idle()
+  local hid = signs(win)
+  vim.diagnostic.show(source, buf)
+  idle()
+  check("diagnostics hidden by a call, and shown again: gone, and back", { hid, signs(win) }, {
+    {},
+    { "5 E DiagnosticSignError" },
+  })
   vim.diagnostic.enable(false, { bufnr = buf })
   idle()
   local off = signs(win)

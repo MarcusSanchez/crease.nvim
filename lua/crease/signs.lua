@@ -35,7 +35,7 @@ local made = 0
 
 ---@class crease.signs.Shown what a window has signs for
 ---@field buf integer the buffer it shows
----@field of string that buffer, how often its diagnostics have changed, and which of its sources are switched on
+---@field of string that buffer, how often its diagnostics have changed, which of its sources are switched on, and of which Neovim shows a sign
 ---@field signs table<integer, crease.signs.Sign> by the first line of the fold
 ---@field none table<string, true> the closed folds seen to hide no sign, each "first:last"
 ---@field tick integer? the buffer's changedtick when those were seen
@@ -189,7 +189,8 @@ end
 --- Put a window's signs right: each closed fold it shows has the sign of
 --- what it hides, and nothing else has one. A sign that stands is left
 --- as it is, and a fold seen to hide none is not asked again, until the
---- buffer's diagnostics change or are switched off or on.
+--- buffer's diagnostics change, are switched off or on, or have their
+--- signs hidden or shown.
 local function refresh(win)
   if not api.nvim_win_is_valid(win) then
     return
@@ -202,6 +203,10 @@ local function refresh(win)
   local parts = { buf, changes[buf] or 0 }
   for _, source in ipairs(mine) do
     parts[#parts + 1] = tostring(vim.diagnostic.is_enabled({ bufnr = buf, ns_id = source }))
+    -- (and whether Neovim shows any sign of it at all: its signs are
+    -- hidden and shown again, or switched off and on, with no word of it)
+    local signed = vim.diagnostic.get_namespace(source).user_data.sign_ns
+    parts[#parts + 1] = tostring(signed ~= nil and #api.nvim_buf_get_extmarks(buf, signed, 0, -1, { limit = 1 }) > 0)
   end
   local of = table.concat(parts, " ")
   local changed = false
