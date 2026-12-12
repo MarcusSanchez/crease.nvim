@@ -90,12 +90,18 @@ end
 --- caret's character is where the selection starts) and visual mode
 --- starts there, since a selection can't be drawn on a fold line. The
 --- folds close again when visual mode ends (`viwy` is a blink).
-function M.visual()
+local function visual()
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   if active(win) then
     reclose_visual[win] = reveal_in_place(win, buf)
   end
   vim.cmd("normal! v")
+end
+
+--- The same as a key runs it: a fault of the plugin's own in it is kept
+--- and said once, and the key fails as a key of Vim's fails.
+function M.visual()
+  guard.key("Visual mode begun from the caret", visual)
 end
 
 --- Visual mode ended: back in normal mode the folds close again; into

@@ -524,4 +524,116 @@ lib.run(function(t)
     guard.errors["choosing between Vim's motion key and the caret's"], guard.counts["choosing between Vim's motion key and the caret's"] =
       nil, nil
   end
+  -- (a fault of the plugin's own inside what a key runs: the fold
+  -- commands, a motion, an edit and its repeat, Visual mode begun, a
+  -- search key. Each is kept under its name and raises nothing to the
+  -- mapping; the key fails as a key of Vim's fails. A `run` of the user's
+  -- own that raises is raised to them)
+  do
+    local guard, caret = require("crease.guard"), require("crease.caret")
+    local folds, search = require("crease.window.folds"), require("crease.search")
+    local acting, told, fail, failed = folds.acting, vim.notify, guard.fail, 0
+    local current, termcodes = vim.api.nvim_get_current_win, vim.api.nvim_replace_termcodes
+    vim.notify = function() end
+    guard.fail = function()
+      failed = failed + 1
+    end
+    vim.cmd("enew!")
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "one two three" })
+    -- (an edit made, for `.` to have one to repeat)
+    local made = pcall(caret.edit, "x")
+    local staged = function()
+      error("staged, in a key")
+    end
+    folds.acting = staged
+    local folded = { pcall(require("crease.ranges").toggle), pcall(require("crease.ranges").close_all) }
+    folds.acting = acting
+    vim.api.nvim_replace_termcodes = staged
+    local moved = { pcall(caret.motion, "l"), pcall(search.motion, "n") }
+    vim.api.nvim_replace_termcodes = termcodes
+    vim.api.nvim_get_current_win = staged
+    local edited = { pcall(caret.edit, "x"), pcall(caret.again), pcall(caret.visual) }
+    vim.api.nvim_get_current_win = current
+    local theirs = {
+      pcall(caret.motion, "w", function()
+        error("the user's own motion")
+      end),
+    }
+    guard.fail = fail
+    vim.wait(20, function()
+      return false
+    end)
+    vim.notify = told
+    local kept = {}
+    for _, name in ipairs({
+      "the fold command za",
+      "the fold command zC",
+      "the caret's motion by l",
+      "the search key n",
+      "the caret's edit by x",
+      "the caret's edit repeated",
+      "Visual mode begun from the caret",
+      "the caret's motion by w",
+    }) do
+      kept[#kept + 1] = (guard.errors[name] or ""):find("staged, in a key", 1, true) ~= nil
+      guard.errors[name], guard.counts[name] = nil, nil
+    end
+    check("a fault of the plugin's own in what a key runs: kept under its name, nothing raised, the key failed", {
+      made,
+      folded,
+      moved,
+      edited,
+      failed,
+      kept,
+      theirs[1],
+      tostring(theirs[2]):find("the user's own motion", 1, true) ~= nil,
+    }, {
+      true,
+      { true, true },
+      { true, true },
+      { true, true, true },
+      7,
+      { true, true, true, true, true, true, true, false },
+      false,
+      true,
+    })
+    vim.cmd("enew!")
+  end
+  -- (what is no fault of the plugin's: `r` given up with CTRL-C while its
+  -- character is awaited, which Vim says by raising; and an error of
+  -- Vim's own for a key that is run, said as Vim says it. Nothing is
+  -- raised to the mapping, nothing is kept, and the guard fails no key)
+  do
+    local guard, caret = require("crease.guard"), require("crease.caret")
+    local getcharstr, say, told, fail = vim.fn.getcharstr, guard.say, vim.notify, guard.fail
+    local said, failed = {}, 0
+    vim.notify = function() end
+    guard.fail = function()
+      failed = failed + 1
+    end
+    guard.say = function(err)
+      said[#said + 1] = tostring(err):match("E%d+") or tostring(err)
+    end
+    vim.fn.getcharstr = function()
+      error("Keyboard interrupt", 0)
+    end
+    local given_up = { pcall(caret.edit, "r") }
+    vim.fn.getcharstr = getcharstr
+    vim.fn.setreg("/", "")
+    local refused = { pcall(caret.motion, "n") }
+    guard.say, guard.fail = say, fail
+    vim.wait(20, function()
+      return false
+    end)
+    vim.notify = told
+    check("r given up with CTRL-C, and an error of Vim's own for a key run: nothing raised, nothing kept", {
+      given_up,
+      refused,
+      said,
+      guard.errors["the caret's edit by r"] == nil and guard.errors["the caret's motion by n"] == nil,
+      failed,
+    }, { { true }, { true }, { "E35" }, true, 0 })
+    guard.errors["the caret's edit by r"], guard.errors["the caret's motion by n"] = nil, nil
+    guard.counts["the caret's edit by r"], guard.counts["the caret's motion by n"] = nil, nil
+  end
 end)

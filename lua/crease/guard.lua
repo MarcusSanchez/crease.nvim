@@ -4,7 +4,9 @@
 -- error of each is kept, said once, and shown by :checkhealth. What the
 -- plugin has Neovim call at an event, a moment later or as a buffer changes
 -- runs through here too (M.wrap): an error in an autocommand Neovim does
--- say, and says again every time.
+-- say, and says again every time. What a key runs goes through here as
+-- well (M.key), and the key then fails as a key of Vim's fails (M.fail);
+-- what a function of the user's own raises in it is theirs (M.theirs).
 --
 -- And an error of Vim's own, said to the user as Vim says it (M.say).
 local M = {}
@@ -26,6 +28,9 @@ local function describe(err)
   return debug.traceback(text, 2)
 end
 
+--- What marks an error as the user's own (M.theirs).
+local theirs = {}
+
 --- What is made of an error raised under each name: where it was raised
 --- for the first, nothing more for the rest. (One function a name, made
 --- once: the guard is called at every key.)
@@ -37,6 +42,9 @@ local function handler(what)
     -- (where it was raised is worked out for the first failure only: a
     -- fold expression that fails does so on every line, at every rebuild)
     made = function(err)
+      if getmetatable(err) == theirs then
+        return err
+      end
       return M.errors[what] == nil and describe(err) or true
     end
     handlers[what] = made
@@ -45,7 +53,8 @@ local function handler(what)
 end
 
 --- Call `fn` with the arguments given. If it raises, remember the error
---- under `what` (the first time) and say so (once).
+--- under `what` (the first time) and say so (once). An error of the
+--- user's own (M.theirs) is none of that: it is raised again, as it was.
 ---@param what string the entry point, as a reader would name it
 ---@param fn function
 ---@return boolean ok, any result what `fn` returned, if it did not raise
@@ -53,6 +62,8 @@ function M.try(what, fn, ...)
   local ok, result = xpcall(fn, handler(what), ...)
   if ok then
     return true, result
+  elseif getmetatable(result) == theirs then
+    error(result[1], 0)
   end
   M.counts[what] = (M.counts[what] or 0) + 1
   if not M.errors[what] then
@@ -90,6 +101,49 @@ function M.wrap(what, fn)
     if ok then
       return result
     end
+  end
+end
+
+--- A function of the user's own that the plugin was handed, as it is to
+--- be called inside what runs under the guard (a motion's `run`): what
+--- it raises is theirs, and no failure of the plugin's. It goes out
+--- marked, with where it was raised, and `M.try` raises it again to
+--- whoever called the plugin.
+---@param fn function
+---@return function
+function M.theirs(fn)
+  return function(...)
+    local ok, err = xpcall(fn, function(raised)
+      return setmetatable({ type(raised) == "string" and debug.traceback(raised, 2) or raised }, theirs)
+    end, ...)
+    if not ok then
+      error(err, 0)
+    end
+  end
+end
+
+--- What Vim does when a key cannot be carried out: nothing is said, and
+--- what was typed ahead is dropped (a macro that goes on until `l` fails
+--- at a line's end stops there, and so does a `:normal`). A key run for
+--- the user is run by an Ex command, which keeps its failing to itself:
+--- so a key no command answers to is handed to Vim next, and fails there
+--- as any key does. (CTRL-_ is no command in Normal mode. In another
+--- mode it would be text: after the one command of Insert mode's CTRL-O
+--- nothing is handed on.)
+function M.fail()
+  if vim.api.nvim_get_mode().mode == "n" then
+    vim.api.nvim_feedkeys("\31", "ni", false)
+  end
+end
+
+--- What a key runs: `fn` through `M.try` under `what`; and where it
+--- raised, the key fails as a key of Vim's fails (M.fail), this time and
+--- every time, so that a macro stops at it.
+---@param what string
+---@param fn function
+function M.key(what, fn, ...)
+  if not M.try(what, fn, ...) then
+    M.fail()
   end
 end
 

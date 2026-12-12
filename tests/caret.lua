@@ -840,6 +840,32 @@ lib.run(function(t)
     }, { { true, true }, true })
     guard.errors["the folds closed again after a mode"], guard.counts["the folds closed again after a mode"] = nil, nil
   end
+  -- (a word motion of the user's own that raises, on a fold line: it is
+  -- run in a copy of the line, across a call of the API's, which makes a
+  -- string of whatever is raised across it. The error is theirs still:
+  -- raised to them as it was, and nothing is kept)
+  do
+    local guard = require("crease.guard")
+    local told = vim.notify
+    vim.notify = function() end
+    tall(10)
+    on_brace(10)
+    local own = {
+      pcall(caret.motion, "w", function()
+        error("the user's own, on a fold line")
+      end),
+    }
+    vim.wait(20, function()
+      return false
+    end)
+    vim.notify = told
+    check("a word motion of the user's own that raises on a fold line: raised to them as it was, nothing kept", {
+      own[1],
+      tostring(own[2]):find("the user's own, on a fold line", 1, true) ~= nil,
+      guard.errors["the caret's motion by w"] == nil,
+    }, { false, true, true })
+    guard.errors["the caret's motion by w"], guard.counts["the caret's motion by w"] = nil, nil
+  end
   _G.crease_test_note = nil
   vim.keymap.del("n", "v")
   vim.cmd("silent bwipeout!")

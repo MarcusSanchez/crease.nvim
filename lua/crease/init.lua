@@ -12,7 +12,7 @@
 --   config/         the options, their defaults and their checking
 --   guard.lua       errors Neovim would swallow, or say at every key,
 --                   kept and said once; an error of Vim's own said as
---                   Vim says it
+--                   Vim says it, a key failed as Vim fails one
 --   languages/      what is known of each language
 --   window/         a window as Vim has it: its folds read, closed and
 --                   opened by their lines, and the options taken over

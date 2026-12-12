@@ -91,7 +91,7 @@ end
 --- closes or opens closes. In a window whose own expression calls the
 --- plugin's, Vim's own key follows where `act` was to close a region and
 --- closed none.
-local function at_cursor(key, count, act)
+local function act_at_cursor(key, count, act)
   -- (from the place the cursor had when a fold closed around it, as
   -- Vim's own act from the cursor's; and that place is kept again)
   local place = folds.acting and folds.acting()
@@ -128,6 +128,13 @@ local function at_cursor(key, count, act)
   if folds.handled then
     folds.handled(win, key:sub(2))
   end
+end
+
+--- A fold command at the cursor (`act_at_cursor`), as a key runs it: a
+--- fault of the plugin's own in it is kept and said once, and the key
+--- fails as a key of Vim's fails.
+local function at_cursor(key, count, act)
+  guard.key("the fold command " .. key, act_at_cursor, key, count, act)
 end
 
 --- `za`: open the closed fold at the cursor (`count` levels of it), else

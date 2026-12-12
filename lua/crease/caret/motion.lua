@@ -8,6 +8,7 @@ local M = {}
 local api = vim.api
 local config = require("crease.config")
 local dots = require("crease.caret.dots")
+local guard = require("crease.guard")
 local placing = require("crease.caret.place")
 local record = require("crease.caret.record")
 local the_cells = require("crease.caret.cells")
@@ -18,6 +19,7 @@ local states, active, current_cell = record.states, record.active, record.curren
 local cells_of, visible, dim = the_cells.cells_of, the_cells.visible, the_cells.dim
 local hides_nothing, cell_in = the_cells.hides_nothing, the_cells.cell_in
 local nearest, first_text = the_cells.nearest, the_cells.first_text
+local fail = guard.fail -- (a key that cannot be carried out fails as Vim has one fail)
 local copy_with, run_in_copy, drawn = the_copy.copy_with, the_copy.run_in_copy, the_copy.drawn
 
 --- Whether 'whichwrap' lets the key cross a line boundary.
@@ -172,20 +174,6 @@ local function word(win, buf, start, stop, cells, at, run, opens, depth)
   end
 end
 
---- What Vim does when a key cannot be carried out: nothing is said, and
---- what was typed ahead is dropped (a macro that goes on until `l` fails
---- at a line's end stops there, and so does a `:normal`). A key run for
---- the user is run by an Ex command, which keeps its failing to itself:
---- so a key no command answers to is handed to Vim next, and fails there
---- as any key does. (CTRL-_ is no command in Normal mode. In another
---- mode it would be text: after the one command of Insert mode's CTRL-O
---- nothing is handed on.)
-local function fail()
-  if api.nvim_get_mode().mode == "n" then
-    api.nvim_feedkeys("\31", "ni", false)
-  end
-end
-
 --- Whether Vim's own key, run for the user, was carried out. Vim drops
 --- what follows a key that fails, so a command put after the key in the
 --- same run is reached only if the key did not fail.
@@ -306,7 +294,7 @@ end
 ---@param key string as typed, or by its name (`"<Left>"`)
 ---@param run? fun() performs the motion in the current window
 ---@param cross? boolean a word motion crosses over a fold whose dots it meets, and leaves it closed
-function M.motion(key, run, cross)
+local function motion(key, run, cross)
   if cross == nil then
     cross = config.options.caret.cross
   end
@@ -323,7 +311,12 @@ function M.motion(key, run, cross)
       carried = false
       -- (Space gets its count of one said: an Ex command drops a blank
       -- that leads its argument)
-      vim.cmd("normal! " .. (count > 0 and count or typed == " " and 1 or "") .. typed .. reached)
+      -- (an error of Vim's own for the key is Vim's: said as Vim says it)
+      local keys = (count > 0 and count or typed == " " and 1 or "") .. typed .. reached
+      local ok, err = pcall(vim.cmd, "normal! " .. keys)
+      if not ok then
+        guard.say(err)
+      end
     end
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   if not active(win) then
@@ -391,6 +384,17 @@ function M.motion(key, run, cross)
     return
   end
   go_to_cell(win, buf, start, stop, cells, at, target)
+end
+
+--- The motion of a key (`motion`, above), as a key runs it. A fault of
+--- the plugin's own in it is kept and said once, and the key fails as a
+--- key of Vim's fails; what a `run` of the user's own raises is theirs,
+--- and is raised to them.
+---@param key string as typed, or by its name (`"<Left>"`)
+---@param run? fun() performs the motion in the current window
+---@param cross? boolean a word motion crosses over a fold whose dots it meets, and leaves it closed
+function M.motion(key, run, cross)
+  guard.key("the caret's motion by " .. key, motion, key, run and guard.theirs(run), cross)
 end
 
 --- Whether the caret has no part in a motion made where the cursor is,

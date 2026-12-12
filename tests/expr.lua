@@ -333,6 +333,53 @@ lib.run(function(t)
     guard.errors["an edit's folds moved"], guard.counts["an edit's folds moved"] = nil, nil
     vim.api.nvim_buf_delete(buf, { force = true })
   end
+  -- (and what a key runs: an error in it is kept and said as any other,
+  -- and the key fails as a key of Vim's fails, each time. What a function
+  -- of the user's own raises inside it is theirs: kept under no name, and
+  -- raised to them as it was)
+  do
+    local fail, told, failed = guard.fail, vim.notify, 0
+    vim.notify = function() end
+    guard.fail = function()
+      failed = failed + 1
+    end
+    local keyed = guard.key
+        and {
+          pcall(guard.key, "a key, tried", function(a)
+            return a
+          end, 1),
+          pcall(guard.key, "a key, tried", error, "staged, in a key"),
+          pcall(guard.key, "a key, tried", error, "staged, in a key"),
+          pcall(
+            guard.key,
+            "a key, tried",
+            guard.theirs(function()
+              error("the user's own")
+            end)
+          ),
+        }
+      or {}
+    guard.fail = fail
+    vim.wait(20, function()
+      return false
+    end)
+    vim.notify = told
+    check(
+      "what a key runs through the guard: kept and counted, the key failed each time; the user's own raised as it was",
+      {
+        keyed[1],
+        keyed[2],
+        keyed[3],
+        keyed[4],
+        tostring(keyed[5]):find("the user's own", 1, true) ~= nil,
+        failed,
+        guard.counts["a key, tried"],
+        (guard.errors["a key, tried"] or ""):find("staged, in a key", 1, true) ~= nil,
+      },
+      { true, true, true, false, true, 2, 2, true }
+    )
+    guard.errors["a key, tried"], guard.counts["a key, tried"] = nil, nil
+  end
 
   -- The plugin's expression written another way that Vim takes for the
   -- same call (the module's name in brackets, in either quote marks; the

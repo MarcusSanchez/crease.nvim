@@ -65,15 +65,26 @@ local function run_in_copy(buf, run, copy, lnum, col)
   end
   api.nvim_buf_set_lines(scratch, 0, -1, false, copy)
   vim.bo[scratch].iskeyword = vim.bo[buf].iskeyword
+  -- (what `run` raises is carried over the API's call, which makes a
+  -- string of whatever is raised across it, and is raised again here
+  -- as it was)
+  local raised ---@type { [1]: any }?
   local c = api.nvim_buf_call(scratch, function()
     -- (the copy is plain text. Its window may fold all the same, by the
     -- options of the window it was made from, and a motion goes over a
     -- closed fold as over one line.)
     vim.cmd("noautocmd setlocal nofoldenable")
     api.nvim_win_set_cursor(0, { lnum, col })
-    run()
+    local ok, err = pcall(run)
+    if not ok then
+      raised = { err }
+      return
+    end
     return api.nvim_win_get_cursor(0)
   end)
+  if raised then
+    error(raised[1], 0)
+  end
   return c[1], c[2]
 end
 

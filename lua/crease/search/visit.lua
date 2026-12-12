@@ -188,7 +188,7 @@ end
 --- as Vim says its own (raised from a mapping it would come with a
 --- traceback). With the visit switched off it is the key and no more.
 ---@param key string as typed, or by its name
-function M.motion(key)
+local function motion(key)
   local typed = vim.api.nvim_replace_termcodes(key, true, false, true)
   local ok, err = pcall(vim.cmd, ("normal! %d%s"):format(vim.v.count1, typed))
   if not ok then
@@ -203,6 +203,13 @@ function M.motion(key)
     -- (the key was not typed here, and 'foldopen' acts on typed keys only)
     vim.cmd("silent! foldopen!")
   end
+end
+
+--- The same as a key runs it: a fault of the plugin's own in it is kept
+--- and said once, and the key fails as a key of Vim's fails.
+---@param key string as typed, or by its name
+function M.motion(key)
+  guard.key("the search key " .. key, motion, key)
 end
 
 --- Whether `search` was taken out of 'foldopen' here, to be given back.

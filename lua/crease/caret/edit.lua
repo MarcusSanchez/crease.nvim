@@ -208,15 +208,25 @@ end
 
 --- x / X / r on a caret, and Vim's own off a closed fold: with the count
 --- and the register typed. `.` repeats it.
-function M.edit(key)
+local function edit(key)
   local ch
   if key == "r" then
-    ch = vim.fn.getcharstr()
-    if ch == "\27" then
+    -- (CTRL-C while the character is awaited raises: the `r` is given up,
+    -- as Vim's own is)
+    local read, char = pcall(vim.fn.getcharstr)
+    if not read or char == "\27" then
       return
     end
+    ch = char
   end
   apply(key, ch, vim.v.count1, register())
+end
+
+--- The same as a key runs it: a fault of the plugin's own in it is kept
+--- and said once, and the key fails as a key of Vim's fails.
+---@param key string `x`, `X` or `r`
+function M.edit(key)
+  guard.key("the caret's edit by " .. key, edit, key)
 end
 
 --- Where the cursor was when an operator began: on a closed fold the
@@ -234,7 +244,7 @@ end
 --- What `.` runs after an edit (it is the 'operatorfunc'): the edit again,
 --- with the count and the register `.` has, where the cursor was when `.`
 --- was pressed.
-function M.again()
+local function again()
   if planting or not last then
     return
   end
@@ -244,6 +254,11 @@ function M.again()
     api.nvim_win_set_cursor(win, { began.lnum, began.col })
   end
   apply(last.key, last.ch, vim.v.count1, register())
+end
+
+--- (The 'operatorfunc' itself: the same, as a key runs it.)
+function M.again()
+  guard.key("the caret's edit repeated", again)
 end
 
 M.operator_began = operator_began
