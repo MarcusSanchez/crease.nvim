@@ -182,10 +182,10 @@ function M.setup()
   -- is still there, the cursor is hidden again.)
   local events =
     { "CursorMoved", "TextChanged", "InsertEnter", "WinLeave", "BufLeave", "ModeChanged", "SafeState", "WinEnter" }
-  api.nvim_create_autocmd(
-    events,
-    { group = group, callback = guard.wrap("the caret kept up with the cursor", caught_up) }
-  )
+  api.nvim_create_autocmd(events, {
+    group = group,
+    callback = guard.wrap("the caret kept up with the cursor", caught_up),
+  })
 end
 
 return M

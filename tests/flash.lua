@@ -195,9 +195,9 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   key("<Esc>")
 
   -- A fault of the plugin's own in what it has put into flash: it is kept
-  -- and said once, and flash goes on as flash alone does: its own matches,
-  -- its own labels, its own jump. What flash itself raises is raised
-  -- still, and nothing of it is kept.
+  -- and said once, and flash goes on: with its own matches, its own jump
+  -- and its own next match, its drawing and its clearing done. What flash
+  -- itself raises is raised still, and nothing of it is kept.
   do
     local guard, Search = require("crease.guard"), require("flash.search")
     local told, active, publish, unpublish, to_caret, get =
@@ -294,7 +294,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
       kept[#kept + 1] = (guard.errors[name] or ""):find("staged, in flash", 1, true) ~= nil
       guard.errors[name], guard.counts[name] = nil, nil
     end
-    check("a fault of the plugin's own in what it put into flash: kept, and flash goes on as flash alone", {
+    check("a fault of the plugin's own in what it put into flash: kept, and flash goes on with what is its own", {
       seen[1],
       theirs,
       drawn[1],
