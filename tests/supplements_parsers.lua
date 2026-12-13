@@ -261,6 +261,53 @@ lib.suite({}, function(t)
       reads(10),
       reads(16),
     }, { true, true, true, "public: ...", "private: ...", "private: ..." })
+    -- (what a walk reads of a tree is read by one: the comments and what
+    -- the language's `nodes`, `sections` and `runs` capture, as one query.
+    -- A walk costs by the tree's size, whatever it is to find. Counted
+    -- with the tree parsed whole already: parsing walks it for the
+    -- languages inside it.)
+    local kinds = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(kinds, 0, -1, false, {
+      "// one",
+      "// two",
+      "#include <a>",
+      "#include <b>",
+      "#ifdef X",
+      "int x;",
+      "#endif",
+      "class K {",
+      "public:",
+      "  int a;",
+      "  int b;",
+      "private:",
+      "  int c;",
+      "  int d;",
+      "};",
+    })
+    vim.api.nvim_buf_call(kinds, function()
+      vim.cmd("noautocmd setlocal filetype=cpp")
+    end)
+    vim.treesitter.get_parser(kinds, "cpp"):parse(true)
+    local walks, Query = 0, getmetatable(vim.treesitter.query.parse("cpp", "(comment) @e")).__index
+    local captures, matches = Query.iter_captures, Query.iter_matches
+    Query.iter_captures = function(...)
+      walks = walks + 1
+      return captures(...)
+    end
+    Query.iter_matches = function(...)
+      walks = walks + 1
+      return matches(...)
+    end
+    local added = {}
+    for _, r in ipairs(require("crease.ranges.regions").treesitter_ranges(kinds, {})) do
+      added[#added + 1] = r.startLine .. ".." .. r.endLine .. (r.kind and (" " .. r.kind) or "")
+    end
+    Query.iter_captures, Query.iter_matches = captures, matches
+    vim.api.nvim_buf_delete(kinds, { force = true })
+    check("cpp: its comments, nodes, sections and runs are read by one walk of the tree", { walks, added }, {
+      1,
+      { "0..1 comment", "4..6", "8..10", "11..13", "2..3 imports" },
+    })
     vim.cmd("normal! zR")
     vim.api.nvim_win_set_cursor(0, { 11, 0 })
     ranges.toggle()
@@ -291,12 +338,12 @@ lib.suite({}, function(t)
     -- matter once the buffer is another language's: the same text told to
     -- be C (with no event, and no change of the text) is read by C's
     -- queries at the next answer
-    -- (counted: the queries for what C adds, asked for by their text.
+    -- (counted: the queries asked for that hold what C adds, by its text.
     -- Making a parser for the buffer reads queries of the language's own.)
     local for_c = require("crease.languages").supplement("c", "c")
     local parse, parsed = vim.treesitter.query.parse, 0
     vim.treesitter.query.parse = function(lang, text)
-      if text == for_c.nodes or (for_c.runs and text == for_c.runs.query) then
+      if text:find(for_c.nodes, 1, true) or (for_c.runs and text:find(for_c.runs.query, 1, true)) then
         parsed = parsed + 1
       end
       return parse(lang, text)

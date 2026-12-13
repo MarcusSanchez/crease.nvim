@@ -443,6 +443,43 @@ lib.run(function(t)
   crease.setup({ languages = { c = { treesitter = { nodes = "(no_such_node) @e" } } } })
   open("c", { MAIN })
   check("a query the parser does not know adds nothing, and is no error", known(), "13..18")
+  -- (a text that is no query by itself, though it would be one with a
+  -- pattern after it: it finds nothing, and what else is read of the tree
+  -- is read all the same)
+  crease.setup({
+    languages = {
+      c = {
+        treesitter = {
+          nodes = "(preproc_ifdef) @e field:",
+          runs = { query = "(preproc_include) @e", kind = "imports" },
+        },
+      },
+    },
+  })
+  open("c", { MAIN })
+  check(
+    "a query that ends where a pattern should follow adds nothing, and the includes are read beside it",
+    known(),
+    "1..3 13..18"
+  )
+  -- (a pattern that captures a node at its beginning and is whole only at
+  -- its end, with hundreds of comments between: found all the same)
+  local long = { "int f(int a) {", "  if (a) {" }
+  for n = 1, 300 do
+    long[#long + 1] = "    // " .. n
+  end
+  vim.list_extend(long, { "  } else {", "    return 0;", "  }", "}" })
+  crease.setup({
+    languages = {
+      c = { treesitter = { nodes = "(if_statement condition: (_) consequence: (_) alternative: (else_clause)) @e" } },
+    },
+  })
+  open("c", { { 0, 304 } }, long)
+  check(
+    "a region whose pattern waits for its end over three hundred comments is found",
+    known(),
+    "1..306 2..305 3..302"
+  )
   crease.setup()
   open("c", { MAIN })
   check("and with setup() as it was, what is built in", known(), "1..3 5..9 13..18 14..16")
