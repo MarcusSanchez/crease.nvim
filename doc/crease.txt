@@ -1009,8 +1009,11 @@ Windows ~
 - `:set foldmethod=indent` typed after setup() tells every window, and a
   window follows it only until a file is next shown there. `:setlocal`
   holds.
-- A modeline that asks for fold level 0 gets 99: it cannot be told from
-  Vim's default.
+- A modeline that asks for fold level 0 gets 99, as a file that asks for
+  none does.
+- A fold closed in a window that is not the current one (by a command run
+  for that window) may show no sign of what it hides until the window is
+  entered.
 
 Folds ~
 
@@ -1038,6 +1041,14 @@ Folds ~
   part of the section above it.
 - What treesitter adds follows a buffer's filetype at its server's next
   answer: until then a filetype set by hand keeps the old one's.
+- What treesitter adds is read from a file's own language: TypeScript
+  that stands inside a file of another (a Vue or a Svelte component) has
+  none of it, and so no fold of a function's parameters by themselves.
+- A long file that no server and no parser folds is folded by its
+  indentation through the plugin's expression, which works every fold of
+  it out some thirty times slower than Vim's own indentation does (about
+  a tenth of a second for 100,000 lines). `:setlocal foldmethod=indent`
+  in such a window has Vim fold that file there by itself.
 
 The fold line ~
 
@@ -1061,8 +1072,9 @@ The caret ~
   back deletes where Vim's cursor is, not at the column a typed `j` would
   have put the caret in.
 - `r` on a fold line reads one character: CTRL-V, CTRL-K and a language
-  mapping after it are not read as Vim reads them, and a counted `r` that
-  is refused does not stop a macro.
+  mapping after it are not read as Vim reads them.
+- A count for `x` or `r` on a fold line reaches the characters drawn
+  there: blanks at a line's end are not drawn, and are not counted.
 - A closed fold of a single line ('foldminlines' 0): `$` opens it and lands
   on the line below.
 - The place the cursor had (|crease-fold|) is not taken by a window split
@@ -1076,8 +1088,12 @@ The caret ~
 Searches ~
 
 - `<C-o>n` from Insert mode is not followed as a visit.
-- An `n` straight after the `q` that ends a recording, both in one mapping,
-  is taken for the register `q` asks for.
+- A match that goes on over lines has the folds of its first 201 lines
+  opened, and none past them.
+- While a pattern that says where the cursor is (`\%#`, `\%.l`, `\%>.l`
+  and their like) is being typed, a fold too many or too few may be open:
+  the lines it is on are looked for from each line in turn, not from
+  where the search began.
 
 Flash ~
 

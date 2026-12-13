@@ -1605,6 +1605,27 @@ lib.run(function(t)
     replayed,
     typing({ "qq", "q", "n" }, 1, 0, "gamma"),
   }, { { "n", "3:4", "3:4", -1, 5, 1 }, { "n", "3:4", "3:4", -1, 5, 1 } })
+  -- (and with the two in one breath, typed at once or as the keys of one
+  -- mapping: nothing tells between them that Vim waits for a key, and the
+  -- q that ends a recording takes no key after it)
+  session.lua([[vim.keymap.set("n", "<F3>", "qn")]])
+  check("typed: n straight after the q that ends a recording, in one breath and from one mapping: followed", {
+    typing({ "qq", "qn" }, 1, 0, "gamma"),
+    typing({ "qq", "<F3>" }, 1, 0, "gamma"),
+  }, { { "n", "3:4", "3:4", -1, 5, 1 }, { "n", "3:4", "3:4", -1, 5, 1 } })
+  -- (nor does a q in a register that is being run: Vim passes it over)
+  check("typed: n after a q in a register that is being run: followed", {
+    typing({ ":let @m = 'qn'<CR>", "@m" }, 1, 0, "gamma"),
+  }, { { "n", "3:4", "3:4", -1, 5, 1 } })
+  session.lua([[vim.keymap.del("n", "<F3>")]])
+  -- (it is the q alone that takes none: while a recording runs a mark's
+  -- name is the key's own as ever, and no jump of a search to follow. With
+  -- `mark` out of 'foldopen': Vim opens no fold for the jump, and neither
+  -- does a visit.)
+  check("typed: while a recording runs, the n that names a mark is no search: its fold is not opened as for one", {
+    typing({ ":3mark n<CR>", ":set foldopen-=mark<CR>", "qq", "'n", "q" }, 1, 0, "gamma"),
+  }, { { "n", "2:0", "2:0", 2, 5, 0 } })
+  session.lua([[vim.cmd("set foldopen+=mark")]])
   session.forget({ "^E486: Pattern not found: foo$" }) -- (the search that fails, asked for)
   session.stop()
 

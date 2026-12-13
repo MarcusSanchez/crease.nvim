@@ -191,6 +191,13 @@ local function apply(key, ch, count, reg)
   end
   local first, n = to_change(cells, at, key, count)
   if not first then
+    -- (an r with fewer characters drawn after the caret than its count
+    -- replaces none, and the key fails as Vim's own does on a line too
+    -- short for it: what was typed after it is dropped. An X with nothing
+    -- before it does not fail, as Vim's does not.)
+    if key == "r" then
+      guard.fail()
+    end
     return
   end
   api.nvim_win_set_cursor(win, { cell.lnum, cell.col })

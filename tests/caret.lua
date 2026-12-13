@@ -2264,6 +2264,28 @@ lib.run(function(t)
     macro({ "one", "    a", "    b" }, 2, "lhhx"),
     macro({ "one", "    a", "    b" }, 2, "0x"), -- (a key that is where it goes has not failed)
   }, { "    a", "    a", "    a", "   a" })
+  -- a counted r with fewer characters than its count to replace fails as
+  -- Vim's own does, and replaces none: what was typed after it is dropped.
+  -- (One with enough goes on; and so does an X with nothing before it, as
+  -- after Vim's.)
+  check("typed, on a fold line: a macro stops at a counted r with too few characters to replace", {
+    macro({ "one", "    a", "    b" }, 2, "9rZx"),
+    keyed.lua("return vim.fn.foldclosed(2)"),
+    macro({ "one", "    a", "    b" }, 2, "2rZx"),
+    macro({ "one", "    a", "    b" }, 2, "Xx"),
+  }, { "    a", 2, "Z  a", "   a" })
+  -- (known limit: a count reaches the characters a fold line draws, and
+  -- blanks at a line's end are not drawn. An r whose count goes into them
+  -- is refused, where Vim's own replaces them; an x takes what is drawn,
+  -- and leaves them.)
+  check(
+    "known limit: a counted r that reaches into the blanks a line ends in replaces none and fails; an x stops there",
+    {
+      macro({ "one", "    ab   ", "    b" }, 2, "7rZx"),
+      macro({ "one", "    ab   ", "    b" }, 2, "9x"),
+    },
+    { "    ab   ", "   " }
+  )
   -- a window made narrower: a caret that was near its edge is in view
   -- still, the fold line drawn from where it would be had the caret gone
   -- there at that width

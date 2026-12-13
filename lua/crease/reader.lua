@@ -52,6 +52,15 @@ for key in ("fFtTrmq@'`\"[]"):gmatch(".") do
   takes[key] = true
 end
 
+--- Whether the key read takes the next one for itself. (`q` does where it
+--- begins a recording. The `q` that ends one takes none, and neither does
+--- a `q` in a register that is being run, which Vim passes over: the key
+--- after it is a command as any.)
+local function takes_next(k)
+  local none = k == "q" and (vim.fn.reg_recording() ~= "" or vim.fn.reg_executing() ~= "")
+  return takes[k] == true and not none
+end
+
 --- Who is told of the keys read, in the order they first asked to be
 --- (M.tell): of a fold command read in a window (`fold`: the key after
 --- `z`), and of a key read in a window that makes a search of the word
@@ -170,9 +179,9 @@ local function read(key, typed)
     if k ~= "n" and k ~= "N" then
       made(win)
     end
-  elseif k == "g" or k == "z" or takes[k] or (visual and (k == "i" or k == "a")) then
+  elseif k == "g" or k == "z" or takes_next(k) or (visual and (k == "i" or k == "a")) then
     before = k
-  elseif takes[vim.fn.keytrans(typed or "")] then
+  elseif takes_next(vim.fn.keytrans(typed or "")) then
     -- (the key is somebody's mapping of one that takes the next: what it
     -- reads for itself is its own, as the key's is)
     before = vim.fn.keytrans(typed)

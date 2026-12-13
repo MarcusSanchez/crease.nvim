@@ -307,8 +307,8 @@ lib.run(function(t)
     { "b.txt 99 -1" },
     { "b.txt 99 -1", "c.txt 99 -1" },
   })
-  -- (a modeline that asks for level 0 cannot be told from Vim's default:
-  -- as in the window the file is first shown in, so in a second one)
+  -- (a modeline that asks for level 0 is taken as Vim's default is: as in
+  -- the window the file is first shown in, so in a second one)
   write("ml.txt", { "one", "  two", "  three", "four", "vim: foldlevel=0" })
   check("a file whose modeline asks for level 0, read again in a split: open in both windows", {
     reached("vim.o.modeline = true\n" .. quiet, "edit ml.txt", "split", "edit"),
