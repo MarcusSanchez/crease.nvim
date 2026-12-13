@@ -203,6 +203,20 @@ lib.run(function(t)
   check("written anew with a line of one fold changed: that fold stays open, as one edited in", typed("<F2>"), {
     "<F2>: 3..7 5..6 13..14 | n 1",
   })
+  -- (a fold given up at one change is not looked at again at the next:
+  -- written anew twice in one go, as two edits at a save are)
+  fresh()
+  typed("/vim<CR>", "gg")
+  session.lua([[
+    local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+    lines[10] = "    Vim there, and more"
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+  ]])
+  check("written anew twice in one go, a line of one fold changed: the same, and no error is kept", {
+    typed("<F2>")[1],
+    session.lua("return vim.tbl_count(require('crease.guard').errors)"),
+  }, { "<F2>: 3..7 5..6 13..14 | n 1", 0 })
   -- (lines that went are not lines written anew: a fold deleted, with one
   -- that reads the same come into its place, is not taken for that one,
   -- which was open before the search and is left open)

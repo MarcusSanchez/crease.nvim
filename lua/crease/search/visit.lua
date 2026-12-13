@@ -4,8 +4,8 @@
 -- opens its fold for good; a few `n` presses leave the file unfolded.
 -- Here a search motion that lands inside a closed fold opens that fold
 -- only while the cursor is in it: step out and it closes again, unless
--- the text inside was edited meanwhile. Folds the search merely passed
--- over never open at all.
+-- its text was changed meanwhile, or lines came to the file or went from
+-- it. Folds the search merely passed over never open at all.
 local M = {}
 
 local config = require("crease.config")

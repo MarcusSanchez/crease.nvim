@@ -629,6 +629,37 @@ lib.run(function(t)
     vim.fn.foldclosed(2),
   }, { { 2, -1 }, "    b 2", -1 })
 
+  -- (a visit in another file is none of it: that file read again ends
+  -- its own visit, and the one here goes on)
+  fresh()
+  vim.fn.setreg("/", "2$")
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  key("n")
+  vim.fn.writefile(vim.fn.readfile("way.txt"), "other.txt")
+  vim.cmd("split other.txt")
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 5Gzc")
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  key("n")
+  local function visits_of_both()
+    return {
+      #search.visiting(vim.fn.win_getid(vim.fn.winnr("#"))),
+      #search.visiting(vim.api.nvim_get_current_win()),
+    }
+  end
+  local two = visits_of_both()
+  vim.cmd("silent edit!")
+  local one = visits_of_both()
+  vim.cmd("silent bwipeout!")
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  check("another file read again beside a visit: its own visit is over, the one here closes as the cursor leaves", {
+    two,
+    one,
+    vim.fn.expand("%:t"),
+    vim.fn.foldclosed(5),
+  }, { { 1, 1 }, { 1, 0 }, "way.txt", 5 })
+
   -- the fold commands on a visited fold: closed by one and opened by one,
   -- it is in the user's hands
   fresh()
