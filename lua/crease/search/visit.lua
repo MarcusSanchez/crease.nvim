@@ -20,11 +20,14 @@ local jumped, followed, idle, listen = reader.jumped, reader.followed, reader.id
 ---@field stop integer
 ---@field first integer? the lines it is kept open for, where they are more than its own: its chain's
 ---@field last integer?
+---@field text string[]? its lines as they read when the visit took it up
 
 ---@class crease.search.Visit the folds a search motion opened in a window
 ---@field buf integer
 ---@field folds crease.search.Fold[] outermost first, as opened
 ---@field edited boolean? the text was changed since they were opened: the visit is over
+---@field changed true? the buffer's lines have changed since, and whether the folds read as they did is to be looked at (`edited`)
+---@field count integer? how many lines the buffer had when the folds were read
 
 local visits = {} ---@type table<integer, crease.search.Visit>
 
@@ -33,10 +36,12 @@ local visits = {} ---@type table<integer, crease.search.Visit>
 --- that too, and a write is no edit.)
 local watched = {} ---@type table<integer, true>
 
-local function edited(buf)
+--- A buffer's lines have changed (`changed`), or its file was read again
+--- or it is gone (`over`): said of every visit in it.
+local function told(buf, over)
   for _, v in pairs(visits) do
     if v.buf == buf then
-      v.edited = true
+      v.changed, v.edited = true, v.edited or over
     end
   end
 end
@@ -46,19 +51,63 @@ local function watch(buf)
     return
   end
   watched[buf] = vim.api.nvim_buf_attach(buf, false, {
-    on_lines = guard.wrap("a visit ended by a change", function()
-      edited(buf)
+    on_lines = guard.wrap("a visit told of a change", function()
+      told(buf)
       watched[buf] = nil
-      return true -- (listened to again at the next visit)
+      return true -- (listened to again at the next visit, or once a visit is found unchanged)
     end),
     on_reload = guard.wrap("a visit ended by its file read again", function()
-      edited(buf)
+      told(buf, true)
     end),
     on_detach = guard.wrap("a visit ended with its buffer", function()
-      edited(buf)
+      told(buf, true)
       watched[buf] = nil
     end),
   }) or nil
+end
+
+--- The folds of a visit are read: their lines as they are, and how many
+--- lines the buffer has (see `edited`).
+---@param v crease.search.Visit
+local function read(v)
+  v.count = vim.api.nvim_buf_line_count(v.buf)
+  for _, f in ipairs(v.folds) do
+    f.text = f.text or vim.api.nvim_buf_get_lines(v.buf, f.start - 1, f.stop, false)
+  end
+end
+
+--- Whether the text of a visit was changed since its folds were opened:
+--- the visit is over then. A change of the buffer's lines is looked at
+--- when this is asked. Where the buffer has as many lines as it had and
+--- every fold of the visit reads as it did, nothing of the visit was
+--- changed: the buffer was written anew (a filter, a formatter), or the
+--- change was elsewhere. The buffer is listened to again then.
+---@param v crease.search.Visit
+---@return boolean
+local function edited(v)
+  if v.changed and not v.edited then
+    local same = vim.api.nvim_buf_is_valid(v.buf) and vim.api.nvim_buf_line_count(v.buf) == v.count
+    for _, f in ipairs(same and v.folds or {}) do
+      same = same and vim.deep_equal(f.text, vim.api.nvim_buf_get_lines(v.buf, f.start - 1, f.stop, false))
+    end
+    if same then
+      watch(v.buf)
+    else
+      v.edited = true
+    end
+  end
+  v.changed = nil
+  return v.edited == true
+end
+
+--- A visit is taken up for a window: of the folds a search had open
+--- there and the cursor is in, when its highlighting ends.
+---@param folds crease.search.Fold[] outermost first
+local function take(win, buf, folds)
+  local v = { buf = buf, folds = folds }
+  read(v)
+  visits[win] = v
+  watch(buf)
 end
 
 --- The window a search was just typed in (`/`, `?`), until the fold it
@@ -113,7 +162,7 @@ local function reveal()
     return
   end
   local v = visits[win]
-  if not (v and v.buf == buf and not v.edited) then
+  if not (v and v.buf == buf and not edited(v)) then
     v = { buf = buf, folds = {} }
   end
   open_for({ lnum }, function(start, stop, first, last)
@@ -128,6 +177,7 @@ local function reveal()
   table.sort(v.folds, function(a, b)
     return a.stop - a.start > b.stop - b.start -- outermost first
   end)
+  read(v)
   visits[win] = v
   watch(buf)
 end
@@ -142,7 +192,7 @@ local function leave()
   if not v then
     return
   end
-  if vim.api.nvim_get_current_buf() ~= v.buf or v.edited then
+  if vim.api.nvim_get_current_buf() ~= v.buf or edited(v) then
     visits[win] = nil
     return
   end
@@ -267,8 +317,8 @@ end
 --- one has that visit too, with a list of the folds of its own.
 local function copy_visit()
   local win, v = vim.api.nvim_get_current_win(), visits[from]
-  if v and not v.edited and vim.api.nvim_win_get_buf(win) == v.buf then
-    visits[win] = { buf = v.buf, folds = vim.deepcopy(v.folds) }
+  if v and not edited(v) and vim.api.nvim_win_get_buf(win) == v.buf then
+    visits[win] = { buf = v.buf, folds = vim.deepcopy(v.folds), count = v.count }
   end
 end
 
@@ -278,7 +328,7 @@ local function close_visit(ev)
   local win = tonumber(ev.match)
   local v = visits[win]
   visits[win] = nil
-  if v and not v.edited and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == v.buf then
+  if v and not edited(v) and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == v.buf then
     guard.try("a visit's folds closed as their window closes", vim.api.nvim_win_call, win, function()
       for i = #v.folds, 1, -1 do
         folds.close_exact(v.folds[i].start, v.folds[i].stop)
@@ -299,7 +349,7 @@ local function around_rebuild(ev)
   end
   restoring[buf] = before or nil
   for win, v in pairs(visits) do
-    if v.buf == buf and not v.edited and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf then
+    if v.buf == buf and not edited(v) and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf then
       vim.api.nvim_win_call(win, function()
         if before then
           v.folds = own(v.folds)
@@ -383,6 +433,6 @@ function M.setup(group, unfolding)
   })
 end
 
-M.visits, M.watch = visits, watch
+M.visits, M.edited, M.take = visits, edited, take
 
 return M

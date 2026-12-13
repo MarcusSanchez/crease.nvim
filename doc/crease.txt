@@ -807,9 +807,11 @@ Vim opens every closed fold a search lands in, and leaves it open: a few
 presses of `n` and the file is unfolded. With `search.visit` on, a search
 that lands in a closed fold opens it, and the closed folds inside it that
 the match is in, for the visit only. Each is closed again when the cursor
-leaves it, unless the text was changed meanwhile (a write is no change). A
-fold the search only passed over is never opened. While it is visited a fold
-still counts as closed for what is remembered of the file (|crease-persist|).
+leaves it, unless its text was changed meanwhile, or lines were added to
+the file or taken from it (a write is no change, nor is a formatter that
+leaves the text as it was). A fold the search only passed over is never
+opened. While it is visited a fold still counts as closed for what is
+remembered of the file (|crease-persist|).
 A visited fold closed by hand, or opened by hand (`zo`, `zO`, `zR`), is no
 longer of the visit: it stays as it was put.
 

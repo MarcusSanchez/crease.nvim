@@ -20,7 +20,7 @@ local reader = require("crease.reader")
 local the_visit = require("crease.search.visit")
 local matches, matches_typed = finding.matches, finding.matches_typed
 local linked, open_for = opening.linked, opening.open_for
-local visits, watch = the_visit.visits, the_visit.watch
+local visits, visit_edited, take_visit = the_visit.visits, the_visit.edited, the_visit.take
 
 local marks = vim.api.nvim_create_namespace("crease_search_unfold")
 
@@ -31,7 +31,7 @@ local marks = vim.api.nvim_create_namespace("crease_search_unfold")
 ---@field edited true? the text was changed in it while it was: it stays open, and is noted no more
 ---@field kept true? closed by a fold key while the search had it open, or had nothing to do with it: left closed by this search
 ---@field visit true? the visit had it open when a search was begun to be typed: it is the visit's again if that search is given up
----@field text string[]? its lines as they read when the search opened it
+---@field text string[]? its lines as they read when the fold was read (`read_folds`)
 ---@field first integer? the line it began on then
 ---@field last integer? the line it ended on then
 ---@field count integer? how many lines the buffer had then
@@ -90,11 +90,12 @@ local function note(s, list)
   end
 end
 
---- What the search has open is read: the lines of each fold as they
---- are, with where they are and how many the buffer has (see
+--- The folds the search answers for are read: those it has open, and
+--- those a fold key closed while it is highlighted. Of each its lines as
+--- they are, with where they are and how many the buffer has (see
 --- `marked_again`).
-local function read_open(s)
-  for _, n in ipairs(s.opened) do
+local function read_folds(s)
+  local function read(n)
     if not n.text then
       local start, stop = span(s.buf, n)
       if start then
@@ -103,12 +104,20 @@ local function read_open(s)
       end
     end
   end
+  for _, n in ipairs(s.opened) do
+    read(n)
+  end
+  for lines in pairs(s.kept) do
+    if s.by[lines] then
+      read(s.by[lines])
+    end
+  end
 end
 
---- A fold the search has open has lost its marks. Where its lines were
+--- A fold the search answers for has lost its marks. Where its lines were
 --- written anew (by a filter, by every line of the buffer set at once,
 --- by one edit of the whole text: a formatter's ways) and read as they
---- did when the search opened it, that is no edit of the fold: its
+--- did when the fold was read, that is no edit of the fold: its
 --- marks are set again, and it is the search's still. Told by the
 --- buffer having as many lines as it had then, and those lines reading
 --- the same: lines that went are not lines written anew. (One edit of
@@ -157,6 +166,13 @@ local function hear(buf)
             marked_again(buf, n)
           elseif first <= stop - 1 and math.max(last, first + 1) > start - 1 then
             n.edited = true
+          end
+        end
+        -- (and those a fold key closed: kept closed by their marks)
+        for lines in pairs(s.buf == buf and s.kept or {}) do
+          local n = s.by[lines]
+          if n and not span(buf, n) then
+            marked_again(buf, n)
           end
         end
       end
@@ -251,7 +267,7 @@ end
 function M.visiting(win)
   local out = {}
   local v = visits[win]
-  if v and not v.edited and vim.api.nvim_win_get_buf(win) == v.buf then
+  if v and not visit_edited(v) and vim.api.nvim_win_get_buf(win) == v.buf then
     vim.list_extend(out, v.folds)
   end
   local s = showing[win]
@@ -367,8 +383,7 @@ local function over(win, s)
     vim.api.nvim_win_call(win, function()
       local held = put_back(s)
       if #held > 0 and config.options.search.visit then
-        visits[win] = { buf = s.buf, folds = held }
-        watch(s.buf)
+        take_visit(win, s.buf, held)
       end
     end)
   end
@@ -513,7 +528,7 @@ local function show(pat, key, find, again, holds)
   -- (a fold the visit has open is noted with the closed ones, as one
   -- that counts as closed, and is the search's from here)
   local visit = visits[win]
-  local visited = visit and visit.buf == buf and not visit.edited and visit.folds or {}
+  local visited = visit and visit.buf == buf and not visit_edited(visit) and visit.folds or {}
   if again or #visited > 0 or s.tick ~= vim.api.nvim_buf_get_changedtick(buf) then
     renote(s, folds.closed(win, true))
     for _, f in ipairs(vim.list_extend(held, visited)) do
@@ -535,7 +550,7 @@ local function show(pat, key, find, again, holds)
     shut[was] = nil
   end, s.pat == pat and s.kept or nil)
   s.key = key
-  read_open(s)
+  read_folds(s)
   if place and vim.fn.foldclosed(place[1]) == -1 then
     vim.api.nvim_win_set_cursor(win, place)
   end
@@ -648,7 +663,7 @@ local function by_hand(win, s)
       s.by[lines].kept, s.kept[lines] = true, true
     end
   end
-  read_open(s)
+  read_folds(s)
 end
 
 --- The keys after `z` that open or close a fold, or make or take away

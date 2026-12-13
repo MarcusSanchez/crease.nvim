@@ -155,6 +155,15 @@ lib.run(function(t)
       vim.lsp.util.apply_text_edits({ { range = whole, newText = table.concat(lines, "\n") .. "\n" } }, buf, "utf-8")
     ]]),
   }, { "<F2>: " .. all .. " | n 1", "<F2>: " .. all .. " | n 1" })
+  -- (the folds the cursor is in when the highlighting ends are the visit's
+  -- from there: read as it takes them up, and closed when the cursor
+  -- leaves them though the buffer was written anew meanwhile)
+  fresh()
+  check(
+    "the search ended with the cursor in its folds, the buffer filtered: they are closed as the cursor leaves them",
+    typed("/vim<CR>", "<F2>", ":silent %!cat<CR>"),
+    { "/vim<CR>: 13..14 | n 5", "<F2>: 9..11 13..14 | n 5", ":silent %!cat<CR>: " .. all .. " | n 1" }
+  )
   -- (after a fold key the folds are noted afresh: those are read too)
   fresh()
   check(
@@ -167,6 +176,21 @@ lib.run(function(t)
       "gg:  | n 1",
       ":silent %!cat<CR>:  | n 1",
       "<F2>: 3..7 5..6 9..11 | n 1",
+    }
+  )
+  -- (and a fold a key closed while the search is highlighted is closed
+  -- still after it)
+  fresh()
+  check(
+    "filtered after a fold key closed one of the search's folds: that one is closed still, and all are at the end",
+    typed("/vim<CR>", "n", "zc", "gg", ":silent %!cat<CR>", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "n: 13..14 | n 10",
+      "zc: 9..11 13..14 | n 9",
+      "gg: 9..11 13..14 | n 1",
+      ":silent %!cat<CR>: 9..11 13..14 | n 1",
+      "<F2>: " .. all .. " | n 1",
     }
   )
   fresh()

@@ -545,6 +545,90 @@ lib.run(function(t)
   vim.cmd("close")
   check("a window split from one whose visit is over (the text changed): the fold stays open there", parted, -1)
 
+  -- a buffer written anew is no change of a visited fold whose lines read
+  -- as they did: by a filter, by a formatter that sets every line, by one
+  -- edit of the whole text. The fold is closed when the cursor leaves it.
+  -- Each: the fold as the search opened it, and once the cursor has left.
+  local function visited(change)
+    fresh()
+    vim.fn.setreg("/", "2$")
+    vim.api.nvim_win_set_cursor(0, { 4, 0 })
+    key("n")
+    local opened = vim.fn.foldclosed(5)
+    change(vim.api.nvim_get_current_buf())
+    vim.api.nvim_win_set_cursor(0, { 1, 0 })
+    vim.api.nvim_exec_autocmds("CursorMoved", {})
+    return { opened, vim.fn.foldclosed(5) }
+  end
+  check("a visited fold, the buffer written anew with its text as it was: closed when the cursor leaves it", {
+    visited(function()
+      vim.cmd("silent %!cat")
+    end),
+    visited(function(buf)
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+    end),
+    visited(function(buf)
+      local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+      local whole = { start = { line = 0, character = 0 }, ["end"] = { line = #lines, character = 0 } }
+      vim.lsp.util.apply_text_edits({ { range = whole, newText = table.concat(lines, "\n") .. "\n" } }, buf, "utf-8")
+    end),
+  }, { { -1, 5 }, { -1, 5 }, { -1, 5 } })
+  check("written anew with a line of the visited fold changed: it stays open; a line changed elsewhere: closed", {
+    visited(function(buf)
+      local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+      lines[6] = "    f 2, and more"
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+    end),
+    visited(function(buf)
+      vim.api.nvim_buf_set_lines(buf, 0, 1, false, { "a 1, and more" })
+    end),
+  }, { { -1, -1 }, { -1, 5 } })
+  -- (a change found to be none of the visit's has the buffer listened to
+  -- again: a line of the fold changed after it ends the visit)
+  check("written anew with the cursor still in the fold, and then a line of it changed: it stays open", {
+    visited(function(buf)
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+      vim.api.nvim_exec_autocmds("CursorMoved", {})
+      vim.api.nvim_buf_set_lines(buf, 5, 6, false, { "    f 2, and more" })
+    end),
+  }, { { -1, -1 } })
+  -- (a window split off takes the visit along, as it was read)
+  fresh()
+  vim.fn.setreg("/", "2$")
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  key("n")
+  vim.cmd("split")
+  vim.cmd("silent %!cat")
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  local in_split = vim.fn.foldclosed(5)
+  vim.cmd("close")
+  check(
+    "a window split from one with a visit, the buffer then filtered: its fold is closed as the cursor leaves it",
+    in_split,
+    5
+  )
+  -- (lines that went are not lines written anew: a visited fold deleted,
+  -- with one that reads the same come into its place, is not taken for
+  -- that one, which was open and is left open)
+  vim.cmd("silent bwipeout!")
+  vim.fn.writefile({ "a 1", "    b 2", "    c 2", "d 1", "    b 2", "    c 2", "g 1" }, "way.txt")
+  vim.cmd.edit("way.txt")
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 2Gzc")
+  vim.fn.setreg("/", "2$")
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  key("n")
+  local landed = { vim.fn.line("."), vim.fn.foldclosed(2) }
+  vim.api.nvim_buf_set_lines(0, 1, 4, false, {})
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.api.nvim_exec_autocmds("CursorMoved", {})
+  check("a visited fold deleted, its like below come into its place: that one is left open", {
+    landed,
+    vim.fn.getline(2),
+    vim.fn.foldclosed(2),
+  }, { { 2, -1 }, "    b 2", -1 })
+
   -- the fold commands on a visited fold: closed by one and opened by one,
   -- it is in the user's hands
   fresh()
