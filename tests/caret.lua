@@ -1943,6 +1943,23 @@ lib.run(function(t)
     ending("w", true, 2, 1),
     ending("b", true, 4, 0),
   }, { { 2, "4:0" }, { 2, "2:1" } })
+  -- (b onto a fold line that ends in its dots after a word of several
+  -- characters: the dots are no word to it, and it lands on that word's
+  -- first character, as it would on the line with nothing folded)
+  vim.fn.writefile({ "a", "\tbc de", "\tf", "g h" }, "words.txt")
+  vim.cmd("silent bwipeout!")
+  vim.cmd.edit("words.txt")
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 2Gzc")
+  local ends_in_dots = vim.trim(vim.fn.foldtextresult(2))
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  caret.refresh()
+  caret.motion("b", nil, true)
+  check("b told to cross over, from below a fold line that ends in its dots: the first character of its last word", {
+    ends_in_dots,
+    vim.fn.foldclosed(2),
+    cursor(),
+  }, { "bc de ...", 2, "2:4" })
   -- (with a count, from the line below: the dots are no word on the way)
   vim.keymap.set("n", "b", function()
     caret.motion("b", nil, true)

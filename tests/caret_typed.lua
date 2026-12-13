@@ -256,6 +256,23 @@ lib.run(function(t)
     landed("3zl", "j"),
   }, { "2:7 2..4 cell 15", "2:7 2..4 cell 15", "2:0 2..4 cell 4" })
   typed(":set wrap<CR>")
+  -- A fold closed by its key round the cursor keeps the place the cursor
+  -- had, and the key that opens it puts the cursor back there. An `r` given
+  -- up with Escape on the fold's line is no edit: the place is kept.
+  session.typed("<Esc>")
+  session.lua("Fresh()")
+  session.typed("zR")
+  session.typed("10Gww")
+  local place = session.lua("return At()")
+  session.typed("zc")
+  local folded = session.lua("return vim.fn.foldclosed(10)")
+  session.typed("r<Esc>")
+  session.typed("zo")
+  check("r given up with Escape on a fold line, then the fold opened: the cursor is back at its place", {
+    place,
+    folded,
+    session.lua("return { At(10), vim.bo.modified }"),
+  }, { "10:8", 9, { "10:8 open", false } })
   check("and the session has nothing to say for itself still", session.messages(), "")
   session.stop()
 end)

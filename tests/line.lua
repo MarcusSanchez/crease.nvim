@@ -380,6 +380,14 @@ lib.run(function(t)
     "else ... end",
   })
   over()
+  -- (a first line that ends in a string: the quote that closes it opens
+  -- nothing, and the head goes on to its `then` all the same)
+  known, over = served({ 'if k == "a"', '  or k == "b"', "then", "  x()", "end" }, { { 0, 3 } }, "lua")
+  check("lua: a condition wrapped after a string, before its then", { known, reads(1, 5) }, {
+    "1..5",
+    'if k == "a" ... then ... end',
+  })
+  over()
   known, over = served(
     { "for _, v in", "  pairs(t)", "do", "  x", "end", "", "while", "  a", "do", "  y", "end" },
     { { 0, 3 }, { 6, 9 } },

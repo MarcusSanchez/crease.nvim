@@ -385,6 +385,19 @@ lib.run(function(t)
     }
   )
 
+  -- (a fold the search has open, closed by a command that is no key with
+  -- the cursor in it: closed since, it is closed still at the end, and is
+  -- none of the folds held open for the visit)
+  fresh()
+  check(
+    "a fold of the search closed by a command with the cursor in it: closed still when the highlighting ends",
+    typed("/vim<CR>", ":5foldclose<CR>", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      ":5foldclose<CR>: 5..6 13..14 | n 5",
+      "<F2>: 5..6 9..11 13..14 | n 5",
+    }
+  )
   -- (the same for a search that is not typed at all, and that lands in
   -- no fold: nothing but the search's own step has to do with it)
   fresh()

@@ -616,6 +616,32 @@ lib.run(function(t)
   }, { makes("abi", 5), "11..13" })
   stop(third)
 
+  -- (and with a server on the buffer all the while that does not fold: it
+  -- is none that still folds the buffer, and what was closed is kept for
+  -- the one that does to come back to)
+  buf = open("restart_beside.txt")
+  local onlooker = standin.new()
+  onlooker.capabilities.foldingRangeProvider = nil
+  onlooker.attach(buf)
+  local going = standin.new()
+  going.ranges = sends("abi")
+  going.attach(buf)
+  settle()
+  folds.close_exact(5, 9)
+  stop(going)
+  local gone_for_now = { known(), spans(folds.closed(0)) }
+  local coming = standin.new()
+  coming.ranges = sends("abi")
+  coming.attach(buf)
+  settle()
+  check("the server that folds gone and back while one that does not fold stays: the fold is closed again", {
+    gone_for_now,
+    known(),
+    spans(folds.closed(0)),
+  }, { { "none", "" }, makes("abi"), "5..9" })
+  stop(coming)
+  stop(onlooker)
+
   -- imports close when a file is opened, and only then --------------------------------------------
 
   buf = open("imports.txt")
