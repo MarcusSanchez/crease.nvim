@@ -130,6 +130,66 @@ lib.run(function(t)
     }
   )
 
+  -- a buffer written anew is no edit of a fold whose lines read as they
+  -- did: by a filter, by a formatter that sets every line, or by one edit
+  -- of the whole text. (Each takes away the marks of what the search has
+  -- open: they are set again where the lines read the same.)
+  fresh()
+  check(
+    "the buffer filtered while a search is highlighted, its text as it was: the folds are closed again at the end",
+    typed("/vim<CR>", ":silent %!cat<CR>", "<F2>"),
+    { "/vim<CR>: 13..14 | n 5", ":silent %!cat<CR>: 13..14 | n 1", "<F2>: " .. all .. " | n 1" }
+  )
+  local function anew(how)
+    fresh()
+    typed("/vim<CR>", "gg")
+    session.lua(how)
+    return typed("<F2>")[1]
+  end
+  check("every line set at once; the whole text handed over as one edit: closed again at the end too", {
+    anew("vim.api.nvim_buf_set_lines(0, 0, -1, false, vim.api.nvim_buf_get_lines(0, 0, -1, false))"),
+    anew([[
+      local buf = vim.api.nvim_get_current_buf()
+      local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+      local whole = { start = { line = 0, character = 0 }, ["end"] = { line = #lines, character = 0 } }
+      vim.lsp.util.apply_text_edits({ { range = whole, newText = table.concat(lines, "\n") .. "\n" } }, buf, "utf-8")
+    ]]),
+  }, { "<F2>: " .. all .. " | n 1", "<F2>: " .. all .. " | n 1" })
+  -- (after a fold key the folds are noted afresh: those are read too)
+  fresh()
+  check(
+    "filtered after a fold key opened a fold with no match: the search's folds are closed again at the end",
+    typed("/vim<CR>", "13G", "zo", "gg", ":silent %!cat<CR>", "<F2>"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      "13G: 13..14 | n 13",
+      "zo:  | n 13",
+      "gg:  | n 1",
+      ":silent %!cat<CR>:  | n 1",
+      "<F2>: 3..7 5..6 9..11 | n 1",
+    }
+  )
+  fresh()
+  typed("/vim<CR>", "gg")
+  session.lua([[
+    local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+    lines[10] = "    Vim there, and more"
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+  ]])
+  check("written anew with a line of one fold changed: that fold stays open, as one edited in", typed("<F2>"), {
+    "<F2>: 3..7 5..6 13..14 | n 1",
+  })
+  -- (lines that went are not lines written anew: a fold deleted, with one
+  -- that reads the same come into its place, is not taken for that one,
+  -- which was open before the search and is left open)
+  fresh({}, { "top", "fn a", "    vim x", "    y", "fn a", "    vim x", "    y", "end" }, "twice.txt")
+  session.lua("vim.cmd('6foldopen')")
+  typed("/vim<CR>", "gg")
+  session.lua("vim.api.nvim_buf_set_lines(0, 2, 5, false, {})")
+  check("a fold of the search's deleted, its like below come into its place: that one is left open", typed("<F2>"), {
+    "<F2>:  | n 1",
+  })
+
   -- By hand, with a fold key, while the search is highlighted: a fold
   -- stays as it is put. One closed stays closed for that search, whatever
   -- becomes of the text; one opened stays open, and is no fold of the

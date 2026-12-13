@@ -31,6 +31,10 @@ local marks = vim.api.nvim_create_namespace("crease_search_unfold")
 ---@field edited true? the text was changed in it while it was: it stays open, and is noted no more
 ---@field kept true? closed by a fold key while the search had it open, or had nothing to do with it: left closed by this search
 ---@field visit true? the visit had it open when a search was begun to be typed: it is the visit's again if that search is given up
+---@field text string[]? its lines as they read when the search opened it
+---@field first integer? the line it began on then
+---@field last integer? the line it ended on then
+---@field count integer? how many lines the buffer had then
 
 ---@class crease.search.Shown what was done in a window for the search highlighted
 ---@field buf integer
@@ -86,9 +90,54 @@ local function note(s, list)
   end
 end
 
+--- What the search has open is read: the lines of each fold as they
+--- are, with where they are and how many the buffer has (see
+--- `marked_again`).
+local function read_open(s)
+  for _, n in ipairs(s.opened) do
+    if not n.text then
+      local start, stop = span(s.buf, n)
+      if start then
+        n.first, n.last, n.count = start, stop, vim.api.nvim_buf_line_count(s.buf)
+        n.text = vim.api.nvim_buf_get_lines(s.buf, start - 1, stop, false)
+      end
+    end
+  end
+end
+
+--- A fold the search has open has lost its marks. Where its lines were
+--- written anew (by a filter, by every line of the buffer set at once,
+--- by one edit of the whole text: a formatter's ways) and read as they
+--- did when the search opened it, that is no edit of the fold: its
+--- marks are set again, and it is the search's still. Told by the
+--- buffer having as many lines as it had then, and those lines reading
+--- the same: lines that went are not lines written anew. (One edit of
+--- the whole text has the buffer a line longer for a moment: the fold
+--- is looked at again at the change after.) Where they read otherwise
+--- the fold is given up.
+---@param n crease.search.Noted
+local function marked_again(buf, n)
+  local text = n.text
+  if not text or vim.api.nvim_buf_line_count(buf) ~= n.count then
+    return
+  end
+  local now = vim.api.nvim_buf_get_lines(buf, n.first - 1, n.last, false)
+  for i = 1, #text do
+    if now[i] ~= text[i] then
+      n.text = nil
+      return
+    end
+  end
+  vim.api.nvim_buf_del_extmark(buf, marks, n[1])
+  vim.api.nvim_buf_del_extmark(buf, marks, n[2])
+  n[1] = vim.api.nvim_buf_set_extmark(buf, marks, n.first - 1, 0, {})
+  n[2] = vim.api.nvim_buf_set_extmark(buf, marks, n.last - 1, 0, {})
+end
+
 --- The buffers whose changes are listened to, for the folds a search has
 --- open in them: one the text is changed in stays open (as a visited one
---- does: there the work is).
+--- does: there the work is). Not one whose lines are written anew and
+--- read as they did (`marked_again`).
 local heard = {} ---@type table<integer, true>
 
 local function hear(buf)
@@ -104,7 +153,9 @@ local function hear(buf)
           -- (rows first to last - 1 are the changed ones; where lines
           -- went and none came, the row they went from)
           local start, stop = span(buf, n)
-          if start and first <= stop - 1 and math.max(last, first + 1) > start - 1 then
+          if not start then
+            marked_again(buf, n)
+          elseif first <= stop - 1 and math.max(last, first + 1) > start - 1 then
             n.edited = true
           end
         end
@@ -484,6 +535,7 @@ local function show(pat, key, find, again, holds)
     shut[was] = nil
   end, s.pat == pat and s.kept or nil)
   s.key = key
+  read_open(s)
   if place and vim.fn.foldclosed(place[1]) == -1 then
     vim.api.nvim_win_set_cursor(win, place)
   end
@@ -596,6 +648,7 @@ local function by_hand(win, s)
       s.by[lines].kept, s.kept[lines] = true, true
     end
   end
+  read_open(s)
 end
 
 --- The keys after `z` that open or close a fold, or make or take away
