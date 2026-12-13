@@ -1268,6 +1268,27 @@ lib.run(function(t)
       "<Esc>: " .. all .. " | n 1",
     }
   )
+  -- (while the lines are listed the cursor is put by Vim's own function,
+  -- where the search begins, after each match, and at a match that goes
+  -- on over lines: the API's works the window's top line out at every
+  -- call, in a long file a cost at each key. Its calls are counted. The
+  -- view is as it was after it.)
+  check(
+    "a typed pattern's lines are listed with no call of the API's function that puts the cursor",
+    session.lua([[
+    local put, set = 0, vim.api.nvim_win_set_cursor
+    vim.api.nvim_win_set_cursor = function(...)
+      put = put + 1
+      return set(...)
+    end
+    local matches = require("crease.search.matches")
+    local view = vim.fn.winsaveview()
+    local found = { matches.matches_typed("vim"), matches.matches_typed("fn two\\n    d") }
+    vim.api.nvim_win_set_cursor = set
+    return { found, put, vim.deep_equal(view, vim.fn.winsaveview()) }
+  ]]),
+    { { { 5, 10, 15 }, { 8, 9 } }, 0, true }
+  )
   -- (a pattern Vim cannot search for in the time a key may take: the
   -- lines found before it gave up are not all of them, and nothing is
   -- unfolded for a part)

@@ -50,7 +50,9 @@ local function matches_typed(pat, whole)
   local found, view = {}, vim.fn.winsaveview() ---@type integer[]?, table
   local lnum, last = 1, vim.api.nvim_buf_line_count(0)
   while found and lnum <= last do
-    vim.api.nvim_win_set_cursor(0, { lnum, 0 })
+    -- (by Vim's own function: the API's works the window's top line out
+    -- at every call, and there is a call for each line with a match)
+    vim.fn.cursor(lnum, 1)
     local asked = vim.uv.hrtime()
     local ok, at = pcall(vim.fn.search, pat, "cnW", 0, 100)
     if not ok or at == 0 then
@@ -64,7 +66,7 @@ local function matches_typed(pat, whole)
     end
     found[#found + 1] = at
     if over then
-      vim.api.nvim_win_set_cursor(0, { at, 0 })
+      vim.fn.cursor(at, 1)
       for l = at + 1, math.min(vim.fn.searchpos(pat, "cenW", 0, 100)[1], at + 200) do
         found[#found + 1] = l
       end
