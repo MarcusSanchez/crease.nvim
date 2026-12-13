@@ -112,6 +112,10 @@ lib.run(function(t)
   end
   fresh()
   vim.api.nvim_win_set_cursor(0, { 7, 0 })
+  -- (keys fed here are run with no turn of the event loop: what the
+  -- searches above put off is run first, so that this one is followed by
+  -- its own)
+  t.wait(20)
   key("?2$<CR>")
   vim.wait(200, function()
     return vim.fn.foldclosed(6) == -1
@@ -1279,6 +1283,41 @@ lib.run(function(t)
     typing("/gamma<CR>", 1, 0),
     typing({ "/gamma<CR>", "gg" }, 1, 0),
   }, { { "n", "3:4", "3:4", -1, 5, 1 }, { "n", "1:4", "1:4", 2, 5, 0 } })
+  -- (a search whose window is left at once, by the keys typed after it or
+  -- by a mapping that ends in them: the cursor's move is told in the
+  -- search's own window before it is left, and the fold the search landed
+  -- in is opened there for its visit; nothing in the window come to)
+  local function left_at_once(keys)
+    session.lua("vim.api.nvim_input('<Esc>')")
+    session.lua("return 1")
+    session.lua("Fresh(...)", 1, 0)
+    session.lua("vim.cmd('split') vim.cmd('wincmd p')")
+    session.lua("vim.api.nvim_input(...)", keys)
+    session.lua("return 1")
+    t.wait(60)
+    local there = session.lua("return Seen()")
+    session.lua("vim.cmd('wincmd p')")
+    local own = session.lua("return Seen()")
+    session.lua("vim.cmd('silent only')")
+    return { { there[2], there[4], there[6] }, { own[2], own[4], own[6] } }
+  end
+  session.lua([[vim.keymap.set("n", "<F3>", "/gamma<CR><C-w>p") vim.keymap.set("n", "<F4>", "/omega<CR>/gamma<CR>")]])
+  check("typed: a search and its window left at once, by hand and by a mapping: opened and visited in its own window", {
+    left_at_once("/gamma<CR><C-w>p"),
+    left_at_once("<F3>"),
+  }, { { { "1:0", 2, 0 }, { "3:4", -1, 1 } }, { { "1:0", 2, 0 }, { "3:4", -1, 1 } } })
+  check(
+    "typed: two searches in one mapping: the fold the last one landed in is opened for its visit",
+    typing("<F4>", 1, 0),
+    {
+      "n",
+      "3:4",
+      "3:4",
+      -1,
+      5,
+      1,
+    }
+  )
   -- (a window closed with a visited fold open in it: Vim keeps the
   -- window's folds for its buffer and brings them back with it, and the
   -- visit's are closed first)
