@@ -496,6 +496,20 @@ lib.run(function(t)
     for_c,
     known(),
   }, { "5..9 13..18", "1..2 4..6" })
+  -- (setup() again with other queries while a file is open, and an answer
+  -- for its text as it is: the tree is read by the queries there are now,
+  -- and what the earlier ones added is not handed out for them)
+  crease.setup({ languages = { c = { treesitter = { nodes = "(preproc_ifdef) @e" } } } })
+  local kept = open("c", { MAIN })
+  local by_the_first = known()
+  crease.setup({
+    languages = { c = { treesitter = { runs = { query = "(preproc_include) @e", kind = "imports" } } } },
+  })
+  require("crease.ranges.server").apply(kept, require("crease.ranges.state").states[kept])
+  check("setup() again with other queries, then an answer for the same text: read by the queries there are now", {
+    by_the_first,
+    known(),
+  }, { "5..9 13..18", "1..3 13..18" })
   crease.setup()
   open("c", { MAIN })
   check("and with setup() as it was, what is built in", known(), "1..3 5..9 13..18 14..16")

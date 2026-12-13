@@ -315,6 +315,26 @@ lib.suite({}, function(t)
     vim.cmd("normal! zR")
   end
 
+  -- (a section whose last member is a directive: the tree has a directive
+  -- end where the next line begins, and the section ends on the
+  -- directive's own line, not on the label after it)
+  local directive = {
+    "class E {", --        1  the server's: 1..7
+    "public:", --          2  2..4
+    "  int a;", --         3
+    "#define LAST 1", --   4
+    "private:", --         5  5..6
+    "  int b;", --         6
+    "};", --               7
+  }
+  if open("directive.cpp", "cpp", { { 0, 5 } }, directive) then
+    check(
+      "c++: a section whose last member is a directive ends on the directive's line",
+      spans(ranges.ranges(0)),
+      "1..7 2..4 5..6"
+    )
+  end
+
   -- C++: as C
   local cpp = {
     "#include <vector>", --     1  1..2, imports

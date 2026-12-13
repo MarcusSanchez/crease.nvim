@@ -1302,6 +1302,35 @@ lib.run(function(t)
   ]]),
     { { { 5, 10, 15 }, { 8, 9 } }, 0, true }
   )
+  -- (the lines are listed within a time. A search being typed gives them
+  -- up when all of them take longer than a key may; the search made before
+  -- the command that lists a search's lines keeps to no time for all of
+  -- them, only for each. With a clock that runs fast: each asking of the
+  -- time comes 80 ms after the last, where a file would have to be huge.)
+  local hurried = session.lua([[
+    local clock, now = vim.uv.hrtime, 0
+    vim.uv.hrtime = function()
+      now = now + 8e7
+      return now
+    end
+    local matches = require("crease.search.matches")
+    vim.fn.setreg("/", "vim")
+    local ok, found = pcall(function()
+      return {
+        matches.matches_typed("vim") or "none",
+        matches.matches_typed("vim", true) or "none",
+        matches.matches("vim") or "none",
+      }
+    end)
+    vim.uv.hrtime = clock
+    vim.fn.setreg("/", "")
+    return ok and found or tostring(found)
+  ]])
+  check("a typed pattern whose lines take longer than a key may, all together: none of them", hurried[1], "none")
+  check("a search carried out has no time to keep to for all its lines together: every one is listed", {
+    hurried[2],
+    hurried[3],
+  }, { { 5, 10, 15 }, { 5, 10, 15 } })
   -- (a match at the very start of a line, on the line after one with a
   -- match: the search for it begins on that line's first character)
   check(
@@ -1319,6 +1348,15 @@ lib.run(function(t)
   -- has no time to keep to, and would hold the editor. As Vim's own count
   -- of the matches does, which is switched off for this.)
   fresh({}, { "top", "fn one", "    aa", "    c", "fn two", "    " .. ("a"):rep(34) .. "b", "    d" })
+  -- (asked for outright first, as a search carried out asks before the
+  -- command that has no time to keep to: none, though a line was found
+  -- before Vim gave the search up. Were the lines found taken for all of
+  -- them, that command would be run, and would hold the editor.)
+  check(
+    "such a pattern's lines, asked for as a search carried out asks: none, not those found before Vim gave it up",
+    session.lua([[return require("crease.search.matches").matches_typed("\\%#=1\\(a\\+\\)\\+$", true) or "none"]]),
+    "none"
+  )
   session.lua("vim.opt.shortmess:append('S')")
   check(
     "a pattern that takes too long on a later line: nothing is unfolded for the lines found before it, nor when it is carried out",
