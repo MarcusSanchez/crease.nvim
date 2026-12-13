@@ -480,6 +480,22 @@ lib.run(function(t)
     known(),
     "1..306 2..305 3..302"
   )
+  -- (how many patterns a text holds is kept for a language: a text that is
+  -- a query of one language's and none of another's is left out for that
+  -- one alone, and what else is read of its tree is read)
+  crease.setup({
+    languages = {
+      c = { treesitter = { nodes = "(preproc_ifdef) @e" } },
+      lua = { treesitter = { nodes = "(preproc_ifdef) @e" } },
+    },
+  })
+  open("c", { MAIN })
+  local for_c = known()
+  open("lua", { { 3, 4 } }, { "-- one", "-- two", "", "local t = {", "  1,", "}" })
+  check("one text given to two languages and a query of the one alone: read for it, and the other's comments read", {
+    for_c,
+    known(),
+  }, { "5..9 13..18", "1..2 4..6" })
   crease.setup()
   open("c", { MAIN })
   check("and with setup() as it was, what is built in", known(), "1..3 5..9 13..18 14..16")
