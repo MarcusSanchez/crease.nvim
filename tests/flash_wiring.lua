@@ -22,11 +22,7 @@ lib.run(function(t)
   local absent = { F.status, line.labels == nil }
   crease.setup({ integrations = { flash = true } })
   absent[#absent + 1] = F.status
-  vim.cmd("silent checkhealth crease")
-  -- (a later Neovim writes the report after the command has returned)
-  vim.wait(2000, function()
-    return vim.api.nvim_buf_line_count(0) > 1
-  end, 5)
+  lib.health()
   local advice = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
   vim.cmd("bwipeout!")
   check("the health check says flash is not installed, and not that its version is unknown", {
@@ -146,11 +142,7 @@ lib.run(function(t)
     Highlight.update == theirs.update,
     line.labels == nil,
   }, { "`flash.jump` has no `_jump`", true, true, true })
-  vim.cmd("silent checkhealth crease")
-  -- (a later Neovim writes the report after the command has returned)
-  vim.wait(2000, function()
-    return vim.api.nvim_buf_line_count(0) > 1
-  end, 5)
+  lib.health()
   local health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
   vim.cmd("bwipeout!")
   check(
@@ -305,11 +297,7 @@ lib.run(function(t)
     jump_anew.jumped = jump_anew.jumped + 1
   end
   local anew = require("flash.config").get({}).matcher == F.matcher
-  vim.cmd("silent checkhealth crease")
-  -- (a later Neovim writes the report after the command has returned)
-  vim.wait(2000, function()
-    return vim.api.nvim_buf_line_count(0) > 1
-  end, 5)
+  lib.health()
   local told = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
   vim.cmd("silent bwipeout!")
   vim.api.nvim_exec_autocmds("User", { pattern = "LazyLoad", data = "flash.nvim" })

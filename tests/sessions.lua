@@ -135,11 +135,7 @@ lib.run(function(t)
   local function health(opts, sessionoptions)
     require("crease").setup(opts)
     vim.o.sessionoptions = sessionoptions
-    vim.cmd("silent checkhealth crease")
-    -- (a later Neovim writes the report after the command has returned)
-    vim.wait(2000, function()
-      return vim.api.nvim_buf_line_count(0) > 1
-    end, 5)
+    lib.health()
     local report = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
     vim.cmd("bwipeout!")
     return report

@@ -263,6 +263,35 @@ function M.child(opts)
   return child
 end
 
+--- `:checkhealth crease` run to its end with nothing said: its report is
+--- the current buffer after it. A later Neovim goes on with the checks
+--- after the command has returned, and says that they are done when they
+--- are, under no `:silent` of the command's: so the end is waited for
+--- under one. (The report's buffer is closed to changes when it is whole.)
+--- What is notified while it is waited for would go unsaid under that
+--- `:silent`: it is kept, and said when the wait is over, so that a suite
+--- which was to be silent still fails for it.
+function M.health()
+  local said, notify = {}, vim.notify
+  _G.crease_test_health = function()
+    vim.cmd("checkhealth crease")
+    vim.notify = function(...)
+      said[#said + 1] = { n = select("#", ...), ... }
+    end
+    vim.wait(5000, function()
+      return not vim.bo.modifiable
+    end, 5)
+  end
+  local ok, err = pcall(vim.cmd, "silent lua crease_test_health()")
+  vim.notify, _G.crease_test_health = notify, nil
+  for _, args in ipairs(said) do
+    notify(unpack(args, 1, args.n))
+  end
+  if not ok then
+    error(err, 0)
+  end
+end
+
 --- What a suite's body throws to end the suite there as skipped. Nothing
 --- failed, but not everything was tested, and the runner says so; it does
 --- the same for a suite that went on after a `t.skip()`.

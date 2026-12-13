@@ -756,6 +756,30 @@ lib.run(function(t)
   local function place(...)
     return placed(4, ...)
   end
+  -- (The keys of Vim's that put every fold to a level, or switch folding
+  -- off or on, keep the column the cursor heads for in one Neovim and
+  -- not in another. Where a check says "as Vim's" of them, the column is
+  -- taken from the Neovim that runs the suite: the same keys in a session
+  -- with no plugin, on the same nesting made by indentation.)
+  local bare = lib.child({
+    init = [[
+      vim.o.shiftwidth = 2
+      function Bare(lines)
+        vim.cmd("silent %bwipeout!")
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+        vim.cmd("setlocal foldmethod=indent foldenable | normal! zR")
+        vim.fn.winrestview({ lnum = 4, col = 6, curswant = 9 })
+      end
+    ]],
+  })
+  local function as_vims(...)
+    bare.typed("<Esc>")
+    bare.lua("Bare(...)", two)
+    for _, keys in ipairs({ ... }) do
+      bare.typed(keys)
+    end
+    return bare.lua("return vim.fn.getcurpos()[5]")
+  end
   check(
     "typed: a fold closed around the cursor has the caret: on the cursor's character, or the fold line's first that is no blank",
     {
@@ -1603,7 +1627,7 @@ lib.run(function(t)
     "4:6 heading 10 []",
     "4:6 heading 10 []",
     "4:6 heading 10 []",
-    "4:6 heading 10 []",
+    ("4:6 heading %d []"):format(as_vims("zc", "zR")),
     "4:6 heading 10 []",
     "4:6 heading 10 []",
     "4:6 heading 10 [4..5]",
@@ -1622,11 +1646,11 @@ lib.run(function(t)
     place("zC", "zX"),
     place("zC", "zn", "zN", "zo"),
   }, {
-    "4:6 heading 10 [off ]",
-    "4:6 heading 10 [off ]",
-    "4:6 heading 10 []",
-    "4:6 heading 10 []",
-    "4:6 heading 10 [3..6]",
+    ("4:6 heading %d [off ]"):format(as_vims("zC", "zn")),
+    ("4:6 heading %d [off ]"):format(as_vims("zC", "zi")),
+    ("4:6 heading %d []"):format(as_vims("zC", "zx")),
+    ("4:6 heading %d []"):format(as_vims("zC", "zX")),
+    ("4:6 heading %d [3..6]"):format(as_vims("zC", "zn", "zN", "zo")),
   })
   -- Left and come back to, the fold is one the cursor arrived on: the
   -- place is gone, as Vim's is. (The line, the column and the folds are

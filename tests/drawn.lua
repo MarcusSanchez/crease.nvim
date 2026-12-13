@@ -303,11 +303,7 @@ lib.run(function(t)
     said[1] and said[1][1]:find("no caret today", 1, true) ~= nil,
     said[1] and said[1][2],
   }, { 1, true, true, vim.log.levels.ERROR })
-  vim.cmd("silent checkhealth crease")
-  -- (a later Neovim writes the report after the command has returned)
-  vim.wait(2000, function()
-    return vim.api.nvim_buf_line_count(0) > 1
-  end, 5)
+  lib.health()
   local health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
   check(":checkhealth shows it, with where it happened and how often", {
     health:find("the fold line failed", 1, true) ~= nil,
@@ -320,11 +316,7 @@ lib.run(function(t)
   guard.errors, guard.counts = {}, {}
   vim.cmd("redraw!")
   check("the fold line is the plugin's again once the cause is gone", row(1), head .. " ... })")
-  vim.cmd("silent checkhealth crease")
-  -- (a later Neovim writes the report after the command has returned)
-  vim.wait(2000, function()
-    return vim.api.nvim_buf_line_count(0) > 1
-  end, 5)
+  lib.health()
   health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
   check(
     "and :checkhealth says there is nothing to show",

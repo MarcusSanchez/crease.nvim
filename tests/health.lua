@@ -14,11 +14,7 @@ lib.run(function(t)
 
   --- The report, run from the current window.
   local function report()
-    vim.cmd("silent checkhealth crease")
-    -- (a later Neovim writes the report after the command has returned)
-    vim.wait(2000, function()
-      return vim.api.nvim_buf_line_count(0) > 1
-    end, 5)
+    lib.health()
     local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
     vim.cmd("silent bwipeout!")
     return lines

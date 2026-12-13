@@ -34,6 +34,9 @@ lib.suite({ server = "nil_ls", dir = "nix", file = "pkgs.nix", timeout = 90000 }
   local function done(buf, name)
     vim.cmd("normal! zR")
     vim.cmd("buffer pkgs.nix")
+    -- (what a server's attaching put off is run before its buffer goes:
+    -- an older Neovim warns of a client not attached to it otherwise)
+    vim.wait(20)
     vim.api.nvim_buf_delete(buf, { force = true })
     vim.fn.delete(name)
   end

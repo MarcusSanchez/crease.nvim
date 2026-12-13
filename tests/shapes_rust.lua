@@ -7,6 +7,10 @@ require("crease").setup()
 lib.suite({ server = "rust_analyzer", dir = "rust", file = "src/lib.rs", timeout = 120000 }, function(t)
   local check = t.check
   local s = dofile(here .. "/helpers/shapes.lua")(t)
+  -- (this suite deletes files whose buffers it has loaded. A later Neovim
+  -- watches the file of a loaded buffer where 'autoread' is on, and says
+  -- when it is no more: not here)
+  vim.o.autoread = false
   -- (what a fold line goes on with after a bracket is asked of the syntax
   -- tree: these are the shapes with rust-analyzer and a parser both)
   if not vim.treesitter.language.add("rust") then
