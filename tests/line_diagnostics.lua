@@ -469,5 +469,54 @@ lib.run(function(t)
     vim.fn.screenattr(1, 11),
   }, was)
 
+  -- a diagnostic of no width, one that ends on the next fold's first
+  -- column, one that runs past the buffer's end; and one after characters
+  -- of several bytes and of two cells
+  local edge = file("lua", { "local function f(a)", "  return a", "end", "local t = {", "  1,", "  2,", "}", "x()" })
+  diagnosed(edge, { { 2, 10, 2, 10 } })
+  check(
+    "a diagnostic of no width at a hidden line's end: the dots carry it",
+    drawn(chunks(1, 3)),
+    (" <CreaseEllipsis>...<%s> <CreaseEllipsis>"):format(error_over)
+  )
+  diagnosed(edge, { { 3, 0, 4, 0 } })
+  check(
+    "one from a fold's last line to the next fold's first column: on that last line, and nothing of the next fold",
+    {
+      drawn(chunks(1, 3)),
+      drawn(chunks(4, 7)),
+      groups(chunks(1, 3), "end"),
+      groups(chunks(4, 7), "local"),
+    },
+    {
+      " ... <CreaseEllipsis>",
+      " ... <CreaseEllipsis>",
+      "@keyword.function.lua DiagnosticUnderlineError",
+      "@keyword.lua",
+    }
+  )
+  diagnosed(edge, { { 6, 2, 99, 0 } })
+  check(
+    "one from a hidden line past the buffer's end: the dots of the fold it begins in",
+    drawn(chunks(4, 7)),
+    (" <CreaseEllipsis>...<%s> <CreaseEllipsis>"):format(error_over)
+  )
+  diagnosed(edge, {})
+  -- (an e with an acute, a character two cells wide, a tab: six bytes before the word)
+  local wide = file("txt", { "\195\169\230\188\162\tone {", "  two", "}", "x" })
+  diagnosed(wide, { { 1, 6, 1, 9 } })
+  local underlined = {}
+  for _, c in ipairs(chunks(1, 3)) do
+    if tostring(c[6] or c[2]):find("DiagnosticUnderline", 1, true) then
+      underlined[#underlined + 1] = c[1]
+    end
+  end
+  check(
+    "a diagnostic after an accented letter, a wide character and a tab: under its own word alone",
+    underlined,
+    { "one" }
+  )
+  diagnosed(wide, {})
+
   check("every piece that names a place in the buffer holds the text that is there", unsound, {})
 end)

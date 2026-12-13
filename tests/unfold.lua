@@ -228,6 +228,35 @@ lib.run(function(t)
     "<F2>:  | n 1",
   })
 
+  -- the file read again by hand while its search is highlighted, and a tab
+  -- page split off it: each window is folded as it was when the
+  -- highlighting ends
+  fresh()
+  check(
+    "the file read again by hand while a search is highlighted: folded as it was at the end",
+    typed("/vim<CR>", ":silent edit!<CR>", "<F2>", "gg"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      ":silent edit!<CR>: 13..14 | n 5",
+      "<F2>: 9..11 13..14 | n 5",
+      "gg: " .. all .. " | n 1",
+    }
+  )
+  fresh()
+  check(
+    "a tab page split off while a search is highlighted: each of the two is folded as it was at the end",
+    typed("/vim<CR>", ":tab split<CR>", "<F2>", "gg", "gt", "gg"),
+    {
+      "/vim<CR>: 13..14 | n 5",
+      ":tab split<CR>: 13..14 | n 5",
+      "<F2>: 9..11 13..14 | n 5",
+      "gg: " .. all .. " | n 1",
+      "gt: 9..11 13..14 | n 5",
+      "gg: " .. all .. " | n 1",
+    }
+  )
+  session.typed(":silent tabonly<CR>")
+
   -- By hand, with a fold key, while the search is highlighted: a fold
   -- stays as it is put. One closed stays closed for that search, whatever
   -- becomes of the text; one opened stays open, and is no fold of the

@@ -1284,6 +1284,28 @@ lib.run(function(t)
         .. "level(0)"
     ),
   }, { { "", "1..2 3..7", "1..2 3..7" }, { "", "3..7", "3..7" } })
+  -- (a level key with a count, and one pressed again and again; a window
+  -- that nests no fold in another; and a window whose folds are Vim's own,
+  -- where nothing is opened after the key)
+  check("a counted zm, and zm pressed four times over: no comment is closed", {
+    chain(noted, "zR", "3zm"),
+    chain(noted, "zR", "zm", "zm", "zm", "zm"),
+  }, { "1:0 " .. body, "1:0 " .. body })
+  check("with 'foldnestmax' at 1, zM: the comment before the function is open still", {
+    chain(noted, { [[vim.cmd("setlocal foldnestmax=1") vim.cmd("normal! zx") vim.cmd("normal! zR")]] }, "zM"),
+    session.lua([[vim.cmd("setlocal foldnestmax<") return vim.wo.foldnestmax]]),
+  }, { "1:0 " .. body, 20 })
+  check("zM in a window in diff mode, and in one that folds by hand: Vim's own, and no fold is opened after it", {
+    chain(
+      noted,
+      { [[vim.cmd("diffthis")]] },
+      "zM",
+      { [[vim.api.nvim_exec_autocmds("SafeState", {}) vim.cmd("diffoff")]] }
+    ),
+    chain(noted, {
+      [[vim.cmd("setlocal foldmethod=manual") vim.cmd("normal! zE") vim.cmd("1,2fold") vim.cmd("3,7fold") vim.cmd("normal! zR")]],
+    }, "zM", { [[vim.api.nvim_exec_autocmds("SafeState", {})]] }),
+  }, { "1:0 ", "1:0 1..2 +--  2 lines: a note | 3..7 +--  5 lines: fn f() {" })
   -- (every comment of the window's buffer, those below what it shows too)
   local tall = { "fn f() {", "  x", "}" }
   for n = 1, 60 do

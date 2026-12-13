@@ -735,4 +735,85 @@ lib.suite({ server = "vtsls", dir = "tsx", file = "page.tsx", timeout = 90000 },
   s.shape("without a parser: the content after it", 6, "5..7", "    }}> ... </button>")
   vim.treesitter.language.register("tsx", "typescriptreact")
   done(buf, "bare_end.tsx")
+
+  -- A function's head by itself, in the forms a file may write one: the
+  -- brace on a line of its own, an arrow with no parentheses and one with
+  -- no body, type parameters that wrap, a default value that wraps, a
+  -- method of an object and a property that is an arrow. A fold key between
+  -- the parentheses closes the parameters alone; on the body, the body.
+  local heads = file("heads.tsx", {
+    "function braced(", --      1
+    "  a: number,", --          2
+    "  b: number,", --          3
+    ")", --                     4
+    "{", --                     5
+    "  return a + b;", --       6
+    "}", --                     7
+    "const one = x => {", --    8
+    "  return x;", --           9
+    "};", --                   10
+    "const expr = (", --       11
+    "  a: number,", --         12
+    ") => a + 1;", --          13
+    "function generic<T,", --  14
+    "  U>(", --                15
+    "  a: T,", --              16
+    "  b: U,", --              17
+    "): void {", --            18
+    "  use(a, b);", --         19
+    "}", --                    20
+    "function dflt(", --       21
+    "  a = {", --              22
+    "    x: 1,", --            23
+    "  },", --                 24
+    "  b = 2,", --             25
+    ") {", --                  26
+    "  return a;", --          27
+    "}", --                    28
+    "const obj = {", --        29
+    "  method(", --            30
+    "    e: number,", --       31
+    "  ) {", --                32
+    "    return e;", --        33
+    "  },", --                 34
+    "};", --                   35
+    "class K {", --            36
+    "  handle = (", --         37
+    "    e: number,", --       38
+    "  ) => {", --             39
+    "    return e;", --        40
+    "  };", --                 41
+    "}", --                    42
+  })
+  --- The fold a key on line `l` closes, as it reads, and whether each of
+  --- some other lines is in a closed fold then.
+  local function key_on(l, also)
+    fold(l)
+    local out = { shape(l) }
+    for _, other in ipairs(also or {}) do
+      out[#out + 1] = other .. ":" .. vim.fn.foldclosed(other)
+    end
+    return out
+  end
+  check("a brace on a line of its own: the key between the parentheses, and on the body", {
+    key_on(2, { 6 }),
+    key_on(6, { 2 }),
+  }, { { "1..4 function braced( ... )", "6:-1" }, { "5..7 { ... }", "2:-1" } })
+  check("an arrow with one parameter and no parentheses: its body; one with no body: its parameters", {
+    key_on(9),
+    key_on(12),
+  }, { { "8..10 const one = x => { ... };" }, { "11..13 const expr = ( ... ) => a + 1;" } })
+  check("type parameters that wrap: the key on their second line and on a parameter closes the parameters", {
+    key_on(15, { 16, 19 }),
+    key_on(16, { 15, 19 }),
+  }, { { "15..18 U>( ... ): void {", "16:15", "19:-1" }, { "15..18 U>( ... ): void {", "15:15", "19:-1" } })
+  check("a default value that wraps: the key on it closes it alone; on another parameter, the parameters", {
+    key_on(23, { 25, 27 }),
+    key_on(25, { 23, 27 }),
+  }, { { "22..24 a = { ... },", "25:-1", "27:-1" }, { "21..26 function dflt( ... ) {", "23:21", "27:-1" } })
+  check("a method of an object, and a property that is an arrow: the parameters of each", {
+    key_on(31, { 33 }),
+    key_on(38, { 40 }),
+  }, { { "30..32 method( ... ) {", "33:-1" }, { "37..39 handle = ( ... ) => {", "40:-1" } })
+  done(heads, "heads.tsx")
 end)
