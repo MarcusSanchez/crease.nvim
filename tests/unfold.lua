@@ -1289,6 +1289,13 @@ lib.run(function(t)
   ]]),
     { { { 5, 10, 15 }, { 8, 9 } }, 0, true }
   )
+  -- (a match at the very start of a line, on the line after one with a
+  -- match: the search for it begins on that line's first character)
+  check(
+    "matches at the start of two lines running, the second in a closed fold: that fold is open",
+    typed("/^\\(fn three\\|    f\\)", "<Esc>"),
+    { "/^\\(fn three\\|    f\\): 3..7 5..6 9..11 | c 12", "<Esc>: " .. all .. " | n 1" }
+  )
   -- (a pattern Vim cannot search for in the time a key may take: the
   -- lines found before it gave up are not all of them, and nothing is
   -- unfolded for a part)
