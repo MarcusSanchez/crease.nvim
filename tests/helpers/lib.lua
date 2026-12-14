@@ -268,16 +268,17 @@ end
 --- after the command has returned, and says that they are done when they
 --- are, under no `:silent` of the command's: so the end is waited for
 --- under one. (The report's buffer is closed to changes when it is whole.)
---- What is notified while it is waited for would go unsaid under that
---- `:silent`: it is kept, and said when the wait is over, so that a suite
---- which was to be silent still fails for it.
+--- What is notified while the checks run or their end is waited for
+--- would go unsaid under that `:silent`: it is kept, and said when the
+--- wait is over, so that a suite which was to be silent still fails for
+--- it.
 function M.health()
   local said, notify = {}, vim.notify
   _G.crease_test_health = function()
-    vim.cmd("checkhealth crease")
     vim.notify = function(...)
       said[#said + 1] = { n = select("#", ...), ... }
     end
+    vim.cmd("checkhealth crease")
     vim.wait(5000, function()
       return not vim.bo.modifiable
     end, 5)

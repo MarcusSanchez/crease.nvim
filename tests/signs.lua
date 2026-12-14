@@ -200,10 +200,10 @@ lib.run(function(t)
   idle()
   -- (the other closed fold hides no sign: once seen so, it is not asked
   -- again. One thing is asked of each source at every idle moment:
-  -- whether Neovim shows any sign of it at all)
+  -- whether Neovim shows any sign of it at all, in the whole buffer)
   local get, asked, any = api.nvim_buf_get_extmarks, 0, 0
   api.nvim_buf_get_extmarks = function(b, ns, from, to, opts)
-    if opts and opts.limit == 1 then
+    if from == 0 and to == -1 and opts and opts.limit == 1 then
       any = any + 1
     else
       asked = asked + 1

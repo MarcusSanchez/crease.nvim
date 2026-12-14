@@ -74,7 +74,9 @@ end
 --- fold the next its own way, with no word of the change. (Forgotten for
 --- a window when it is told to fold another way, and when it closes. An
 --- expression set with no word of it, as the plugin sets one when it
---- gives a window back, is told by the one kept here.)
+--- gives a window back, is told by the one kept here: where it does not
+--- ask, by `folds`; where it asks too, at the file's first line, which
+--- is where Vim begins when it works out every fold anew.)
 local asked = {} ---@type table<integer, { [1]: integer, [2]: string }>
 
 --- 'foldexpr': server levels, else treesitter's, else indentation, as far
@@ -84,7 +86,7 @@ local asked = {} ---@type table<integer, { [1]: integer, [2]: string }>
 function M.foldexpr(lnum)
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   local note = asked[win]
-  if not (note and note[1] == buf) then
+  if not (note and note[1] == buf) or ((lnum or vim.v.lnum) == 1 and note[2] ~= vim.wo.foldexpr) then
     asked[win] = { buf, vim.wo.foldexpr }
   end
   return guard.call("the fold expression", "0", level, lnum or vim.v.lnum)

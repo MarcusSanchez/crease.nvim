@@ -36,7 +36,7 @@ for tool in nvim bash dirname mktemp seq sleep grep sed awk head cp mkdir rm pgr
 done
 
 export CREASE_TEST_SUITES="$here/selftest"
-export CREASE_TEST_PLAIN="pass fail error empty syntax nobody twice prints callback late leave deadline returned spin spin_child spin_grandchild leave_grandchild after_grandchild skip skip_part breaks silenced silenced_short silenced_mods silent_raise silent_child own_dirs wait needs_bench child_noisy child_session child_session_said child_status child_left child_spin child_kept child_expected child_unfailing child_other own_kept health_said health_raised health_error real_fixtures wait_elsewhere spin_elsewhere"
+export CREASE_TEST_PLAIN="pass fail error empty syntax nobody twice prints callback late leave deadline returned spin spin_child spin_grandchild leave_grandchild after_grandchild skip skip_part breaks silenced silenced_short silenced_mods silent_raise silent_child own_dirs wait needs_bench child_noisy child_session child_session_said child_status child_left child_spin child_kept child_expected child_unfailing child_other own_kept health_said health_during health_raised health_error real_fixtures wait_elsewhere spin_elsewhere"
 export CREASE_TEST_BENCH="b_plain b_write b_zread b_unknown b_server"
 unset CREASE_TEST_NO_SKIP CREASE_TEST_LIMIT
 ok=0 bad=0
@@ -116,6 +116,8 @@ runner callback
 expect "an error in a callback" 1 "Neovim printed something" "raised in a callback" "0 passed, 1 failed"
 runner health_said
 expect "a notice while the health check is waited for" 1 "Neovim printed something" "said while the report is made" "0 passed, 1 failed"
+runner health_during
+expect "a notice while the health check runs" 1 "Neovim printed something" "said while the checks run" "0 passed, 1 failed"
 runner health_error
 expect "an error notified then, as a warning is" 1 "Neovim printed something" "an error said as the report is made" "0 passed, 1 failed"
 runner health_raised

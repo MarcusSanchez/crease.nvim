@@ -361,25 +361,28 @@ lib.suite({}, function(t)
     -- (counted: the queries asked for that hold what C adds, by its text.
     -- Making a parser for the buffer reads queries of the language's own.)
     local for_c = require("crease.languages").supplement("c", "c")
-    local parse, parsed = vim.treesitter.query.parse, 0
+    -- (by the language each is made for: C++ adds what C adds, by the
+    -- same texts)
+    local parse, parsed = vim.treesitter.query.parse, { c = 0, cpp = 0 }
     vim.treesitter.query.parse = function(lang, text)
       if text:find(for_c.nodes, 1, true) or (for_c.runs and text:find(for_c.runs.query, 1, true)) then
-        parsed = parsed + 1
+        parsed[lang] = (parsed[lang] or 0) + 1
       end
       return parse(lang, text)
     end
     local buf = vim.api.nvim_get_current_buf()
     local st = require("crease.ranges.state").states[buf]
     require("crease.ranges.server").apply(buf, st)
-    local same_language = parsed
+    local same_language = parsed.c + parsed.cpp
     vim.cmd("noautocmd setlocal filetype=c")
     require("crease.ranges.server").apply(buf, st)
     vim.treesitter.query.parse = parse
     check("c++, then the same text as C: the tree is not read again for C++, and is for C", {
       same_language,
-      parsed > 0,
+      parsed.c > 0,
+      parsed.cpp,
       spans(ranges.ranges(0)),
-    }, { 0, true, "1..2 4..6 8..10" })
+    }, { 0, true, 0, "1..2 4..6 8..10" })
     vim.cmd("noautocmd setlocal filetype=cpp")
   end
   -- a region of treesitter's that crosses a range of the server's is no

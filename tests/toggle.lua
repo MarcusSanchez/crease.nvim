@@ -516,6 +516,15 @@ lib.run(function(t)
     false,
     true,
   })
+  -- (and given another that asks too, its folds are the plugin's still,
+  -- once that one has worked them out)
+  function _G.CreaseTestAsksToo()
+    return crease.foldexpr()
+  end
+  vim.cmd("noautocmd setlocal foldexpr=v:lua.CreaseTestAsksToo()")
+  vim.cmd("normal! zx")
+  check("given another that asks the plugin's too, with no word of it: the plugin's still", asks(), true)
+  _G.CreaseTestAsksToo = nil
   vim.cmd("close")
   vim.cmd("normal! zR")
   -- (and where that expression has folds of its own, which are no
