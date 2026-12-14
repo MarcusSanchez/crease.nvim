@@ -100,8 +100,10 @@ cleanup() {
   sweep
   case $work in */crease-tests.*) rm -rf "$work" ;; esac
 }
+# (ignored from the first one on: a second, CTRL-C pressed twice, would
+# end the shell inside cleanup, or before it, and leave the rest undone)
 trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+trap 'trap "" INT TERM HUP; exit 130' INT TERM HUP
 passed=0 failed=0 skipped=0
 
 # A suite does not silence errors. Under `silent!` (or the `emsg_silent`
@@ -197,6 +199,9 @@ run() { # suite name
 }
 
 for suite in $chosen; do run "$suite"; done
+# The suites are done: what is left is to say so and to clear up, and no
+# interruption cuts that short.
+trap '' INT TERM HUP
 echo
 echo "$passed passed, $failed failed, $skipped skipped"
 [[ $failed -eq 0 ]] || exit 1

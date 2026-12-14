@@ -330,19 +330,37 @@ check "and removes its directory" no_work_dirs "$mine/tmp"
 # how the runner ended: by its own word, by the signal, or not at all in
 # five seconds (it is ended by TERM then, which leaves nothing behind).
 cat > "$mine/interrupt.lua" <<'EOF'
-local runner, cwd, pids, signal, suite = arg[1], arg[2], arg[3], arg[4], arg[5]
+local runner, cwd, pids, signal, suite, again = arg[1], arg[2], arg[3], arg[4], arg[5], arg[6]
 local ended
-local _, pid = vim.uv.spawn(runner, { args = { suite }, cwd = cwd }, function(code, by)
+local said, out = "", again == "late" and vim.uv.new_pipe() or nil
+local _, pid = vim.uv.spawn(runner, { args = { suite }, cwd = cwd, stdio = { nil, out, nil } }, function(code, by)
   ended = { code, by }
 end)
 local function over()
   return ended ~= nil
 end
-vim.wait(10000, function()
-  return ((vim.uv.fs_stat(pids) or {}).size or 0) > 0
-end, 50)
+if out then
+  -- late: not before the run has said how it came out, which is the last
+  -- thing it does before it clears up
+  out:read_start(function(_, data)
+    said = said .. (data or "")
+  end)
+  vim.wait(10000, function()
+    return said:find(" passed, ", 1, true) ~= nil or over()
+  end, 1)
+else
+  vim.wait(10000, function()
+    return ((vim.uv.fs_stat(pids) or {}).size or 0) > 0
+  end, 50)
+end
 vim.uv.kill(assert(pid, "the runner was not started"), "sig" .. signal:lower())
-if vim.wait(5000, over, 50) then
+local function over_or_again()
+  if not ended then
+    vim.uv.kill(pid, "sig" .. signal:lower())
+  end
+  return ended ~= nil
+end
+if vim.wait(5000, again and over_or_again or over, again and 5 or 50) then
   io.write(("exit %d, signal %d\n"):format(ended[1], ended[2]))
 else
   vim.uv.kill(pid, "sigterm")
@@ -368,6 +386,26 @@ status=$?
 expect "a run interrupted while its Neovim works in another directory" 0 "exit 130, signal 0"
 check "leaves neither that Neovim nor the suite's own process running" gone "$CREASE_SELFTEST_PID"
 check "and removes its work directory" no_work_dirs "$mine/tmp"
+
+# Interrupted again while it clears up, as by CTRL-C pressed twice: the
+# clearing up goes on to its end. The signal is sent again every few
+# milliseconds until the runner has ended.
+for signal in INT TERM; do
+  export CREASE_SELFTEST_PID="$mine/again.$signal.pid"
+  mkdir "$mine/tmp.$signal"
+  output=$(TMPDIR="$mine/tmp.$signal" nvim --clean --headless -l "$mine/interrupt.lua" "$runner" "$mine/cwd" "$CREASE_SELFTEST_PID" "$signal" wait again 2>&1)
+  status=$?
+  expect "a run interrupted by $signal again and again ends with status 130" 0 "exit 130, signal 0"
+  check "its Neovim and the suite's own process stopped all the same" gone "$CREASE_SELFTEST_PID"
+  check "and its work directory removed" no_work_dirs "$mine/tmp.$signal"
+done
+# And interrupted so as it ends by itself, its suite done: it clears up all
+# the same, and its status is its own.
+mkdir "$mine/tmp.late"
+output=$(TMPDIR="$mine/tmp.late" nvim --clean --headless -l "$mine/interrupt.lua" "$runner" "$mine/cwd" "" TERM pass late 2>&1)
+status=$?
+expect "a run interrupted again and again as it ends by itself ends with its own status" 0 "exit 0, signal 0"
+check "with its work directory removed" no_work_dirs "$mine/tmp.late"
 
 # and what the suite's own process started in its turn
 export CREASE_SELFTEST_PID="$mine/interrupted_grandchild.pid"
