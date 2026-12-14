@@ -226,8 +226,8 @@ window is given back.
     goes with the file into any other window that comes to show it.
 
     If you have set 'foldlevelstart' (to 0 or more), the plugin leaves the
-    fold level to it. A modeline that asks for level 0 cannot be told from
-    Vim's default, and gets 99.
+    fold level to it. A modeline that asks for level 0 is taken as Vim's
+    default is, and gets 99.
 
 'foldtext'                                                 `options.foldtext`
     Set to the plugin's fold line (|crease-line|) in a window that folds
