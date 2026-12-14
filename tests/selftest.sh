@@ -36,7 +36,7 @@ for tool in nvim bash dirname mktemp seq sleep grep sed awk head cp mkdir rm pgr
 done
 
 export CREASE_TEST_SUITES="$here/selftest"
-export CREASE_TEST_PLAIN="pass fail error empty syntax nobody twice prints callback late leave deadline returned spin spin_child spin_grandchild leave_grandchild after_grandchild skip skip_part breaks silenced silenced_short silenced_mods silent_raise silent_child own_dirs wait needs_bench child_noisy child_session child_session_said child_status child_left child_spin child_kept child_expected child_unfailing child_other own_kept health_said"
+export CREASE_TEST_PLAIN="pass fail error empty syntax nobody twice prints callback late leave deadline returned spin spin_child spin_grandchild leave_grandchild after_grandchild skip skip_part breaks silenced silenced_short silenced_mods silent_raise silent_child own_dirs wait needs_bench child_noisy child_session child_session_said child_status child_left child_spin child_kept child_expected child_unfailing child_other own_kept health_said health_raised health_error"
 export CREASE_TEST_BENCH="b_plain b_write b_zread b_unknown b_server"
 unset CREASE_TEST_NO_SKIP CREASE_TEST_LIMIT
 ok=0 bad=0
@@ -116,6 +116,10 @@ runner callback
 expect "an error in a callback" 1 "Neovim printed something" "raised in a callback" "0 passed, 1 failed"
 runner health_said
 expect "a notice while the health check is waited for" 1 "Neovim printed something" "said while the report is made" "0 passed, 1 failed"
+runner health_error
+expect "an error notified then, as a warning is" 1 "Neovim printed something" "an error said as the report is made" "0 passed, 1 failed"
+runner health_raised
+expect "an error raised while the health check's report is waited for" 1 "ERROR:" "raised while the report is waited for" "0 passed, 1 failed"
 runner late
 expect "a failure due just after the last step" 1 "FAIL due just after the last step" "0 passed, 1 failed"
 runner leave
@@ -173,6 +177,21 @@ printf 'return {}\n' > "$copy/child.lua"
 printf 'vim.cmd("silent! lua error()")\n' > "$copy/helpers/pass.lua"
 runner="$copy/run.sh" runner pass
 expect "and in a file of helpers/ that has the suite's own name" 1 "the suite silences errors" "0 passed, 1 failed"
+# And under each name a file of the real helpers/ has: in the copy's
+# folder a file of that name silences an error in its turn, the others
+# silencing nothing, and the copy of the runner refuses each.
+printf 'return {}\n' > "$copy/helpers/pass.lua"
+tried=0 unseen=
+for real in "$here"/helpers/*.lua; do
+  [[ -e $real ]] || continue
+  name=${real##*/} tried=$((tried + 1))
+  printf 'vim.cmd("silent! lua error()")\n' > "$copy/helpers/$name"
+  runner="$copy/run.sh" runner pass
+  [[ $status -eq 1 ]] && grep -qF "the suite silences errors" <<< "$output" || unseen="$unseen $name"
+  printf 'return {}\n' > "$copy/helpers/$name"
+done
+each() { [[ $tried -gt 0 && -z $unseen ]]; }
+check "and in a file named as each of the real helpers is${unseen:+ (let through:$unseen)}" each
 
 runner own_dirs
 expect "a suite has its own directories and a started Neovim" 0 "1 passed, 0 failed, 0 skipped"
@@ -289,17 +308,48 @@ TMPDIR="$mine/tmp" runner pass b_plain
 expect "a run in a temporary directory of its choosing" 0 "2 passed, 0 failed, 0 skipped"
 check "which it removes when it is done" no_work_dirs "$mine/tmp"
 
+# a temporary directory reached through a link: the run's directory is
+# known by its real path, which is how what works in it is found
+ln -s "$mine/tmp" "$mine/linked"
+CREASE_SELFTEST_PID="$mine/linked_grandchild.pid" TMPDIR="$mine/linked" runner leave_grandchild
+expect "a run whose temporary directory is reached through a link" 0 "1 passed, 0 failed, 0 skipped"
+check "stops what a suite left running there" gone "$mine/linked_grandchild.pid"
+check "and removes its directory" no_work_dirs "$mine/tmp"
+
 # interrupted while a suite runs: Neovim goes with it, and the process the
-# suite started, and the work directory
-for signal in TERM HUP; do
+# suite started, and the work directory.
+# The runner is started by a Neovim, which starts a program with every
+# signal as it comes. Started from this script it would not hear what the
+# script itself was started not to hear: INT as a background command, HUP
+# under nohup. The signal is sent to the runner alone, and the Neovim says
+# how the runner ended: by its own word, by the signal, or not at all in
+# five seconds (it is ended by TERM then, which leaves nothing behind).
+cat > "$mine/interrupt.lua" <<'EOF'
+local runner, cwd, pids, signal = arg[1], arg[2], arg[3], arg[4]
+local ended
+local _, pid = vim.uv.spawn(runner, { args = { "wait" }, cwd = cwd }, function(code, by)
+  ended = { code, by }
+end)
+local function over()
+  return ended ~= nil
+end
+vim.wait(10000, function()
+  return ((vim.uv.fs_stat(pids) or {}).size or 0) > 0
+end, 50)
+vim.uv.kill(assert(pid, "the runner was not started"), "sig" .. signal:lower())
+if vim.wait(5000, over, 50) then
+  io.write(("exit %d, signal %d\n"):format(ended[1], ended[2]))
+else
+  vim.uv.kill(pid, "sigterm")
+  vim.wait(5000, over, 50)
+  io.write("still running five seconds on\n")
+end
+EOF
+for signal in INT TERM HUP; do
   export CREASE_SELFTEST_PID="$mine/nvim.$signal.pid"
-  (cd "$mine/cwd" && TMPDIR="$mine/tmp" exec "$runner" wait >/dev/null 2>&1) &
-  runner_pid=$!
-  for _ in $(seq 1 100); do [[ -s $CREASE_SELFTEST_PID ]] && break; sleep 0.1; done
-  kill -"$signal" "$runner_pid" 2>/dev/null
-  wait "$runner_pid" 2>/dev/null
-  status=$? output=
-  expect "a run interrupted by $signal ends with status 130" 130
+  output=$(TMPDIR="$mine/tmp" nvim --clean --headless -l "$mine/interrupt.lua" "$runner" "$mine/cwd" "$CREASE_SELFTEST_PID" "$signal" 2>&1)
+  status=$?
+  expect "a run interrupted by $signal ends with status 130" 0 "exit 130, signal 0"
   check "its Neovim and the suite's own process are not left running" gone "$CREASE_SELFTEST_PID"
   check "its work directory is removed" no_work_dirs "$mine/tmp"
 done
