@@ -36,7 +36,7 @@ for tool in nvim bash dirname mktemp seq sleep grep sed awk head cp mkdir rm pgr
 done
 
 export CREASE_TEST_SUITES="$here/selftest"
-export CREASE_TEST_PLAIN="pass fail error empty syntax nobody twice prints callback late leave deadline returned spin spin_child spin_grandchild leave_grandchild after_grandchild skip skip_part breaks silenced silenced_short silenced_mods silent_raise silent_child own_dirs wait needs_bench child_noisy child_session child_session_said child_status child_left child_spin child_kept child_expected child_unfailing child_other own_kept health_said health_raised health_error"
+export CREASE_TEST_PLAIN="pass fail error empty syntax nobody twice prints callback late leave deadline returned spin spin_child spin_grandchild leave_grandchild after_grandchild skip skip_part breaks silenced silenced_short silenced_mods silent_raise silent_child own_dirs wait needs_bench child_noisy child_session child_session_said child_status child_left child_spin child_kept child_expected child_unfailing child_other own_kept health_said health_raised health_error real_fixtures wait_elsewhere spin_elsewhere"
 export CREASE_TEST_BENCH="b_plain b_write b_zread b_unknown b_server"
 unset CREASE_TEST_NO_SKIP CREASE_TEST_LIMIT
 ok=0 bad=0
@@ -123,7 +123,7 @@ expect "an error raised while the health check's report is waited for" 1 "ERROR:
 runner late
 expect "a failure due just after the last step" 1 "FAIL due just after the last step" "0 passed, 1 failed"
 runner leave
-expect "an error while Neovim quits" 1 "Neovim did not quit cleanly" "0 passed, 1 failed"
+expect "an error while Neovim quits" 1 "PASS a name that says QUIT" "Neovim did not quit cleanly" "0 passed, 1 failed"
 runner deadline
 expect "a suite past its own deadline" 1 "ERROR: not finished after 1 seconds, seen at " "0 passed, 1 failed"
 shaped() { grep -qE -- "$1" <<< "$output"; }
@@ -206,10 +206,13 @@ expect "a Neovim that exits with a status" 1 "Neovim exited with status 3" "0 pa
 CREASE_TEST_LIMIT=1 runner nobody
 expect "a file that hands over no body" 1 "no result written" "0 passed, 1 failed"
 CREASE_TEST_LIMIT=4 runner spin
-expect "a suite that never yields is killed" 1 "did not finish" "0 passed, 1 failed"
+expect "a suite that never yields is killed" 1 "PASS a name that says DONE" "did not finish" "0 passed, 1 failed"
 CREASE_TEST_LIMIT=4 CREASE_SELFTEST_PID="$mine/child.pid" runner spin_child
 expect "a suite killed with a process of its own running" 1 "did not finish" "0 passed, 1 failed"
 check "and that process is not left running" gone "$mine/child.pid"
+CREASE_TEST_LIMIT=4 CREASE_SELFTEST_PID="$mine/elsewhere_child.pid" runner spin_elsewhere
+expect "a suite killed with a process of its own that works in another directory" 1 "did not finish" "0 passed, 1 failed"
+check "nor is that process left running" gone "$mine/elsewhere_child.pid"
 CREASE_TEST_LIMIT=4 CREASE_SELFTEST_PID="$mine/grandchild.pid" runner spin_grandchild
 expect "a suite killed with a process running that one of its own started" 1 "did not finish" "0 passed, 1 failed"
 check "and that one is not left running either" gone "$mine/grandchild.pid"
@@ -285,6 +288,8 @@ runner needs_bench
 expect "a bench suite outside the bench" 1 "CREASE_FIXTURES is not set" "0 passed, 1 failed"
 CREASE_FIXTURES="$here/fixtures" runner needs_bench
 expect "even with fixtures named in the environment" 1 "CREASE_FIXTURES is not set" "0 passed, 1 failed"
+runner real_fixtures
+expect "a suite that names the repository's own fixtures itself" 1 "the suite would run in the repository's own fixtures" "0 passed, 1 failed"
 runner b_plain
 expect "a bench suite runs in a copy of the fixtures" 0 "1 passed, 0 failed, 0 skipped"
 runner b_write b_zread
@@ -325,9 +330,9 @@ check "and removes its directory" no_work_dirs "$mine/tmp"
 # how the runner ended: by its own word, by the signal, or not at all in
 # five seconds (it is ended by TERM then, which leaves nothing behind).
 cat > "$mine/interrupt.lua" <<'EOF'
-local runner, cwd, pids, signal = arg[1], arg[2], arg[3], arg[4]
+local runner, cwd, pids, signal, suite = arg[1], arg[2], arg[3], arg[4], arg[5]
 local ended
-local _, pid = vim.uv.spawn(runner, { args = { "wait" }, cwd = cwd }, function(code, by)
+local _, pid = vim.uv.spawn(runner, { args = { suite }, cwd = cwd }, function(code, by)
   ended = { code, by }
 end)
 local function over()
@@ -347,12 +352,22 @@ end
 EOF
 for signal in INT TERM HUP; do
   export CREASE_SELFTEST_PID="$mine/nvim.$signal.pid"
-  output=$(TMPDIR="$mine/tmp" nvim --clean --headless -l "$mine/interrupt.lua" "$runner" "$mine/cwd" "$CREASE_SELFTEST_PID" "$signal" 2>&1)
+  output=$(TMPDIR="$mine/tmp" nvim --clean --headless -l "$mine/interrupt.lua" "$runner" "$mine/cwd" "$CREASE_SELFTEST_PID" "$signal" wait 2>&1)
   status=$?
   expect "a run interrupted by $signal ends with status 130" 0 "exit 130, signal 0"
   check "its Neovim and the suite's own process are not left running" gone "$CREASE_SELFTEST_PID"
   check "its work directory is removed" no_work_dirs "$mine/tmp"
 done
+
+# Interrupted where the suite's Neovim and its process work in another
+# directory than the run's. What is left over is looked for by where it
+# works; these two are stopped as what the runner started.
+export CREASE_SELFTEST_PID="$mine/elsewhere.pid"
+output=$(TMPDIR="$mine/tmp" nvim --clean --headless -l "$mine/interrupt.lua" "$runner" "$mine/cwd" "$CREASE_SELFTEST_PID" TERM wait_elsewhere 2>&1)
+status=$?
+expect "a run interrupted while its Neovim works in another directory" 0 "exit 130, signal 0"
+check "leaves neither that Neovim nor the suite's own process running" gone "$CREASE_SELFTEST_PID"
+check "and removes its work directory" no_work_dirs "$mine/tmp"
 
 # and what the suite's own process started in its turn
 export CREASE_SELFTEST_PID="$mine/interrupted_grandchild.pid"
@@ -364,6 +379,16 @@ wait "$runner_pid" 2>/dev/null
 status=$? output=
 expect "a run interrupted while a process runs that a suite's own process started" 130
 check "does not leave that one running" gone "$CREASE_SELFTEST_PID"
+
+# a temporary directory of another name than the one asked for (a mktemp
+# of this script's stands in): the runner stops, and uses none of it
+mkdir -p "$mine/odd/bin" "$mine/odd/elsewhere"
+printf '#!/bin/sh\necho "%s"\n' "$mine/odd/elsewhere" > "$mine/odd/bin/mktemp"
+chmod +x "$mine/odd/bin/mktemp"
+PATH="$mine/odd/bin:$PATH" runner pass
+expect "a temporary directory of another name than was asked for" 2 "unexpected temporary directory"
+unused() { [[ -d $1 ]] && set -- "$1"/* && [[ ! -e $1 ]]; }
+check "which is there still, with nothing put in it" unused "$mine/odd/elsewhere"
 
 # no usable temporary directory: it stops, and removes nothing
 touch "$mine/cwd/still-here"
