@@ -29,7 +29,9 @@ import ...
 - **A cursor on the fold line.** `h`, `l`, `w`, `b`, `$` and the rest walk a
   closed fold as it is drawn, `x` and `r` edit on it, and stepping into the
   dots opens the fold.
-- **Searches visit.** `n` opens the fold its match is in, and the fold
+- **Searches unfold.** While a search is highlighted, every fold that hides
+  a match is open, and the window folds as it was at `:nohlsearch`. Where
+  nothing is highlighted, `n` opens the fold its match is in, and the fold
   closes again when the cursor leaves it.
 - **Closed folds are remembered** from one session to the next, by the text
   they hide and not by line number.
