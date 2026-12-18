@@ -173,7 +173,7 @@ require("crease").setup({
     toggle = ",d",
     caret = {
       w = false,            -- not mapped
-      ["<S-h>"] = "_",      -- a key that stands for another
+      ["<M-h>"] = "_",      -- a key that stands for another
       e = { cross = true }, -- a word motion that crosses over folds
     },
   },

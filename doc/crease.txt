@@ -968,7 +968,7 @@ Each can be given another key, several, or none: >lua
         toggle = ",d",            -- a key, a list of keys, or false
         caret = {
           w = false,              -- not mapped
-          ["<S-h>"] = "_",        -- a key that stands for another
+          ["<M-h>"] = "_",        -- a key that stands for another
           e = { cross = true },   -- a word motion that crosses over folds
         },
       },
