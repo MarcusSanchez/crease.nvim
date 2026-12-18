@@ -40,15 +40,17 @@ import ...
   fold shows, and jumps to it with the fold closed.
 
 The keys are Vim's own: `za`, `zc`, `zA`, `zC`, and the motions you already
-use. Off a closed fold each of them is the key itself.
+use. Off a closed fold each motion is the key itself.
 
 ## Requirements
 
 - Neovim 0.11 or newer
 - A language server that gives folding ranges, for the files it is to fold
   (gopls, rust-analyzer, lua_ls, clangd and most others do). A file without
-  one is folded by its treesitter parser, or by its indentation. Python
-  is folded by region from its parser, whatever server is attached.
+  one is folded by its treesitter parser, or by its indentation: there the
+  fold keys are Vim's own, with no regions to choose between, and import
+  blocks are not closed. Python is folded by region from its parser,
+  whatever server is attached.
 - Optional: [flash.nvim](https://github.com/folke/flash.nvim)
 
 ## Installation
@@ -141,7 +143,8 @@ Nothing new to learn. After `setup()`:
   close.
 - `h` `l` `<Left>` `<Right>` `<BS>` `<Space>` `0` `^` `_` `<Bar>` `$`
   `<Home>` `<End>` `w` `b` `e` `ge` `W` `B` `E` `gE` walk a closed fold as
-  it is drawn. Stepping onto the dots opens the fold.
+  it is drawn. Stepping onto the dots opens the fold, and so does `$` on a
+  fold line that ends in what the fold hides (its `}`, its `end`).
 - `x` `X` `r` change the character the cursor shows on, with the fold
   closed. `.` repeats.
 - `v` opens the fold to select, and closes it again afterwards. So does
@@ -194,6 +197,9 @@ is followed whoever mapped its key.
 vim.b.crease_disable = true -- this buffer, in any window
 vim.w.crease_disable = true -- this window, whatever it shows
 ```
+
+A mark is read when a file is shown in the window: for a file that is open
+already, `:edit` after it.
 
 A window that folds a way chosen for it (diff mode, a modeline, a
 `:setlocal`) is left alone without being told.

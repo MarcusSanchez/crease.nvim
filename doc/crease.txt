@@ -502,8 +502,9 @@ knows them for a few:
   counted. Where nothing is said of a filetype these are as in C: a comment
   from `//`, a string between two `"` or two backticks, and `'` around a
   single character. Built in besides: Lua (`--`, and strings in `'` too),
-  the shells, Python, YAML, TOML and Nix (`#`), JavaScript and TypeScript
-  (strings in `'` too).
+  the shells, Python, YAML and TOML (`#`, and strings in `'` too), Nix
+  (`#`), JavaScript and TypeScript (strings in `'` too), and Markdown (no
+  comment, and no string but a span between backticks).
 
 `languages` adds a language to these, or says one of them anew, by
 filetype: >lua
@@ -715,7 +716,8 @@ caret is on that place.
 `h`, `l`, the arrows, Backspace and Space step along the fold line a
 character at a time, and go on to the next line where 'whichwrap' lets them.
 `0`, `^`, `_`, `|`, `$`, Home and End go to a place of the fold line; `|`
-counts its columns as it is drawn. Any other key is taken for a word motion
+counts its columns as it is drawn, and `$` and End open a fold whose line
+ends in it (in its `}`, its `end`). Any other key is taken for a word motion
 (`w`, `W`, `ge`). A key is given as it is typed, or by its name.
 
 A key of Vim's own that moves the cursor within the caret's fold takes the
@@ -1091,6 +1093,9 @@ The caret ~
   what is typed before the line's last character.
 - In Visual mode nothing is mapped: `l` and `w` onto a closed fold do not
   open it, `hor` being out of 'foldopen'.
+- 'foldopen' is one option for every window: in a window the plugin does
+  not fold, a sideways motion that is no key of the caret's (`f`, `t`, `;`)
+  does not open a closed fold either.
 
 Searches ~
 
