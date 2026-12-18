@@ -1094,8 +1094,8 @@ The caret ~
 - In Visual mode nothing is mapped: `l` and `w` onto a closed fold do not
   open it, `hor` being out of 'foldopen'.
 - 'foldopen' is one option for every window: in a window the plugin does
-  not fold, a sideways motion that is no key of the caret's (`f`, `t`, `;`)
-  does not open a closed fold either.
+  not fold, `f`, `t` and `;` do not open a closed fold either, nor does a
+  word motion that lands in one from outside it.
 
 Searches ~
 
