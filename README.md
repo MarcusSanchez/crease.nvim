@@ -2,6 +2,8 @@
 
 Folds that read like the code they hide.
 
+![A Go file folded and unfolded with the cursor moving along the fold lines](https://github.com/MarcusSanchez/crease.nvim/raw/assets/demo.gif)
+
 A closed fold is drawn as the line of code it would be, in the colours it
 has when open, with what closes it inside the fold:
 
