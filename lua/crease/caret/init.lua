@@ -7,10 +7,11 @@
 -- the real cursor is placed on the buffer position that character stands
 -- for (the fold's last line for `Result`), so hover, diagnostics and
 -- go-to-definition act on what the caret is on. Stepping onto the ` ... `
--- opens the fold where the hidden text begins; Vim's own word motions
--- across it open the fold and go on into the text, as JetBrains' do,
--- while a motion that says so skips over it. The caret is drawn by the
--- fold line (crease.line); Vim's own cursor stays in the first column.
+-- opens the fold where the hidden text begins (where it ends, stepped
+-- onto from the right); Vim's own word motions across it open the fold
+-- and go on into the text, as JetBrains' do, while a motion that says so
+-- skips over it. The caret is drawn by the fold line (crease.line); Vim's
+-- own cursor stays in the first column.
 --
 -- Each part of it is a file, and asks only for those before it: what is
 -- asked of a fold line's cells (crease.caret.cells), the copy of the

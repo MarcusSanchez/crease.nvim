@@ -53,8 +53,8 @@ function M.open(lib, here)
         end
         return table.concat(out, " ")
       end
-      -- who has each line two folds share, where it is not the fold that
-      -- ends there
+      -- who has each line two folds share, where a fold key has claimed
+      -- it: the fold that starts there (`start`) or ends there (`end`)
       function Holders()
         local st, out = require("crease.ranges.state").states[vim.api.nvim_get_current_buf()], {}
         for row, who in pairs(st and st.owners or {}) do

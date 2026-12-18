@@ -6,7 +6,8 @@
 local M = {}
 
 --- How long after the last change the regions of a syntax tree are read
---- again, in milliseconds, where they fold a file with no server.
+--- again, in milliseconds, where they fold a file by themselves, a server
+--- or none.
 M.pause = 120
 
 local api = vim.api

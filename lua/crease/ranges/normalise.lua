@@ -55,6 +55,8 @@ M.resolve, M.shallow, M.levels = levels.resolve, levels.shallow, levels.levels
 ---@field whole true? it ran through its closer as it was given (a syntax tree's node): not grown
 ---@field fresh true? Vim has not been shown this range's fold yet
 ---@field head string? its first line's text when the server named it: what it is known by if the file is read again
+---@field tail string? its last line's text then: the range stands while both lines read as they did
+---@field joined true? a fold made of a run of a chain's branches (crease.fold.make): no range a server gave
 
 --- What the lines of the answer being normalised have been found to hold.
 --- A line lies in every range around it, and each range asks the same

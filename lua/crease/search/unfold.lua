@@ -375,8 +375,9 @@ local function put_back(s, shut)
   return held
 end
 
---- The search is over for a window: it is folded as it was. The folds
---- the cursor is in are the visit's from here: closed as it leaves them.
+--- The search is over for a window: it is folded as it was. With the
+--- visit on, the folds the cursor is in are its from here: closed as it
+--- leaves them.
 local function over(win, s)
   showing[win] = nil
   if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == s.buf then

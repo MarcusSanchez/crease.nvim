@@ -1,9 +1,9 @@
--- Searches and folds: a search opens a fold only while the cursor is in
--- it (crease.search.visit), and while its matches are highlighted every
--- closed fold that hides one is open (crease.search.unfold). What the
--- rest of the plugin and its users ask of either is asked here, and so
--- are the cut of a pattern being typed and what the command that lists
--- a search's lines calls.
+-- Searches and folds: a search's visit opens the fold it lands in only
+-- while the cursor is in it (crease.search.visit), and while its matches
+-- are highlighted every closed fold that hides one is open
+-- (crease.search.unfold). What the rest of the plugin and its users ask of
+-- either is asked here, and so are the cut of a pattern being typed and
+-- what the command that lists a search's lines calls.
 local M = {}
 
 local matches = require("crease.search.matches")

@@ -1,5 +1,6 @@
--- The fold expression: a line's fold level from the server's folds where
--- a server has answered, from treesitter's fold queries where there is a
+-- The fold expression: a line's fold level from the ranges kept for the
+-- buffer (a server's answer, or the regions that fold its language by
+-- themselves), else from treesitter's fold queries where there is a
 -- parser, from indentation where there is neither.
 local M = {}
 
@@ -33,9 +34,10 @@ local function treesitter_folds(buf)
   return known
 end
 
---- Where a buffer's folds come from: a server's ranges where one has
---- answered, else treesitter's fold query, else indentation, as far as
---- the `sources` option allows.
+--- Where a buffer's folds come from: the ranges kept for it ("server": a
+--- server's answer, or the regions that fold its language by themselves),
+--- else treesitter's fold query, else indentation, as far as the
+--- `sources` option allows.
 ---@return "server"|"treesitter"|"indent"|"none"
 local function source(buf)
   local st = states[buf]

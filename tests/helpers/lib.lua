@@ -55,6 +55,8 @@ end
 ---@class tests.Child
 ---@field lua fun(code: string, ...): any run Lua in it, with the arguments as `...`; what the code returns
 ---@field messages fun(): string what it has to say for itself: `:messages`
+---@field typed fun(keys: string) type keys into it; it returns when they have been run
+---@field forget fun(errors?: string[]) forget what it has said so far; a line that reads as an error and matches none of `errors` is raised
 ---@field stop fun(failing?: table<string, string>): integer quit it; its exit status. `failing`: what the plugin in it is expected to catch an error in as it leaves, each with a piece of the error's text
 
 local children = {} ---@type tests.Child[]

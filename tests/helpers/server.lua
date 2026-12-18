@@ -6,7 +6,8 @@
 --
 -- Where it could not be like a real server, it says so:
 --  - Nothing it answers arrives inside the call that asked, `initialize`
---    included: a real server is another process. So a buffer's LspAttach
+--    included (but `shutdown`: on the way out there is no later): a real
+--    server is another process. So a buffer's LspAttach
 --    comes after the code that started the server has returned.
 --  - A held answer is for the request as it stood when it arrived. If the
 --    request has been cancelled since, the answer is the error a server
@@ -26,7 +27,7 @@ local M = {}
 ---@field capabilities table what `initialize` answers with (a copy: changing it later changes nothing)
 ---@field ranges lsp.FoldingRange[]|vim.NIL what a folding request is answered with: the value this field had when the request arrived. `vim.NIL` is the server answering null.
 ---@field error table? answer folding requests with this error instead (`{ code = ..., message = ... }`)
----@field held boolean hold every answer until it is released, `initialize`'s too
+---@field held boolean hold every answer until it is released, `initialize`'s too (not `shutdown`'s)
 ---@field requests tests.Request[] the requests received, oldest first (not `initialize` or `shutdown`)
 ---@field notifications { method: string, params: table }[] the notifications received, oldest first
 ---@field waiting integer how many answers are being held

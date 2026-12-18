@@ -6,7 +6,7 @@
 ---@param buf integer
 ---@param first integer
 ---@param last integer
----@param built table[] `{ text, group, lnum?, col?, raw? }`
+---@param built table[] `{ text, group, lnum?, col?, raw?, groups? }` (crease.line.Chunk)
 ---@return string[]
 return function(buf, first, last, built)
   local wrong = {}

@@ -6,7 +6,9 @@
 -- if/else chain), from treesitter's fold queries until then or where no server
 -- folds (or a server answers with none), and from indentation in files
 -- with no parser. Treesitter also supplements servers that are thin: JSX
--- elements, Gleam's blocks, C's `#include` runs and `#ifdef` regions.
+-- elements, Gleam's blocks, C's `#include` runs and `#ifdef` regions. A
+-- language whose own regions fold a file by themselves (Python) is folded
+-- by those alone, a server or none.
 --
 -- Server ranges are normalised first (crease.ranges.normalise): a fold takes its
 -- closing bracket, a wrapped head and its body get folds of their own, and
@@ -47,8 +49,9 @@ M.normalise, M.resolve, M.levels = normalise.normalise, normalise.resolve, norma
 M.foldexpr, M.fold, M.toggle, M.is_leftover = expr.foldexpr, making.fold, commands.toggle, settling.is_leftover
 M.close, M.toggle_all, M.close_all = commands.close, commands.toggle_all, commands.close_all
 
---- The buffer's normalised server ranges, 1-based `{ start, stop }` pairs
---- (for tests and :lua inspection); nil without server folds.
+--- The buffer's normalised ranges (a server's, or the syntax tree's where
+--- its regions fold a file by themselves), 1-based `{ start, stop }` pairs
+--- (for tests and :lua inspection); nil where the buffer has none.
 function M.ranges(buf)
   local st = state_of(buf)
   if not (st and st.levels) then -- (ranges kept while someone types fold nothing yet)
@@ -65,8 +68,8 @@ function M.ranges(buf)
   )
 end
 
---- The server's fold kind ("imports", "comment", "region") for the fold
---- spanning exactly these 1-based lines, if it has one.
+--- The fold kind ("imports", "comment", "region") a server or the syntax
+--- tree gave the fold spanning exactly these 1-based lines, if it has one.
 function M.kind(buf, start, stop)
   local st = state_of(buf)
   if not (st and st.levels) then
@@ -79,7 +82,8 @@ function M.kind(buf, start, stop)
   end
 end
 
---- Whether the buffer's folds come from its language server.
+--- Whether the buffer's folds are by region: its language server's, or
+--- its syntax tree's where those fold a file by themselves.
 function M.has(buf)
   local st = state_of(buf)
   return st ~= nil and st.levels ~= nil

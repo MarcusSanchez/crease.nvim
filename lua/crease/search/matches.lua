@@ -84,7 +84,6 @@ end
 --- pattern highlighted, as Vim's own search finds them: `:global` with
 --- no pattern is the last one used, with its case and its magic as Vim
 --- has them (after `*` no 'smartcase', after `:s` the substitute's).
----@return integer[]
 ---@return integer[]? none where they are more than `search.limit`
 local function matches(pat)
   local limit = config.options.search.limit

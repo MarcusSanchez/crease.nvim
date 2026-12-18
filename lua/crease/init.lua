@@ -1,8 +1,8 @@
 -- Folds that read like the code they hide: a closed fold is drawn as a
 -- line of code, the folds are the language server's, a caret walks the
--- fold line, a search opens a fold only while the cursor is in it, and
--- what is closed is closed again the next time. Nothing happens until
--- setup() is called. What users may call is listed in the help
+-- fold line, a search opens the folds over its matches and closes them
+-- again, and what is closed is closed again the next time. Nothing happens
+-- until setup() is called. What users may call is listed in the help
 -- (|crease-functions|); every other function is the plugin's own.
 --
 -- How the source is put together. Each part is one thing, a file or a

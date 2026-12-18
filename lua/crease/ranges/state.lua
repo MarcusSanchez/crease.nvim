@@ -1,6 +1,7 @@
--- What is held for each buffer a server folds: its folds as the server
--- gave them, normalised; who has each line two of them share; the fold
--- levels worked out from both.
+-- What is held for each buffer folded by region (a server's, or its own
+-- where they fold it alone): its folds as they were given, normalised;
+-- who has each line two of them share; the fold levels worked out from
+-- both.
 local M = {}
 
 local api = vim.api
@@ -18,7 +19,7 @@ local normalise = require("crease.ranges.normalise")
 ---@field answers table<integer, lsp.FoldingRange[]> each server's last answer, by client id, as far as usable; moved with the lines since
 ---@field edits integer how many changes the text has seen: an answer asked for before the last one is for another text
 ---@field asking table<integer, integer>? by client id, the text (as `edits` counts them) a server is about to be asked about again
----@field added { tick: integer, lang: string, spec: table, ranges: lsp.FoldingRange[] }? what the syntax tree adds to the servers' folds, for the text it was read from
+---@field added { tick: integer, lang: string, spec: crease.Supplement?, ranges: lsp.FoldingRange[] }? what the syntax tree adds to the servers' folds, for the text it was read from
 
 local states = {} ---@type table<integer, crease.State>
 

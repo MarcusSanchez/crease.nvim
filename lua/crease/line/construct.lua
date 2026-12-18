@@ -348,7 +348,7 @@ end
 --- coloured like the opener it pairs with on the line before the dots:
 --- dim when that opener is one the fold hides behind. What is no bracket
 --- (a word that closes a block, a string's quotes, a directive, a fence)
---- reads as it does on its own line. Each is marked as the end of what
+--- reads as it does on its own line, and is marked as the end of what
 --- the fold hides, whatever its colour. A bracket keeps what is drawn
 --- under it where it stands (a diagnostic's underline), and takes none
 --- from the opener.
