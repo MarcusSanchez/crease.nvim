@@ -11,11 +11,11 @@ lib.suite({ server = "lua_ls", dir = "lua", file = "main.lua", timeout = 90000 }
   t.check("the project is the server's root", t.client.root_dir, vim.fn.getcwd())
   t.check("the server says it folds", t.client:supports_method("textDocument/foldingRange"), true)
   local ranges = t.request("textDocument/foldingRange", { textDocument = vim.lsp.util.make_text_document_params(0) })
-  -- a function stops a line short of its `end`, a branch a line short of
-  -- the `elseif`, `else` or `end` that ends it, a table of its brace;
-  -- the wrapped parameters at rows 41..44 have no range of their own
+  -- Functions and tables stop before their closing line. Each branch
+  -- stops before the next `elseif`, `else` or `end`. The parameters
+  -- of M.handler (41..44) have no separate range.
   t.check(
-    "lua-language-server folds main.lua as 3.18 did",
+    "lua-language-server returns the expected folding ranges for main.lua",
     lib.answer(ranges),
     "7..9 comment, 11..16 region, 13..15 region, 19..26 region, 20..21 region, 22..23 region, 24..25 region, "
       .. "29..38 region, 30..31 region, 33..34 region, 36..37 region, 41..52 region, 49..51 region"

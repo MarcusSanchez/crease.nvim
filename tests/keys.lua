@@ -161,7 +161,7 @@ lib.run(function(t)
   check("the health check says which, and what holds each", {
     health:find("`zc` is left alone: it is mine", 1, true) ~= nil,
     health:find("`<Space>` is left alone: it is the leader key", 1, true) ~= nil,
-    health:find("Every default key", 1, true),
+    health:find("No key conflicts", 1, true),
   }, { true, true, nil })
   -- (a key somebody's mapping holds is a warning: the caret cannot be
   -- walked with it. The leader is nobody's default: said, and no warning.)
@@ -463,15 +463,17 @@ lib.run(function(t)
       end, lines)
     )
   end
-  check("the health check says whose the default keys are: all, the fold keys alone, none", {
+  check("the health check distinguishes conflicts from mappings disabled or replaced by the user", {
     said(),
+    said({ keys = { close = ",c", caret = { w = false } } }),
     said({ keys = { caret = false } }),
     said({ caret = { enabled = false } }),
     said({ keys = false }),
   }, {
-    { "Every default key is the plugin's" },
-    { "The default fold keys are the plugin's; the caret's keys are not mapped" },
-    { "The default fold keys are the plugin's; the caret's keys are not mapped" },
+    { "No key conflicts at setup" },
+    { "No key conflicts at setup" },
+    { "No key conflicts at setup. Caret mappings are disabled." },
+    { "No key conflicts at setup. Caret mappings are disabled." },
     { "No key is mapped (`keys = false`)" },
   })
   local function refused(opts)

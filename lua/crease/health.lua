@@ -76,28 +76,33 @@ end
 --- and whether it is in it again.
 local function foldopen_option(opts)
   local foldopen = vim.opt.foldopen:get()
+  local all = vim.list_contains(foldopen, "all")
+  local function remove(item)
+    local command = all and "set foldopen-=all" or "set"
+    return ("Run `%s foldopen-=%s`"):format(command, item)
+  end
   if not opts.search.visit then
-    vim.health.info("`search.visit` is off: a search opens folds as 'foldopen' says")
-  elseif vim.list_contains(foldopen, "search") or vim.list_contains(foldopen, "all") then
+    vim.health.info("`search.visit` is off. 'foldopen' controls whether a search opens its destination fold.")
+  elseif vim.list_contains(foldopen, "search") or all then
     vim.health.warn(
       ("'foldopen' has `%s` again%s: a search opens the folds it lands in for good"):format(
-        vim.list_contains(foldopen, "search") and "search" or "all",
+        all and "all" or "search",
         last_set("foldopen")
       ),
-      { "Take it out: `set foldopen-=search`", "Or leave searches to Vim: `search.visit = false`" }
+      { remove("search"), "Or disable search visits with `search.visit = false`" }
     )
   else
-    vim.health.ok("'foldopen' has no `search`: the folds a search opens are closed again afterwards")
+    vim.health.ok("'foldopen' has no `search`. Unedited folds close when the visit or the highlighting ends.")
   end
   if not opts.caret.enabled then
-    vim.health.info("`caret.enabled` is off: there is no caret, and 'foldopen' keeps its `hor`")
-  elseif vim.list_contains(foldopen, "hor") or vim.list_contains(foldopen, "all") then
+    vim.health.info("`caret.enabled` is off. 'foldopen' controls horizontal motions.")
+  elseif vim.list_contains(foldopen, "hor") or all then
     vim.health.warn(
       ("'foldopen' has `%s` again%s: Vim's own sideways motions (`f`, `t`, `;`) open the fold the caret walks"):format(
-        vim.list_contains(foldopen, "hor") and "hor" or "all",
+        all and "all" or "hor",
         last_set("foldopen")
       ),
-      { "Take it out: `set foldopen-=hor`", "Or do without the caret: `caret.enabled = false`" }
+      { remove("hor"), "Or disable the caret with `caret.enabled = false`" }
     )
   else
     vim.health.ok("'foldopen' has no `hor`: Vim's sideways motions do not open the fold the caret walks")
@@ -177,9 +182,9 @@ local function keys(config)
     vim.health.ok("No key is mapped (`keys = false`)")
   elseif #mapped.left_alone == 0 then
     if config.options.keys.caret and config.options.caret.enabled then
-      vim.health.ok("Every default key is the plugin's")
+      vim.health.ok("No key conflicts at setup")
     else
-      vim.health.ok("The default fold keys are the plugin's; the caret's keys are not mapped")
+      vim.health.ok("No key conflicts at setup. Caret mappings are disabled.")
     end
   end
   for _, left in ipairs(mapped.left_alone) do
@@ -298,7 +303,7 @@ local function way_of_folding(win, buf, config)
 end
 
 --- Where the folds of a window come from whose folds are the plugin's.
-local function folds_from(buf, st, clients)
+local function folds_from(buf, st, clients, sources)
   local from = require("crease.ranges.expr").source(buf)
   if from == "server" then
     local names = {}
@@ -321,12 +326,13 @@ local function folds_from(buf, st, clients)
     end
   elseif from == "treesitter" then
     vim.health.ok("Its folds are treesitter's: no language server has given it any")
-  elseif from == "indent" then
-    vim.health.ok(
-      "Its folds are by indentation: no language server has given it any, and there is no parser with a fold query"
-    )
   else
-    vim.health.info("It has no folds: no language server has given it any, and `sources` allows nothing else")
+    local reason = sources.treesitter and "No parser with a folds query is available." or "`sources.treesitter` is off."
+    if from == "indent" then
+      vim.health.ok("Its folds are by indentation. " .. reason)
+    else
+      vim.health.info("It has no folds. " .. reason .. " `sources.indent` is off.")
+    end
   end
 end
 
@@ -356,7 +362,7 @@ local function parser(filetype)
     vim.health.ok(("There is a treesitter parser for it (`%s`)"):format(lang))
   elseif filetype ~= "" then
     vim.health.info(
-      ("There is no treesitter parser for `%s`: without a server its folds are by indentation%s"):format(
+      ("There is no treesitter parser for `%s`%s"):format(
         filetype,
         require("crease.languages").supplement(lang, filetype)
             and ", and nothing is added to a server's folds (|crease-languages|)"
@@ -416,7 +422,7 @@ local function window(config)
   local st = require("crease.ranges.state").states[buf]
   local clients = vim.lsp.get_clients({ bufnr = buf })
   if standing == "ours" or asks then
-    folds_from(buf, st, clients)
+    folds_from(buf, st, clients, config.options.sources)
   end
   servers(buf, st, clients, config)
   parser(filetype)

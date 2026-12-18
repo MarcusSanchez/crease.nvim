@@ -29,10 +29,8 @@ import ...
 - **A cursor on the fold line.** `h`, `l`, `w`, `b`, `$` and the rest walk a
   closed fold as it is drawn, `x` and `r` edit on it, and stepping into the
   dots opens the fold.
-- **Searches unfold.** While a search is highlighted, every fold that hides
-  a match is open, and the window folds as it was at `:nohlsearch`. Where
-  nothing is highlighted, `n` opens the fold its match is in, and the fold
-  closes again when the cursor leaves it.
+- **Searches reveal matches.** Highlighting opens folds that hide matches.
+  Without highlighting, `n` opens the fold you land in until you leave it.
 - **Closed folds are remembered** from one session to the next, by the text
   they hide and not by line number.
 - **Import blocks close** when a file opens.
@@ -45,12 +43,12 @@ use. Off a closed fold each motion is the key itself.
 ## Requirements
 
 - Neovim 0.11 or newer
-- A language server that gives folding ranges, for the files it is to fold
-  (gopls, rust-analyzer, lua_ls, clangd and most others do). A file without
-  one is folded by its treesitter parser, or by its indentation: there the
-  fold keys are Vim's own, with no regions to choose between, and import
-  blocks are not closed. Python is folded by region from its parser,
-  whatever server is attached.
+- For region folding, use a language server that supplies folding ranges,
+  such as gopls, rust-analyzer, lua_ls or clangd. By default, Python uses
+  regions from its treesitter parser when available, even with a server.
+- Without regions, Crease falls back to a treesitter folds query, then
+  indentation. In these modes the fold keys use Vim's usual behaviour
+  and Crease leaves import blocks alone.
 - Optional: [flash.nvim](https://github.com/folke/flash.nvim)
 
 ## Installation
@@ -108,9 +106,8 @@ require("crease").setup({
   -- word motion crosses over a fold's dots where it would open the fold;
   -- whether a window made at the cursor (a hover) is moved to it
   caret = { enabled = true, hide_cursor = true, cross = false, floats = true },
-  -- while a search's matches are highlighted every fold that hides one
-  -- is open; where none are, the fold it lands in while the cursor is in
-  -- it; a pattern on more lines than the limit unfolds nothing
+  -- Reveal highlighted matches up to the matching-line limit.
+  -- Above it, visit only the match the cursor lands on.
   search = { visit = true, unfold = true, limit = 1000 },
   -- the keys mapped, in Normal mode; false for none, or for any one
   keys = {
@@ -149,15 +146,20 @@ Nothing new to learn. After `setup()`:
   closed. `.` repeats.
 - `v` opens the fold to select, and closes it again afterwards. So does
   Insert mode. The line you are on stays where it is on the screen.
-- `n` `N` `*` `#` `/` `?` are not mapped, and are followed. While a
-  search's matches are highlighted ('hlsearch'), every closed fold that
-  hides one is open, as the search is typed too ('incsearch'), and the
-  window folds as it was at `:nohlsearch`.
-  Where nothing is highlighted, a search opens the fold it lands in for
-  as long as the cursor stays there.
+- `n` `N` `*` `#` `/` `?` keep their existing mappings. With `hlsearch`
+  enabled, Crease opens folds that hide matches. Enable `incsearch` too
+  to see them as you type. Run `:nohlsearch` to close folds opened for
+  the search. The fold under the cursor stays open until you leave it.
+  Folds you edited or opened by hand stay open.
 
-A default key that is mapped already when `setup()` runs is left to what
-holds it.
+Without highlighting, Crease opens the folds needed to visit the current
+match. The same applies when a search exceeds `search.limit` (1,000 matching
+lines by default). Set it to `0` to remove the line limit. See
+`:help crease-search`.
+
+By default, `setup()` leaves existing global mappings and leader keys
+alone. Buffer-local mappings take precedence in their buffers. To override
+an existing global mapping, name the key explicitly in `keys`.
 
 ## Recipes
 
@@ -198,8 +200,8 @@ vim.b.crease_disable = true -- this buffer, in any window
 vim.w.crease_disable = true -- this window, whatever it shows
 ```
 
-A mark is read when a file is shown in the window: for a file that is open
-already, `:edit` after it.
+Crease checks these flags when a file is shown in the window. If the file
+is already open, save any changes and run `:edit` to apply the flag.
 
 A window that folds a way chosen for it (diff mode, a modeline, a
 `:setlocal`) is left alone without being told.

@@ -75,13 +75,13 @@ lib.run(function(t)
   check("with nothing given, every option is at its default", says(report(), "Every option is at its default"), "ok")
   crease.setup({ search = { visit = true }, languages = {} })
   check(
-    "an option given as its default has it is not listed",
+    "an option set to its default is omitted from the report",
     all(report(), { "Every option is at its default", "search.visit" }),
     { "ok", "not said" }
   )
   crease.setup({ caret = {}, keys = { caret = {} }, languages = {} })
   check(
-    "nor is a table given empty: it changes nothing",
+    "empty option tables leave the defaults in place",
     all(report(), { "Every option is at its default", "`caret = ", "`keys.caret" }),
     { "ok", "not said", "not said" }
   )
@@ -146,10 +146,16 @@ lib.run(function(t)
   check("and so is `hor`", all(report(), texts), { "ok", "not said", "not said", "warning" })
   vim.opt.foldopen:remove("hor")
   vim.o.foldopen = "all"
+  local all_open = report()
   check(
-    "`all` is both",
-    all(report(), { "'foldopen' has `all` again", "'foldopen' has no `search`", "'foldopen' has no `hor`" }),
+    "`all` enables both search and horizontal motions",
+    all(all_open, { "'foldopen' has `all` again", "'foldopen' has no `search`", "'foldopen' has no `hor`" }),
     { "warning", "not said", "not said" }
+  )
+  check(
+    "both suggested commands remove `all` from 'foldopen'",
+    all(all_open, { "set foldopen-=all foldopen-=search", "set foldopen-=all foldopen-=hor" }),
+    { "said", "said" }
   )
   vim.cmd("set foldopen&")
   crease.setup({ search = { visit = false }, caret = { enabled = false } })
@@ -271,6 +277,17 @@ lib.run(function(t)
     }),
     { "ok", "ok", "said", "ok", "ok" }
   )
+  crease.setup({ sources = { treesitter = false } })
+  check(
+    "a disabled folding source and an installed parser can coexist",
+    all(report(), {
+      "Its folds are by indentation",
+      "`sources.treesitter` is off",
+      "There is a treesitter parser for it (`lua`)",
+      "No parser with a folds query is available",
+    }),
+    { "ok", "ok", "ok", "not said" }
+  )
   -- (a language whose regions fold a file by themselves, as Python's
   -- do: Lua told so here, its parser being at hand)
   crease.setup({ languages = { lua = { treesitter = { alone = true, nodes = "(function_declaration) @e" } } } })
@@ -315,13 +332,13 @@ lib.run(function(t)
   crease.setup({ sources = { treesitter = false, indent = false } })
   file("d.txt")
   check(
-    "with nothing but servers allowed and none there: no folds, and why",
-    says(report(), "It has no folds: no language server has given it any, and `sources` allows nothing else"),
-    "said"
+    "without an enabled fallback the report does not promise indentation folds",
+    all(report(), { "It has no folds", "`sources.indent` is off", "Its folds are by indentation", "without a server" }),
+    { "said", "said", "not said", "not said" }
   )
   crease.setup({ sources = { lsp = false } })
   check(
-    "with servers switched off, that",
+    "when server folding is disabled, the report explains why no server was asked",
     all(report(), { "`sources.lsp` is off", "No language server is attached" }),
     {
       "said",
@@ -332,12 +349,9 @@ lib.run(function(t)
   file("e.txt")
   vim.bo.filetype = "nolang"
   check(
-    "a language given something from its syntax tree, with no parser: nothing is added",
-    says(
-      report(),
-      "There is no treesitter parser for `nolang`: without a server its folds are by indentation, and nothing is added"
-    ),
-    "said"
+    "without a parser the plugin cannot supplement the server's folds",
+    all(report(), { "There is no treesitter parser for `nolang`", "nothing is added to a server's folds" }),
+    { "said", "said" }
   )
 
   -- windows that do not fold the plugin's way

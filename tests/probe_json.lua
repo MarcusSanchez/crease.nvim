@@ -10,9 +10,10 @@ lib.suite({ server = "jsonls", dir = "json", file = "data.json", timeout = 90000
   t.check("the file is in the run's copy of the fixtures", vim.startswith(file, t.fixtures .. "/"), true)
   t.check("the server says it folds", t.client:supports_method("textDocument/foldingRange"), true)
   local ranges = t.request("textDocument/foldingRange", { textDocument = vim.lsp.util.make_text_document_params(0) })
-  -- every object and array, a line short of its closing bracket
+  -- Each object and array stops before its closing brace or bracket.
+  -- The two objects in list have their own ranges inside the array.
   t.check(
-    "the json server folds data.json as it did",
+    "vscode-json-language-server returns the expected folding ranges for data.json",
     lib.answer(ranges),
     "0..16 object, 2..7 object, 4..6 array, 9..15 array, 10..11 object, 13..14 object"
   )

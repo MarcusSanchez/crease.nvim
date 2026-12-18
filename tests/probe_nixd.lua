@@ -9,11 +9,11 @@ lib.suite({ server = "nixd", dir = "nix", file = "pkgs.nix", timeout = 90000 }, 
   t.check("the file is in the run's copy of the fixtures", vim.startswith(file, t.fixtures .. "/"), true)
   t.check("the server says it folds", t.client:supports_method("textDocument/foldingRange"), true)
   local ranges = t.request("textDocument/foldingRange", { textDocument = vim.lsp.util.make_text_document_params(0) })
-  -- every range ends on its closer's line, not a line short of it. The
-  -- lambda at rows 7..28 and the `let` under it at 8..28 end together;
-  -- the bindings at 9..23 begin on the row their first one does, 9..11
+  -- Ranges include the closing line. The outputs lambda (7..28) and
+  -- its `let` (8..28) end together. The bindings (9..23) start on the
+  -- same row as the first binding (9..11).
   t.check(
-    "nixd folds pkgs.nix as nixd 2.9 did",
+    "nixd returns the expected folding ranges for pkgs.nix",
     lib.answer(ranges),
     "0..29 region, 3..5 region, 7..28 region, 8..28 region, 9..11 region, 9..23 region, 12..15 region, "
       .. "16..19 region, 20..23 region, 21..23 region, 25..28 region"

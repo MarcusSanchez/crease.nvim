@@ -1,13 +1,11 @@
 *crease.txt*	Folds that read like the code they hide
 
                                                                       *crease*
-A closed fold is drawn as the code it hides would read on one line, in the
-colours it has when open: `func main() { ... }`. The folds are the language
-server's, each closed with the line that ends it. A cursor of the plugin's,
-the caret, walks the fold line as it is drawn and edits on it. While a
-search is highlighted the folds that hide its matches are open; with no
-highlighting, a search opens a fold only while the cursor is in it. What is
-closed in a file is closed again the next time the file is opened.
+A closed fold shows the code on one line, in its usual colours, as in
+`func main() { ... }`. The caret lets you move along that line and edit
+the visible text. Searches can open folds to show highlighted matches or
+just the match under the cursor. Crease remembers which folds you closed
+when you reopen a file.
 
 ==============================================================================
 CONTENTS                                                     *crease-contents*
@@ -105,10 +103,8 @@ Every option is optional. The defaults: >lua
       caret = {
         enabled = true, hide_cursor = true, cross = false, floats = true,
       },
-      -- while a search's matches are highlighted every closed fold that
-      -- hides one is open; where none are, a search opens the fold it
-      -- lands in only for as long as the cursor stays in it; a pattern
-      -- on more lines than the limit unfolds nothing (|crease-search|)
+      -- Reveal highlighted matches up to the matching-line limit.
+      -- Above it, visit only the current match (|crease-search|).
       search = { visit = true, unfold = true, limit = 1000 },
       -- the keys mapped, in Normal mode: Vim's fold keys to the commands
       -- that choose a region, and the caret's keys on a fold line; false
@@ -137,20 +133,21 @@ A name that is no option, or a value of the wrong kind, is an error, and
 setup() then changes nothing. `options` also takes true or false, for all
 of its switches at once.
 
-`sources` says where a file's folds may come from. A file has the folds of
-its language server, where one that gives folding ranges is attached; else
-treesitter's, where the file has a parser with fold queries; else those of
-its indentation. With `sources.lsp` off no server is asked, with
-`sources.treesitter` off a parser's folds are passed over, and with
-`sources.indent` off a file that has neither has no folds.
+`sources` controls which folding sources Crease can use. With
+`sources.lsp` enabled, Crease asks language servers for folding ranges.
+Until a server supplies usable ranges, Crease tries a treesitter parser
+with a folds query, then indentation. Each fallback can be disabled with
+`sources.treesitter` or `sources.indent`. If none of the enabled sources
+can provide folds, the fold expression returns level zero.
 
 Treesitter's folds follow a change inside a line only when the file's
 syntax tree is read again. Treesitter's highlighting reads it; where a
 file has none, the plugin has the tree read as the text changes.
 
-A file in a language whose regions the plugin reads from its syntax tree
-by itself (Python: |crease-languages|) has those regions, with a server
-or none, and is folded by region as a server's file is.
+Python is an exception. With `sources.treesitter` enabled and a Python
+parser available, Crease reads regions directly from the syntax tree
+and ignores the server's ranges. The fold keys work by region as they
+do with server ranges (|crease-languages|).
 
 ==============================================================================
 VIM OPTIONS                                               *crease-vim-options*
@@ -842,17 +839,16 @@ the work is. What is highlighted is what is unfolded:
 the pattern, its case and its magic are Vim's own (after `*` 'smartcase' is
 not used, as Vim does not use it).
 
-While a search is typed, with 'incsearch', Vim lights every match of what is
-typed so far, and the same holds key by key: the folds that hide one are
-open, and the others closed. Given up with <Esc>, the search leaves the
-window folded as it was; carried out, it changes nothing more. What follows
-the pattern is not of it (`/word/e`). Nothing is unfolded for the search an
-operator waits for (`d/word`): to an operator a closed fold is one thing.
+With both 'incsearch' and 'hlsearch' on, Crease updates the folds as you
+type. Press <Esc> to restore the previous folds or <Enter> to keep the
+matches visible. A search offset such as the `/e` in `/word/e` is outside
+the pattern. A search used as an operator motion (`d/word`) leaves folds
+closed because Vim treats each closed fold as a unit.
 
-A pattern on more lines than `search.limit` (1000) unfolds nothing, typed or
-carried out: the single letter a search begins with, in a long file. Such a
-search opens the fold it lands in, as one that is not highlighted. So does
-a pattern Vim cannot search for in the time a key may take.
+If the pattern matches more than `search.limit` lines (1000 by default),
+Crease skips opening all matches, both while typing and after <Enter>.
+The same applies if finding the matches takes too long. With
+`search.visit` on, you can still visit the match you land on.
 
 Where two folds share a line (an if and its else, as a language server
 folds them: `} else {` ends the one and begins the other), a match in a
@@ -891,8 +887,9 @@ as Vim's own does.
                         `motion` is the key, opening a fold as it would.
 `search.unfold`         Off, a search that is highlighted opens no more
                         than one that is not: the fold it lands in.
-`search.limit`          The most lines a pattern may be on and unfold them;
-                        0 for no limit.
+`search.limit`          Maximum number of matching lines for unfolding.
+                        Set to 0 to remove the line limit. Searches still
+                        have a time limit.
 
 With the visit on, `search` is out of 'foldopen'. It is put back when the
 visit is switched off, if it was there.
@@ -988,11 +985,12 @@ A key can be written any way Neovim reads it: `["<space>"]`, `["<Space>"]`
 and `[" "]` are one key. A key given to a fold command is no longer the
 caret's, unless the caret's table names it too.
 
-A default key that is mapped already when setup() runs is left alone, and so
-are the leader key and the local leader key; |:checkhealth| `crease` lists
-them with what holds each. A key named in `keys` is mapped whatever held
-it. A mapping made after setup() wins, as mappings do. A later setup() takes
-back the keys an earlier one mapped.
+By default, setup() skips keys with global Normal mode mappings and both
+leader keys. Run |:checkhealth| `crease` to see which keys it skipped and
+why. Naming a key explicitly in `keys` overrides an existing global mapping.
+Buffer-local mappings still take precedence in their buffers, and a global
+mapping made after setup() replaces Crease's. A later setup() removes the
+old mappings that still belong to Crease.
 
 As with any mapping, a mapped key typed ahead of a command that fails is
 dropped with it: `fzx` sent in one go, where the line has no `z`, deletes

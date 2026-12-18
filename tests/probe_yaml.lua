@@ -10,9 +10,10 @@ lib.suite({ server = "yamlls", dir = "yaml", file = "config.yaml", timeout = 900
   t.check("the file is in the run's copy of the fixtures", vim.startswith(file, t.fixtures .. "/"), true)
   t.check("the server says it folds", t.client:supports_method("textDocument/foldingRange"), true)
   local ranges = t.request("textDocument/foldingRange", { textDocument = vim.lsp.util.make_text_document_params(0) })
-  -- every block, through its last child's last line: nothing closes one
+  -- Each block includes its last child's final line. The server and tls
+  -- mappings both end on row 12, the last line of the cert scalar.
   t.check(
-    "yaml-language-server folds config.yaml as 1.24 did",
+    "yaml-language-server returns the expected folding ranges for config.yaml",
     lib.answer(ranges),
     "3..12, 5..7, 8..12, 10..12, 13..17, 14..15, 16..17"
   )

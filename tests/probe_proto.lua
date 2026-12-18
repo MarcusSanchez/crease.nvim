@@ -11,10 +11,11 @@ lib.suite({ server = "buf_ls", dir = "proto", file = "acme/v1/shapes.proto", tim
   t.check("the project is the server's root", t.client.root_dir, vim.fn.getcwd())
   t.check("the server says it folds", t.client:supports_method("textDocument/foldingRange"), true)
   local ranges = t.request("textDocument/foldingRange", { textDocument = vim.lsp.util.make_text_document_params(0) })
-  -- the imports as a run, a run of comment lines, and every block a line
-  -- short of its brace; a one-line range for the rpc with no body
+  -- Consecutive imports share a range, as do consecutive comments.
+  -- Blocks stop before the closing brace. DeleteAccount has no body
+  -- and still gets a single-line range (28..28).
   t.check(
-    "buf folds shapes.proto as 1.73 did",
+    "buf returns the expected folding ranges for shapes.proto",
     lib.answer(ranges),
     "4..5 imports, 7..8 comment, 9..17 region, 12..14 region, 19..22 region, 24..29 region, 25..27 region, 28..28 region, 31..33 region"
   )
