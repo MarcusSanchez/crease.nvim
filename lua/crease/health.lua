@@ -87,7 +87,7 @@ local function foldopen_option(opts)
       { "Take it out: `set foldopen-=search`", "Or leave searches to Vim: `search.visit = false`" }
     )
   else
-    vim.health.ok("'foldopen' has no `search`: a search opens a fold only while the cursor is in it")
+    vim.health.ok("'foldopen' has no `search`: the folds a search opens are closed again afterwards")
   end
   if not opts.caret.enabled then
     vim.health.info("`caret.enabled` is off: there is no caret, and 'foldopen' keeps its `hor`")
