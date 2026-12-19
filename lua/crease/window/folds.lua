@@ -303,7 +303,7 @@ end
 --- while the one that holds it is open. A closed fold that hides one of
 --- them is opened for it, and closed again at the end, whether it is of
 --- the list or somebody else's. Of each fold it says whether it was
---- closed: whether there is a fold of exactly its lines.
+--- closed.
 ---@param list { start: integer, stop: integer }[]
 ---@return boolean[]
 function M.close_all(list)

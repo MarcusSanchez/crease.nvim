@@ -108,7 +108,7 @@ local function kept(buf, win, w)
     end
   end
   -- (the ones waiting first: at the next load one of them may lie inside
-  -- a closed fold, and is to be closed before that one is)
+  -- a closed fold, which need not be opened for it if it comes first)
   return vim.list_extend(waiting, closed)
 end
 

@@ -60,7 +60,7 @@ local function apply(buf, win, saved, applied, only_pending)
   local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
   applied = applied or {}
   in_window(win, function()
-    local inside = {} ---@type { [1]: integer, [2]: integer }[] the folds closed here inside a closed fold
+    local closed = {} ---@type { [1]: integer, [2]: integer }[] the folds closed here, by their lines
     for i, fold in ipairs(saved) do
       if not (only_pending and applied[i]) then
         local at = locate(fold, lines)
@@ -73,17 +73,17 @@ local function apply(buf, win, saved, applied, only_pending)
           end
           if vim.fn.foldlevel(start) > 0 and close_kept(start, stop) then
             applied[i] = true
-            if not folds.is_closed(start, stop) then
-              inside[#inside + 1] = { start, stop }
-            end
+            closed[#closed + 1] = { start, stop }
           end
         end
       end
     end
     -- A fold that claims its shared rows has the folds there worked out
-    -- again, and what was closed inside a closed fold comes out of that
-    -- open: the folds closed there are closed once more.
-    for _, fold in ipairs(inside) do
+    -- again, and one closed before it that lies inside a closed fold by
+    -- then comes out of that open: each is closed once more. (One whose
+    -- lines have changed since is no fold of those lines any more, and is
+    -- left.)
+    for _, fold in ipairs(closed) do
       close_kept(fold[1], fold[2])
     end
   end)

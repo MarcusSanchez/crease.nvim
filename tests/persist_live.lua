@@ -381,15 +381,57 @@ lib.run(function(t)
   vim.cmd.edit(vim.fn.fnameescape(chain))
   t.wait(400)
   vim.cmd("normal! 2Gzc")
-  check("neither has a fold before the server answers; the fold around them is closed by hand", {
-    known(),
-    spans(folds.closed(0, true)),
-  }, { "none", "2..14" })
+  assert(known() == "none" and spans(folds.closed(0, true)) == "2..14", "not staged: " .. known())
   answer()
   check("the server answers: both are closed inside it, the second having claimed its line", {
     spans(folds.closed(0)),
     spans(folds.closed(0, true)),
   }, { "2..14", "2..14 4..7 9..12" })
+  done()
+  -- And one closed in plain sight, then covered by the next: the branch of
+  -- an inner chain, then that chain. A branch of the chain around is
+  -- closed after them, and its claim has what holds both worked out
+  -- again: the first, hidden by then, comes out of that open, and is
+  -- closed once more as well.
+  server.ranges = standin.ranges({
+    { 0, 17 },
+    { 1, 3 },
+    { 3, 5 },
+    { 5, 16 },
+    { 6, 15 },
+    { 7, 9 },
+    { 10, 12 },
+    { 12, 14 },
+    { 10, 14 },
+  })
+  server.held = true
+  local covered = file_kept("covered.sfx", {
+    "fn f() {",
+    "\tif a {",
+    "\t\tone",
+    "\t} else if b {",
+    "\t\ttwo",
+    "\t} else {",
+    "\t\tif c {",
+    "\t\t\tif d {",
+    "\t\t\t\tx",
+    "\t\t\t}",
+    "\t\t\tif e {",
+    "\t\t\t\ty",
+    "\t\t\t} else {",
+    "\t\t\t\tz",
+    "\t\t\t}",
+    "\t\t}",
+    "\t}",
+    "}",
+  }, { { 13, 15 }, { 11, 15 }, { 4, 6 } })
+  vim.cmd.edit(vim.fn.fnameescape(covered))
+  t.wait(400)
+  answer()
+  check("a fold closed, covered by the next, and opened by a third one's claim is closed once more", {
+    spans(folds.closed(0)),
+    spans(folds.closed(0, true)),
+  }, { "4..6 11..15", "4..6 11..15 13..15" })
   done()
 
   -- While text is typed no fold is opened for one that it hides: a fold
