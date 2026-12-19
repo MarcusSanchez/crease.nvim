@@ -612,9 +612,11 @@ changed stays open. No other lines are hidden in its place.
 
 A file's folds are kept when it leaves its window or the window is closed,
 when it is written, when it is read again with `:edit!`, and when Neovim
-is left. They are closed again when the file is shown in a window, as soon
-as the window has folds to close. If setup() runs after files are shown (a
-plugin loaded late), their windows are taken up then.
+is left. (Not when Neovim is ended from outside, its terminal or front end
+closed or a kill: nothing is kept at that moment, and what was kept the
+last time stays.) They are closed again when the file is shown in a
+window, as soon as the window has folds to close. If setup() runs after
+files are shown (a plugin loaded late), their windows are taken up then.
 
 Where a language server folds a file, some folds are the server's alone,
 and the server answers a while after the file is shown. A fold kept that

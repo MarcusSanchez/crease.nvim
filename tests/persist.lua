@@ -619,4 +619,52 @@ lib.run(function(t)
   far = session(long)
   check("a file with a very long path: its folds are closed again", restored(far, "one"), true)
   far.stop()
+
+  -- Neovim ended from outside, by a signal (its terminal closed, a kill)
+  -- or by the program it runs in going away (its channel closed: no
+  -- signal then, and nothing in Neovim says that it is dying): its buffers
+  -- are unloaded before their windows are left, their folds there still
+  -- and their text gone. Nothing is kept then: what was kept for the file
+  -- the last time stays. (A Neovim started here, not a session of the
+  -- library's: one that is ended so says nothing as it goes. A hangup is
+  -- no signal of Windows'.)
+  local endings = vim.fn.has("win32") == 1 and { "channel" } or { "sighup", "sigterm", "channel" }
+  for _, ending in ipairs(endings) do
+    local how = ending == "channel" and "the program it runs in going away" or ending
+    local name = file(ending .. ".txt")
+    local init = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h") .. "/" .. ending .. ".lua"
+    vim.fn.writefile({
+      ("vim.o.runtimepath = %q .. ',' .. vim.o.runtimepath"):format((vim.env.CREASE_ROOT:gsub(",", "\\,"))),
+      "vim.o.swapfile = false",
+      'require("crease").setup()',
+    }, init)
+    local job = vim.fn.jobstart(
+      { vim.v.progpath, "--clean", "--embed", "--headless", "-u", init, name },
+      { rpc = true }
+    )
+    assert(job > 0, "could not start a Neovim")
+    vim.wait(10000, function()
+      return vim.rpcrequest(job, "nvim_get_vvar", "vim_did_enter") == 1
+    end, 10)
+    assert(vim.rpcrequest(job, "nvim_exec_lua", close, { "one" }), "the block did not close")
+    vim.rpcrequest(job, "nvim_command", "silent write")
+    local before = vim.fn.readfile(state_of(name))
+    assert(#before == 1 and before[1]:find('"head"', 1, true), "nothing kept at the write: " .. table.concat(before))
+    if ending == "channel" then
+      vim.fn.chanclose(job)
+    else
+      vim.uv.kill(vim.rpcrequest(job, "nvim_call_function", "getpid", {}), ending)
+    end
+    local gone = vim.fn.jobwait({ job }, 5000)[1] ~= -1
+    if not gone then
+      vim.fn.jobstop(job)
+    end
+    check("Neovim ended by " .. how .. ": what was kept for its file stays as it was", {
+      gone,
+      vim.fn.filereadable(state_of(name)) == 1 and vim.fn.readfile(state_of(name)) or "no file",
+    }, { true, before })
+    local again = session(name)
+    check("and its fold is closed again when the file is next opened", restored(again, "one"), true)
+    again.stop()
+  end
 end)

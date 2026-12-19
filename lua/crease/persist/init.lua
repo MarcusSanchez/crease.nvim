@@ -116,7 +116,10 @@ end
 --- for its buffer's file, or forget the file if nothing is. Nothing is
 --- done for a window that was not taken up for the buffer, one the options
 --- say to skip, or one in diff mode (what is closed there is diff's doing,
---- the lines that are the same).
+--- the lines that are the same); nor for a buffer that is not loaded:
+--- Neovim ended from outside (a signal, or the program it runs in gone)
+--- unloads its buffers before their windows are left, and their folds are
+--- there still, their text is not. (`v:dying` tells of a signal alone.)
 ---@param buf integer 0 for the current one
 ---@param win? integer
 function M.save(buf, win)
@@ -124,6 +127,8 @@ function M.save(buf, win)
   win = win or vim.api.nvim_get_current_win()
   local w = windows[win]
   if not (w and w.buf == buf) or not real_file(buf) or not real_window(win) or vim.wo[win].diff then
+    return
+  elseif not vim.api.nvim_buf_is_loaded(buf) then
     return
   end
   local folds_kept = kept(buf, win, w)
