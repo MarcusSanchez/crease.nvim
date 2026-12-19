@@ -355,6 +355,43 @@ lib.run(function(t)
   check("and shows closed once the outer one is opened", spans(folds.closed(0)), "3..4")
   done()
 
+  -- Two folds of the server's kept inside one closed fold, the second with
+  -- a line it shares with its neighbour (the branches of an if and its
+  -- else): that line changes hands as it is closed, and the folds around
+  -- are worked out again. The first stays closed.
+  server.ranges = standin.ranges({ { 0, 14 }, { 1, 13 }, { 1, 3 }, { 3, 6 }, { 6, 12 }, { 8, 11 } })
+  server.held = true
+  local chain = file_kept("chain.sfx", {
+    "fn f() {",
+    "\tif a {",
+    "\t\tone",
+    "\t} else if b {",
+    "\t\ttwo",
+    "\t\tmore",
+    "\t} else {",
+    "\t\tthree",
+    "\t\tif c {",
+    "\t\t\tx",
+    "\t\t\ty",
+    "\t\t}",
+    "\t}",
+    "\tafter",
+    "}",
+  }, { { 9, 12 }, { 4, 7 } })
+  vim.cmd.edit(vim.fn.fnameescape(chain))
+  t.wait(400)
+  vim.cmd("normal! 2Gzc")
+  check("neither has a fold before the server answers; the fold around them is closed by hand", {
+    known(),
+    spans(folds.closed(0, true)),
+  }, { "none", "2..14" })
+  answer()
+  check("the server answers: both are closed inside it, the second having claimed its line", {
+    spans(folds.closed(0)),
+    spans(folds.closed(0, true)),
+  }, { "2..14", "2..14 4..7 9..12" })
+  done()
+
   -- While text is typed no fold is opened for one that it hides: a fold
   -- with no line of its own would not close again before the typing ends.
   -- In a Neovim of its own, the keys really typed, and the closing asked
