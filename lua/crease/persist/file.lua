@@ -60,14 +60,32 @@ local function fold_entry(start, stop)
   return { start = start, stop = stop, head = lines[1], hash = vim.fn.sha256(table.concat(lines, "\n")) }
 end
 
---- Closed folds in the window, outermost first, counting a fold a search
---- has opened for the moment as closed.
+--- Closed folds in the window, counting a fold a search has opened for
+--- the moment as closed. With `deep`, one closed inside a closed fold is
+--- among them (each closed fold is opened to look, and closed as it was),
+--- before the fold that holds it; the rest are in the file's order.
+---@param deep boolean
 ---@return crease.persist.Fold[]
-local function closed_folds(win)
+local function closed_folds(win, deep)
+  local list = folds.closed(win, deep)
+  -- (a fold before those inside it, whatever order they were found in;
+  -- then each one written when the next lies beyond it)
+  table.sort(list, folds.by_start)
   local entries = {}
   vim.api.nvim_win_call(win, function()
-    for _, fold in ipairs(folds.closed(win)) do
+    local holding = {} ---@type crease.Fold[] the folds the next one may lie inside, outermost first
+    local function done()
+      local fold = table.remove(holding)
       entries[#entries + 1] = fold_entry(fold.start, fold.stop)
+    end
+    for _, fold in ipairs(list) do
+      while #holding > 0 and fold.start > holding[#holding].stop do
+        done()
+      end
+      holding[#holding + 1] = fold
+    end
+    while #holding > 0 do
+      done()
     end
   end)
   return entries

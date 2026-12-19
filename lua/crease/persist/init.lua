@@ -21,7 +21,9 @@ local M = {}
 local applying = require("crease.persist.apply")
 local config = require("crease.config")
 local guard = require("crease.guard")
+local options = require("crease.window.options")
 local stored = require("crease.persist.file")
+local typing = require("crease.ranges.state").typing
 local locate, apply, signature = applying.locate, applying.apply, applying.signature
 local dir, state_file, entries, closed_folds = stored.dir, stored.state_file, stored.entries, stored.closed_folds
 
@@ -88,7 +90,11 @@ local function kept(buf, win, w)
     apply(buf, win, w.folds, w.applied)
     w.signature = signature(buf, win, w.folds)
   end
-  local closed = closed_folds(win)
+  -- What is closed inside a closed fold is found by opening that fold and
+  -- closing it again. Not while text is typed, nor in a window that does
+  -- not fold the plugin's way: a fold with no line of its own would not
+  -- close again there. The folds in plain sight alone are kept then.
+  local closed = closed_folds(win, not typing() and options.ours(win))
   -- A fold kept that has found no fold to close yet (its folds are the
   -- server's, and the server has not answered) stays kept, where its text
   -- is now: leaving early does not forget it. One that is closed after

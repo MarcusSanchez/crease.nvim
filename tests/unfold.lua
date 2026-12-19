@@ -1063,7 +1063,8 @@ lib.run(function(t)
   check("a write while it is highlighted keeps the unfolded folds as closed", kept, all)
   typed("<F2>")
   -- (and a window closed while it is: what is kept as its buffer leaves
-  -- is what is kept with no search, the folds closed in plain sight)
+  -- is what is kept with no search, the folds closed in plain sight and
+  -- the one closed inside the first of them)
   local function kept_at_closing(search, dir)
     session.typed("<Esc>")
     session.lua("Fresh({ persist = { enabled = true, dir = vim.fn.getcwd() .. ... } })", "/" .. dir)
@@ -1090,7 +1091,7 @@ lib.run(function(t)
   check(
     "a window closed while it is highlighted: what is kept of its file is what is kept with no search",
     { kept_at_closing(false, "kept2"), kept_at_closing(true, "kept3") },
-    { "3..7 9..11 13..14", "3..7 9..11 13..14" }
+    { "3..7 5..6 9..11 13..14", "3..7 5..6 9..11 13..14" }
   )
 
   -- a file its syntax tree folds, and one a server folds (the stand-in)

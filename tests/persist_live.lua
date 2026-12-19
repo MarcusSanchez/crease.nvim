@@ -469,4 +469,132 @@ lib.run(function(t)
     typing.lua(asked, entry(3, 4)),
     { "n", true, "2..5 3..4" }
   )
+
+  -- What is closed inside a closed fold is kept too, each fold before the
+  -- one that holds it and the rest in the file's order; and looking for
+  -- it leaves the window as it was.
+  local saved = file_kept(
+    "saved.txt",
+    { "a", "\tb", "\t\tc", "\t\t\td", "\t\t\te", "\t\tf", "\tg", "h", "\ti", "\tj" },
+    {}
+  )
+  vim.fn.delete(state)
+  vim.cmd.edit(vim.fn.fnameescape(saved))
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 4Gzc")
+  vim.cmd("normal! 3Gzc")
+  vim.cmd("normal! 2Gzc")
+  vim.cmd("normal! 9Gzc")
+  local view = vim.fn.winsaveview()
+  persist.save(0)
+  check("folds closed inside closed folds are kept, each before the fold that holds it", kept(), "4..5 3..6 2..7 9..10")
+  check("and the window is as it was: the same folds closed, the same view", {
+    spans(folds.closed(0)),
+    spans(folds.closed(0, true)),
+    vim.deep_equal(vim.fn.winsaveview(), view),
+  }, { "2..7 9..10", "2..7 3..6 4..5 9..10", true })
+  vim.cmd("bwipeout!")
+  vim.cmd.edit(vim.fn.fnameescape(saved))
+  t.wait(400)
+  check("the file shown again, they are closed as they were left", spans(folds.closed(0, true)), "2..7 3..6 4..5 9..10")
+  vim.cmd("normal! 2Gzo")
+  check("the outermost opened, the next shows closed", spans(folds.closed(0)), "3..6 9..10")
+  -- a fold that a search has opened for the moment counts as closed, and
+  -- is listed with the search's folds, not where it lies: the order
+  -- written is the same
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 3Gzc")
+  local visiting = folds.visiting
+  folds.visiting = function()
+    return { { start = 2, stop = 7 }, { start = 4, stop = 5 } }
+  end
+  persist.save(0)
+  folds.visiting = visiting
+  check(
+    "with folds that only count as closed among them, each is still before the fold that holds it",
+    kept(),
+    "4..5 3..6 2..7"
+  )
+  vim.cmd("normal! zR")
+  vim.cmd("bwipeout!")
+
+  -- A window that does not fold the plugin's way is not looked into: a
+  -- fold with no line of its own (made by hand over two open ones) would
+  -- not close again.
+  local hand = file_kept("hand.txt", { "a", "b", "c", "d", "e", "f", "g", "h", "i" }, {})
+  vim.fn.delete(state)
+  vim.cmd.edit(vim.fn.fnameescape(hand))
+  vim.cmd("setlocal foldmethod=manual")
+  vim.cmd("normal! zE")
+  vim.cmd("2,4fold | 2foldopen | 5,8fold | 5foldopen | 2,8fold")
+  assert(spans(folds.closed(0)) == "2..8", "not made by hand: " .. spans(folds.closed(0)))
+  persist.save(0)
+  check("folds made by hand, one with no line of its own closed: a save leaves it closed, and keeps it", {
+    spans(folds.closed(0)),
+    kept(),
+  }, { "2..8", "2..8" })
+  vim.cmd("normal! zE")
+  vim.cmd("setlocal foldmethod=expr")
+  vim.cmd("bwipeout!")
+
+  -- A save while text is typed opens no fold to look into it either: a
+  -- fold with no line of its own (the chain of an if and its else) would
+  -- not close again before the typing ends. The folds in plain sight
+  -- alone are kept then, and what is closed inside them again at the next
+  -- save. In a Neovim of its own, the keys really typed.
+  local saving = lib.child({ init = 'require("crease").setup()' })
+  saving.lua(
+    [[
+      local here, file = ...
+      local standin = dofile(here .. "/helpers/server.lua")
+      local text = { "fn g() {", "  y", "}", "", "fn f() {", "  if a {", "    one", "  } else if b {", "    two" }
+      vim.list_extend(text, { "    more", "  } else {", "    three", "    if c { x }", "  }", "  after", "}" })
+      vim.fn.writefile(text, file)
+      vim.cmd.edit(file)
+      local server = standin.new()
+      server.ranges = standin.ranges({ { 0, 1 }, { 4, 14 }, { 5, 6 }, { 7, 9 }, { 10, 12 } })
+      server.attach(0)
+      vim.wait(2000, function()
+        return require("crease.ranges").has(0)
+      end, 10)
+      vim.cmd("normal! zR")
+      local folds = require("crease.window.folds")
+      vim.api.nvim_win_set_cursor(0, { 9, 0 })
+      require("crease.ranges").close() -- (the branch, by the plugin's own command: it claims its shared line)
+      assert(folds.close_exact(6, 14) and folds.close_exact(1, 3), "the chain did not close")
+      vim.cmd("normal! 4G")
+      --- The mode; what is closed in plain sight; what is kept for the file after a save.
+      function Saved()
+        require("crease.persist").save(0)
+        local closed, kept = {}, {}
+        for _, fold in ipairs(folds.closed(0)) do
+          closed[#closed + 1] = fold.start .. ".." .. fold.stop
+        end
+        local file = require("crease.persist.file").state_file(0)
+        for _, fold in ipairs(vim.json.decode(table.concat(vim.fn.readfile(file), "\n"))) do
+          kept[#kept + 1] = fold.start .. ".." .. fold.stop
+        end
+        return { vim.api.nvim_get_mode().mode, table.concat(closed, " "), table.concat(kept, " ") }
+      end
+    ]],
+    here,
+    dir .. "/typed.txt"
+  )
+  check("a branch closed inside its closed chain is kept, before the chain", saving.lua("return Saved()"), {
+    "n",
+    "1..3 6..14",
+    "1..3 8..11 6..14",
+  })
+  saving.typed("A")
+  check(
+    "a save while text is typed opens no fold: the chain stays closed, and the folds in plain sight alone are kept",
+    saving.lua("return Saved()"),
+    { "i", "1..3 6..14", "1..3 6..14" }
+  )
+  saving.typed("<Esc>")
+  check("the typing over, a save keeps what is closed inside them again", saving.lua("return Saved()"), {
+    "n",
+    "1..3 6..14",
+    "1..3 8..11 6..14",
+  })
 end)
