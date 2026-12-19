@@ -10,7 +10,8 @@
 -- later (`rebuilt` is for that one).
 --
 -- State lives in the `persist.dir` option's directory, one JSON file per
--- path.
+-- path and named by it: each fold's lines, its first line as it reads (a
+-- fold that has moved is looked for by it) and a hash of its text.
 --
 -- What is kept of a file is in crease.persist.file, and the closing of
 -- its folds again in crease.persist.apply: here are the windows taken up

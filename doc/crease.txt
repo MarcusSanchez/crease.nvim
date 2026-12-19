@@ -629,11 +629,16 @@ language server's answer is no such rebuild: what is closed is carried
 across it, and what you opened before it stays open. An edit ends the
 watch.
 
-`persist.dir` is where they are kept, one file for each path. A `~` or a
-variable in it (`$HOME/.cache/folds`) is read. A variable that is not set,
-or a path that is not a full one, is refused: the directory would be made
-wherever Neovim happens to be. `persist.enabled = false` keeps nothing and
-closes nothing; what was kept before stays as it is.
+`persist.dir` is where they are kept, one file for each path and named by
+it. Of each fold the file holds the lines it stood on, its first line as it
+reads (a fold that has moved is looked for by that line) and a hash of the
+text it hides: nothing else of the text. Where that directory is copied
+elsewhere (dotfiles that are synced, say), give `persist.dir` a place that
+is not. A `~` or a variable in it (`$HOME/.cache/folds`) is read. A
+variable that is not set, or a path that is not a full one, is refused: the
+directory would be made wherever Neovim happens to be.
+`persist.enabled = false` keeps nothing and closes nothing; what was kept
+before stays as it is.
 
 `persist.skip_window` names the windows that are not your view of a file:
 what is closed in one is not kept, and nothing is closed again in it. A
