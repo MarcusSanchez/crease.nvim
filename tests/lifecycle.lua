@@ -550,6 +550,14 @@ lib.run(function(t)
   extra.held = false
   stop(extra)
   vim.lsp.enable(again.name, false)
+  -- (Neovim 0.11.0 leaves a server's clients running when it is switched
+  -- off; later ones stop them)
+  for _, client in ipairs(vim.lsp.get_clients({ name = again.name })) do
+    client:stop()
+  end
+  vim.wait(2000, function()
+    return #vim.lsp.get_clients({ name = again.name }) == 0
+  end, 5)
   stop(again)
 
   -- an answer from a server that has been taken off the buffer since
