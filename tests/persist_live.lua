@@ -231,8 +231,9 @@ lib.run(function(t)
   require("crease").setup()
   done()
 
-  -- A fold kept inside another: the outer one closed first, the inner one
-  -- cannot be reached, and waits. (No server here: indentation folds.)
+  -- A fold kept inside another, the outer one named first: that one is
+  -- closed first, and opened again for the inner one. (No server here:
+  -- indentation folds.)
   local nested = dir .. "/nested.txt"
   local lines = { "a", "\tb", "\t\tc", "\t\td", "\te", "f" }
   vim.fn.writefile(lines, nested)
@@ -249,12 +250,10 @@ lib.run(function(t)
   vim.fn.writefile({ vim.json.encode({ entry(2, 5), entry(3, 4) }) }, state)
   vim.cmd.edit(vim.fn.fnameescape(nested))
   t.wait(400)
-  check("the outer fold is closed; the inner one is out of reach", spans(folds.closed(0)), "2..5")
-  persist.save(0)
-  check("the inner one is kept as waiting, and written first", kept(), "3..4 2..5")
+  check("kept with the outer fold first: the outer fold is closed", spans(folds.closed(0)), "2..5")
+  check("and the inner one inside it: the outer one was opened for it", spans(folds.closed(0, true)), "2..5 3..4")
   vim.cmd("normal! 2Gzo")
-  vim.cmd("normal! 3Gzc")
-  check("the outer one opened, the inner one closed by hand", spans(folds.closed(0)), "3..4")
+  check("the outer one opened, the inner one shows closed", spans(folds.closed(0)), "3..4")
   persist.save(0)
   check("it is kept once, as a closed fold", kept(), "3..4")
   vim.cmd("normal! zR")
@@ -268,4 +267,127 @@ lib.run(function(t)
   vim.cmd("normal! 2Gzo")
   check("written inner first, the inner one is closed inside the outer one", spans(folds.closed(0)), "3..4")
   vim.cmd("bwipeout!")
+
+  --- A file of its own with this text, its folds kept as named, in that
+  --- order.
+  local function file_kept(name, text, named)
+    local file = dir .. "/" .. name
+    vim.fn.writefile(text, file)
+    local saved = {}
+    for _, r in ipairs(named) do
+      saved[#saved + 1] = {
+        start = r[1],
+        stop = r[2],
+        head = text[r[1]],
+        hash = vim.fn.sha256(table.concat(text, "\n", r[1], r[2])),
+      }
+    end
+    state = vim.fn.stdpath("state") .. "/crease/" .. file:gsub("[/\\:]", "%%") .. ".json"
+    vim.fn.writefile({ vim.json.encode(saved) }, state)
+    return file
+  end
+  -- three deep, the outermost named first: each fold around is opened for
+  -- the next one, and closed again
+  local three = file_kept(
+    "three.txt",
+    { "a", "\tb", "\t\tc", "\t\t\td", "\t\t\te", "\t\tf", "\tg", "h" },
+    { { 2, 7 }, { 3, 6 }, { 4, 5 } }
+  )
+  vim.cmd.edit(vim.fn.fnameescape(three))
+  t.wait(400)
+  check("three deep, the outermost first: all three are closed again", {
+    spans(folds.closed(0)),
+    spans(folds.closed(0, true)),
+  }, { "2..7", "2..7 3..6 4..5" })
+  vim.cmd("normal! 2Gzo")
+  vim.cmd("normal! 3Gzo")
+  check("and opened one by one, the innermost shows closed", spans(folds.closed(0)), "4..5")
+  vim.cmd("bwipeout!")
+  -- text kept that is found inside a closed fold, with no fold of exactly
+  -- its lines: the fold around it is closed again, and that is all
+  local none = file_kept("none.txt", { "a", "\tb", "\t\tc", "\t\td", "\te", "f" }, { { 2, 5 }, { 4, 5 } })
+  vim.cmd.edit(vim.fn.fnameescape(none))
+  t.wait(400)
+  check("lines kept that are no fold, inside a closed fold: that one is closed again, and nothing else", {
+    spans(folds.closed(0)),
+    spans(folds.closed(0, true)),
+  }, { "2..5", "2..5" })
+  persist.save(0)
+  check("and they go on waiting", kept(), "4..5 2..5")
+  vim.cmd("bwipeout!")
+
+  -- A fold kept that has no fold yet, closed by hand once it has one and
+  -- before it is closed for its file. (Indented by four columns: no fold
+  -- while 'shiftwidth' is 8.)
+  local late = file_kept("late.txt", { "a", "    b", "    c", "d" }, { { 2, 3 } })
+  vim.cmd.edit(vim.fn.fnameescape(late))
+  assert(vim.fn.foldlevel(2) == 0, "a fold from the start")
+  vim.bo.shiftwidth = 4
+  vim.cmd("normal! zx")
+  vim.cmd("normal! 2Gzc")
+  persist.save(0)
+  check("a fold kept that had nothing to close, then closed by hand: kept once, as a closed fold", {
+    spans(folds.closed(0)),
+    kept(),
+  }, { "2..3", "2..3" })
+  vim.cmd("bwipeout!")
+
+  -- A fold of the server's alone, kept inside a fold that is there before
+  -- the server answers: that one is closed by then, and is opened for it.
+  -- (By its indentation the file has 2..5; the server names it, and 3..4
+  -- inside it.)
+  server.ranges = standin.ranges({ { 1, 4 }, { 2, 3 } })
+  server.held = true
+  local inside = file_kept("inside.sfx", { "a", "\tb", "\tc", "\td", "\te", "f" }, { { 3, 4 }, { 2, 5 } })
+  vim.cmd.edit(vim.fn.fnameescape(inside))
+  t.wait(400)
+  check("before the server answers the outer fold is closed, and the inner one has no fold", {
+    known(),
+    spans(folds.closed(0, true)),
+  }, { "none", "2..5" })
+  answer()
+  check("the server answers: its fold kept inside a closed one is closed inside it", {
+    known(),
+    spans(folds.closed(0)),
+    spans(folds.closed(0, true)),
+  }, { "2..5 3..4", "2..5", "2..5 3..4" })
+  vim.cmd("normal! 2Gzo")
+  check("and shows closed once the outer one is opened", spans(folds.closed(0)), "3..4")
+  done()
+
+  -- While text is typed no fold is opened for one that it hides: a fold
+  -- with no line of its own would not close again before the typing ends.
+  -- In a Neovim of its own, the keys really typed, and the closing asked
+  -- for as a file's folds are closed again.
+  local typing = lib.child({ init = 'require("crease").setup({ persist = { enabled = false } })' })
+  typing.lua(
+    [[
+      vim.cmd.edit(...)
+      vim.cmd("normal! 2Gzc")
+      vim.cmd("normal! 6G")
+    ]],
+    nested
+  )
+  local asked = [[
+    local applied = {}
+    local buf, win = vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_win()
+    require("crease.persist.apply").apply(buf, win, { ... }, applied)
+    local closed = {}
+    for _, fold in ipairs(require("crease.window.folds").closed(0, vim.api.nvim_get_mode().mode == "n")) do
+      closed[#closed + 1] = fold.start .. ".." .. fold.stop
+    end
+    return { vim.api.nvim_get_mode().mode, applied[1] == true, table.concat(closed, " ") }
+  ]]
+  typing.typed("i")
+  check(
+    "while text is typed a fold kept that a closed fold hides waits, and nothing is opened",
+    typing.lua(asked, entry(3, 4)),
+    { "i", false, "2..5" }
+  )
+  typing.typed("<Esc>")
+  check(
+    "asked again once the typing is over, it is closed inside the fold that hides it",
+    typing.lua(asked, entry(3, 4)),
+    { "n", true, "2..5 3..4" }
+  )
 end)

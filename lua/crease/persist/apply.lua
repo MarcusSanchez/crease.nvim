@@ -5,6 +5,7 @@ local M = {}
 
 local folds = require("crease.window.folds")
 local making = require("crease.fold.make")
+local typing = require("crease.ranges.state").typing
 
 --- Call `fn` in the window, its folds and their levels to be seen whether
 --- or not folding is switched on there.
@@ -37,6 +38,19 @@ local function locate(fold, lines)
   end
 end
 
+--- Close the fold of exactly these lines in the current window, and say
+--- whether there is one. A closed fold that hides it is opened for that,
+--- and closed again after: a fold kept may lie inside one that is closed
+--- before it can be. (Not while text is typed: a fold with no line of its
+--- own, opened then, would not close again before the typing ends.)
+---@return boolean
+local function close_kept(start, stop)
+  if typing() then
+    return folds.close_exact(start, stop)
+  end
+  return folds.close_all({ { start = start, stop = stop } })[1]
+end
+
 --- Apply the saved folds that can be applied now; `applied[i]` records the
 --- ones that found their fold. With `only_pending`, skip those already
 --- applied once (the user may have opened them since).
@@ -56,7 +70,7 @@ local function apply(buf, win, saved, applied, only_pending)
           if s then
             start, stop = s, e
           end
-          if vim.fn.foldlevel(start) > 0 and folds.close_exact(start, stop) then
+          if vim.fn.foldlevel(start) > 0 and close_kept(start, stop) then
             applied[i] = true
           end
         end

@@ -302,11 +302,13 @@ end
 --- inside it, and they are closed the other way round: a fold is closed
 --- while the one that holds it is open. A closed fold that hides one of
 --- them is opened for it, and closed again at the end, whether it is of
---- the list or somebody else's.
+--- the list or somebody else's. Of each fold it says whether it was
+--- closed: whether there is a fold of exactly its lines.
 ---@param list { start: integer, stop: integer }[]
+---@return boolean[]
 function M.close_all(list)
-  seeing(function()
-    local opened = {}
+  return seeing(function()
+    local opened, closed = {}, {}
     for index = #list, 1, -1 do
       local fold = list[index]
       for _ = 1, 20 do
@@ -322,11 +324,12 @@ function M.close_all(list)
         end
         opened[#opened + 1] = { s, e }
       end
-      close_exact(fold.start, fold.stop)
+      closed[index] = close_exact(fold.start, fold.stop)
     end
     for index = #opened, 1, -1 do
       close_exact(opened[index][1], opened[index][2])
     end
+    return closed
   end)
 end
 
