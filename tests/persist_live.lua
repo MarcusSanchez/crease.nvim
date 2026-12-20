@@ -518,6 +518,78 @@ lib.run(function(t)
   vim.cmd("normal! zR")
   vim.cmd("bwipeout!")
 
+  -- A fold kept inside another, and text like its own earlier in the file
+  -- (a short block that two functions have): lines put above them while
+  -- the file was away. It is found where the fold around it is found, not
+  -- at the first text like it.
+  local alike =
+    { "a", "\tx", "\t\ty", "\t\ty", "\tz", "b", "\tw", "\t\ty", "\t\ty", "\tv", "\t\ty", "\t\ty", "\tz", "c" }
+  local moved = file_kept("moved.txt", alike, {})
+  vim.fn.delete(state)
+  vim.cmd.edit(vim.fn.fnameescape(moved))
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 8Gzc")
+  vim.cmd("normal! 11Gzc")
+  vim.cmd("normal! 7Gzc")
+  persist.save(0)
+  assert(kept() == "8..9 11..12 7..13", "not kept: " .. kept())
+  local entries = vim.fn.readfile(state)
+  vim.cmd("bwipeout!")
+  --- The file shown again with `lines` in it and the same folds kept:
+  --- what is closed, and what is kept at a save then.
+  local function shown_with(lines)
+    vim.fn.writefile(entries, state)
+    vim.fn.writefile(lines, moved)
+    vim.cmd.edit(vim.fn.fnameescape(moved))
+    t.wait(400)
+    local closed = spans(folds.closed(0, true))
+    persist.save(0)
+    local again = kept()
+    vim.cmd("normal! zR")
+    vim.cmd("bwipeout!")
+    return { closed, again }
+  end
+  local above = vim.list_extend({ "new" }, alike)
+  check(
+    "two folds kept inside another, lines put above: each closed inside it, none at the text like it",
+    shown_with(above),
+    {
+      "8..14 9..10 12..13",
+      "9..10 12..13 8..14",
+    }
+  )
+  local changed = vim.deepcopy(alike)
+  changed[13] = "\tz changed"
+  check(
+    "the fold around them changed and not found: they are not found either, and nothing is closed",
+    shown_with(changed),
+    {
+      "",
+      "nothing",
+    }
+  )
+  check(
+    "the fold around them changed and lines put above: nothing is closed, at the text like them neither",
+    shown_with(vim.list_extend({ "new" }, changed)),
+    { "", "nothing" }
+  )
+  -- and one kept inside another that has no fold of its own lines, and
+  -- waits: it is written again where the fold around it is now
+  local waits = file_kept("waits.txt", { "p", "\t\td", "\te", "a", "\tb", "\t\tc", "\t\td", "\te", "f" }, {
+    { 7, 8 },
+    { 5, 8 },
+  })
+  vim.fn.writefile({ "new", "p", "\t\td", "\te", "a", "\tb", "\t\tc", "\t\td", "\te", "f" }, waits)
+  vim.cmd.edit(vim.fn.fnameescape(waits))
+  t.wait(400)
+  persist.save(0)
+  check("a fold kept inside another that still waits, lines put above: written where it lies now", {
+    spans(folds.closed(0, true)),
+    kept(),
+  }, { "6..9", "8..9 6..9" })
+  vim.cmd("normal! zR")
+  vim.cmd("bwipeout!")
+
   -- two folds on the very same lines, both closed: the look inside them
   -- as their file's folds are kept leaves both closed
   local twins = file_kept("twins.txt", { "a", "\t\tb", "\t\tc", "d" }, {})

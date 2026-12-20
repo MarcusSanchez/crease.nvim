@@ -24,7 +24,7 @@ local guard = require("crease.guard")
 local options = require("crease.window.options")
 local stored = require("crease.persist.file")
 local typing = require("crease.ranges.state").typing
-local locate, apply, signature = applying.locate, applying.apply, applying.signature
+local locate_all, apply, signature = applying.locate_all, applying.apply, applying.signature
 local dir, state_file, entries, closed_folds = stored.dir, stored.state_file, stored.entries, stored.closed_folds
 
 local function real_file(buf)
@@ -101,8 +101,13 @@ local function kept(buf, win, w)
   -- all, by hand, is a closed fold like any other from here on.
   local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
   local waiting = {}
+  local where ---@type table<integer, integer>? where the folds kept lie now: worked out for the first that waits
   for i, fold in ipairs(w.folds) do
-    local at = not w.applied[i] and locate(fold, lines)
+    local at ---@type integer?
+    if not w.applied[i] then
+      where = where or locate_all(w.folds, lines)
+      at = where[i]
+    end
     if at then
       local stop = at + fold.stop - fold.start
       for _, c in ipairs(closed) do

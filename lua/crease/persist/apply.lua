@@ -38,6 +38,56 @@ local function locate(fold, lines)
   end
 end
 
+--- Whether the fold's text stands at this line now.
+---@param fold crease.persist.Fold
+local function stands(fold, lines, at)
+  local last = at + fold.stop - fold.start
+  return at >= 1 and last <= #lines and vim.fn.sha256(table.concat(lines, "\n", at, last)) == fold.hash
+end
+
+--- Where each of the folds kept lies now: its first line by its place in
+--- the list, nothing for one that is not found. A fold kept inside another
+--- is looked for where that one was found, as far from its first line as
+--- it was, and nowhere else: text like its own may stand in many places (a
+--- short block that many functions have), and the first of them is not
+--- it. Where the fold around it is not found, it is not found either: its
+--- own old lines may hold another such block by now. One that no other
+--- holds (one that only begins inside another too) is found as `locate`
+--- finds it.
+---@param saved crease.persist.Fold[]
+---@return table<integer, integer>
+local function locate_all(saved, lines)
+  local order = {} ---@type integer[] places in the list, a fold before those inside it
+  for i in ipairs(saved) do
+    order[i] = i
+  end
+  table.sort(order, function(a, b)
+    local x, y = saved[a], saved[b]
+    if x.start ~= y.start then
+      return x.start < y.start
+    elseif x.stop ~= y.stop then
+      return x.stop > y.stop
+    end
+    return a < b
+  end)
+  local at, around = {}, {} ---@type table<integer, integer>, integer[]
+  for _, i in ipairs(order) do
+    local fold = saved[i]
+    while #around > 0 and fold.start > saved[around[#around]].stop do
+      table.remove(around)
+    end
+    local holder = around[#around]
+    if not (holder and fold.stop <= saved[holder].stop) then
+      at[i] = locate(fold, lines)
+    elseif at[holder] then
+      local to = fold.start + at[holder] - saved[holder].start
+      at[i] = stands(fold, lines, to) and to or nil
+    end
+    around[#around + 1] = i
+  end
+  return at
+end
+
 --- Close the fold of exactly these lines in the current window, and say
 --- whether there is one. A closed fold that hides it is opened for that,
 --- and closed again after: a fold kept may lie inside one that is closed
@@ -57,13 +107,13 @@ end
 ---@param saved crease.persist.Fold[]
 ---@param applied? table<integer, boolean>
 local function apply(buf, win, saved, applied, only_pending)
-  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local where = locate_all(saved, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
   applied = applied or {}
   in_window(win, function()
     local closed = {} ---@type { [1]: integer, [2]: integer }[] the folds closed here, by their lines
     for i, fold in ipairs(saved) do
       if not (only_pending and applied[i]) then
-        local at = locate(fold, lines)
+        local at = where[i]
         if at then
           local start, stop = at, at + fold.stop - fold.start
           -- a server fold first claims the rows it shares with a neighbour
@@ -94,10 +144,11 @@ end
 ---@param saved crease.persist.Fold[]
 local function signature(buf, win, saved)
   local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local where = locate_all(saved, lines)
   local parts = {}
   in_window(win, function()
-    for _, fold in ipairs(saved) do
-      local at = locate(fold, lines)
+    for i, fold in ipairs(saved) do
+      local at = where[i]
       if at then
         for l = at, math.min(at + fold.stop - fold.start, #lines) do
           parts[#parts + 1] = vim.fn.foldlevel(l)
@@ -109,6 +160,6 @@ local function signature(buf, win, saved)
   return table.concat(parts, ",")
 end
 
-M.locate, M.apply, M.signature = locate, apply, signature
+M.locate_all, M.apply, M.signature = locate_all, apply, signature
 
 return M
