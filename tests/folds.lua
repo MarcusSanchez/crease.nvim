@@ -369,4 +369,43 @@ lib.run(function(t)
     false,
   })
   vim.cmd("setlocal foldenable")
+
+  -- Two folds on the very same lines (the indentation two steps deeper at
+  -- once), both closed: Vim tells them apart by nothing but how many times
+  -- their lines open. Looked into, both are closed after.
+  --- How many times line 2 opens before nothing is closed on it; and it
+  --- is closed that many times again.
+  local function closings()
+    local count = 0
+    while vim.fn.foldclosed(2) ~= -1 and count < 9 do
+      vim.cmd("normal! 2Gzo")
+      count = count + 1
+    end
+    for _ = 1, count do
+      vim.cmd("normal! 2Gzc")
+    end
+    return count
+  end
+  indent({ 0, 2, 2, 3, 3, 2, 0 })
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 4Gzc")
+  vim.cmd("normal! 2Gzc")
+  vim.cmd("normal! 2Gzc")
+  assert(closed() == "2..6" and closings() == 2, "not two folds on the same lines, both closed")
+  check(
+    "two folds on the same lines, both closed, looked into: what is closed inside the inner one is found",
+    deep(),
+    "2..6 4..5"
+  )
+  check("and both are closed after, with the one inside them", { closings(), deep() }, { 2, "2..6 4..5" })
+  -- one of the two closed, the other open: looked into, the lines open as
+  -- often as before, and no more
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 4Gzc")
+  vim.cmd("normal! 2Gzc")
+  assert(closings() == 1, "not one of the two alone closed")
+  check("one of the two closed alone, looked into: one is closed after, not both", { deep(), closings() }, {
+    "2..6 4..5",
+    1,
+  })
 end)

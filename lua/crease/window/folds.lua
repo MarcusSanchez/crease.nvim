@@ -150,7 +150,7 @@ function M.closed_set(win)
   return set
 end
 
-local close_exact
+local close_exact, close_again
 
 --- Closed folds in the window, outermost first, counting the ones
 --- `M.visiting` names as closed. With `deep`, the folds closed inside
@@ -193,11 +193,18 @@ function M.closed(win, deep)
         local stop = vim.fn.foldclosedend(line)
         add(start, stop)
         if deep then
-          vim.cmd(("silent! %dfoldopen"):format(start))
-          -- (unless it would not open)
+          -- (a fold of the very same lines may be closed inside it, and
+          -- one inside that: each is opened, and closed again after)
+          local opened = 0
+          repeat
+            vim.cmd(("silent! %dfoldopen"):format(start))
+            opened = opened + 1
+          until opened == 20 or not M.is_closed(start, stop)
           if not M.is_closed(start, stop) then
             walk(start, stop)
-            close_exact(start, stop)
+          end
+          for _ = 1, opened do
+            close_again(start, stop)
           end
         end
         line = stop + 1
@@ -257,6 +264,24 @@ function close_exact(start, stop)
     end
   end
   return M.reach ~= nil and M.reach(start, stop) == true and M.is_closed(start, stop)
+end
+
+--- Close a fold again that was opened to look into it. Where a fold of
+--- the very same lines is closed inside it, those lines read as closed
+--- already, and Vim tells the two apart by nothing: closing at the first
+--- line closes the fold around the closed one, which is it. (Were that a
+--- fold of other lines, it is opened again.)
+---@return boolean
+function close_again(start, stop)
+  if not M.is_closed(start, stop) then
+    return close_exact(start, stop)
+  end
+  vim.cmd(("silent! %dfoldclose"):format(start))
+  if M.is_closed(start, stop) then
+    return true
+  end
+  vim.cmd(("silent! %dfoldopen"):format(start))
+  return false
 end
 
 --- As above. In a window with folding switched off the fold is closed all

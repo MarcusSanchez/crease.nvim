@@ -518,6 +518,26 @@ lib.run(function(t)
   vim.cmd("normal! zR")
   vim.cmd("bwipeout!")
 
+  -- two folds on the very same lines, both closed: the look inside them
+  -- as their file's folds are kept leaves both closed
+  local twins = file_kept("twins.txt", { "a", "\t\tb", "\t\tc", "d" }, {})
+  vim.fn.delete(state)
+  vim.cmd.edit(vim.fn.fnameescape(twins))
+  vim.cmd("normal! zR")
+  vim.cmd("normal! 2Gzc")
+  vim.cmd("normal! 2Gzc")
+  persist.save(0)
+  local opens = 0
+  while vim.fn.foldclosed(2) ~= -1 and opens < 9 do
+    vim.cmd("normal! 2Gzo")
+    opens = opens + 1
+  end
+  check("two folds on the same lines, both closed: kept as one, and both closed still", { kept(), opens }, {
+    "2..3",
+    2,
+  })
+  vim.cmd("bwipeout!")
+
   -- A window that does not fold the plugin's way is not looked into: a
   -- fold with no line of its own (made by hand over two open ones) would
   -- not close again.
