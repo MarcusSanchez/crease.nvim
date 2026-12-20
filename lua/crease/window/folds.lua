@@ -152,6 +152,8 @@ end
 
 local close_exact, close_again
 
+local DEEPEST = 20 -- how deep Vim nests an expression's folds: no fold is looked for deeper
+
 --- Closed folds in the window, outermost first, counting the ones
 --- `M.visiting` names as closed. With `deep`, the folds closed inside
 --- them as well, each after the fold that holds it: a closed fold hides
@@ -178,7 +180,25 @@ function M.closed(win, deep)
   for _, v in ipairs(counted) do
     first_at[v.start] = first_at[v.start] or v
   end
-  local function walk(first, last, top)
+  local walk
+  --- What is closed inside the closed fold of these lines: it is opened
+  --- to look, and closed as it was. (A fold of the very same lines may be
+  --- closed inside it, and one inside that: each is opened, and closed
+  --- again after.)
+  local function look_inside(start, stop)
+    local opened = 0
+    repeat
+      vim.cmd(("silent! %dfoldopen"):format(start))
+      opened = opened + 1
+    until opened == DEEPEST or not M.is_closed(start, stop)
+    if not M.is_closed(start, stop) then
+      walk(start, stop)
+    end
+    for _ = 1, opened do
+      close_again(start, stop)
+    end
+  end
+  function walk(first, last, top)
     local line = first
     while line <= last do
       local start = vim.fn.foldclosed(line)
@@ -193,19 +213,7 @@ function M.closed(win, deep)
         local stop = vim.fn.foldclosedend(line)
         add(start, stop)
         if deep then
-          -- (a fold of the very same lines may be closed inside it, and
-          -- one inside that: each is opened, and closed again after)
-          local opened = 0
-          repeat
-            vim.cmd(("silent! %dfoldopen"):format(start))
-            opened = opened + 1
-          until opened == 20 or not M.is_closed(start, stop)
-          if not M.is_closed(start, stop) then
-            walk(start, stop)
-          end
-          for _ = 1, opened do
-            close_again(start, stop)
-          end
+          look_inside(start, stop)
         end
         line = stop + 1
       elseif v then
@@ -336,7 +344,7 @@ function M.close_all(list)
     local opened, closed = {}, {}
     for index = #list, 1, -1 do
       local fold = list[index]
-      for _ = 1, 20 do
+      for _ = 1, DEEPEST do
         local s, e = vim.fn.foldclosed(fold.start), vim.fn.foldclosedend(fold.start)
         -- (none; or the fold itself; or a closed one inside it that begins
         -- on its line, which hides nothing of it)
@@ -351,6 +359,10 @@ function M.close_all(list)
       end
       closed[index] = close_exact(fold.start, fold.stop)
     end
+    -- (By their lines alone, and not as the look of `M.closed` closes what
+    -- it opened: closing where the lines read as closed already would
+    -- close a fold here that was open, where one of two folds on the very
+    -- same lines is closed and the list names those lines.)
     for index = #opened, 1, -1 do
       close_exact(opened[index][1], opened[index][2])
     end

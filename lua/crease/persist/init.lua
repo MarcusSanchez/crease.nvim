@@ -73,22 +73,35 @@ local function window_of(buf)
   return best
 end
 
+--- Whether the window's folds were built anew since the folds kept were
+--- closed in it (treesitter's first passes do that, and open everything).
+--- Told only while the folds are watched, and never after an edit, whose
+--- own fold changes are the user's.
+---@param w crease.persist.Window
+local function rebuilt_since(buf, win, w)
+  return w.signature and w.tick == vim.api.nvim_buf_get_changedtick(buf) and signature(buf, win, w.folds) ~= w.signature
+end
+
+--- Close the folds kept again after such a rebuild, and note the fold
+--- levels as they are now: once for each rebuild, what is opened after
+--- this is the user's.
+---@param w crease.persist.Window
+local function put_back(buf, win, w)
+  apply(buf, win, w.folds, w.applied)
+  w.signature = signature(buf, win, w.folds)
+end
+
 --- What is to be kept of a window: what is closed in it, and before that
---- the folds kept that still wait for a fold to close.
+--- the folds kept that still wait for a fold to close. It does two things
+--- on the way: the folds kept are put back first, if the window's folds
+--- were built anew while they are watched, so that what is read is what
+--- the user left; and a fold kept that is found closed waits no more:
+--- from here on it is kept only while it is closed.
 ---@param w crease.persist.Window
 ---@return crease.persist.Fold[]
 local function kept(buf, win, w)
-  -- while still watching: if treesitter rebuilt the folds since the
-  -- restore, put the saved ones back before reading the window's state:
-  -- never after an edit, whose own fold changes are the user's. (And once
-  -- for each rebuild: what is opened after this is the user's too.)
-  if
-    w.signature
-    and w.tick == vim.api.nvim_buf_get_changedtick(buf)
-    and signature(buf, win, w.folds) ~= w.signature
-  then
-    apply(buf, win, w.folds, w.applied)
-    w.signature = signature(buf, win, w.folds)
+  if rebuilt_since(buf, win, w) then
+    put_back(buf, win, w)
   end
   -- What is closed inside a closed fold is found by opening that fold and
   -- closing it again. Not while text is typed, nor in a window that does
@@ -127,10 +140,7 @@ end
 --- for its buffer's file, or forget the file if nothing is. Nothing is
 --- done for a window that was not taken up for the buffer, one the options
 --- say to skip, or one in diff mode (what is closed there is diff's doing,
---- the lines that are the same); nor for a buffer that is not loaded:
---- Neovim ended from outside (a signal, or the program it runs in gone)
---- unloads its buffers before their windows are left, and their folds are
---- there still, their text is not. (`v:dying` tells of a signal alone.)
+--- the lines that are the same); nor for a buffer that is not loaded.
 ---@param buf integer 0 for the current one
 ---@param win? integer
 function M.save(buf, win)
@@ -140,6 +150,9 @@ function M.save(buf, win)
   if not (w and w.buf == buf) or not real_file(buf) or not real_window(win) or vim.wo[win].diff then
     return
   elseif not vim.api.nvim_buf_is_loaded(buf) then
+    -- Neovim ended from outside (a signal, or the program it runs in gone)
+    -- unloads its buffers before their windows are left: their folds are
+    -- there still, their text is not. (`v:dying` tells of a signal alone.)
     return
   end
   local folds_kept = kept(buf, win, w)
@@ -183,13 +196,13 @@ local function close_when_ready(buf, win, w, copied)
       if not alive() or not w.signature then
         return
       end
+      -- (what `rebuilt_since` asks, in two steps: an edit ends the watch)
       if w.tick ~= vim.api.nvim_buf_get_changedtick(buf) then
         w.signature = nil -- edited since the restore: the user's folds rule
         return
       end
       if signature(buf, win, w.folds) ~= w.signature then
-        apply(buf, win, w.folds, w.applied) -- rebuilt: put them back, keep watching
-        w.signature = signature(buf, win, w.folds)
+        put_back(buf, win, w) -- rebuilt: keep watching
         return watch(1)
       end
       if checks[i + 1] then
@@ -263,18 +276,12 @@ end
 --- server's first answer), and what is closed carried across. While the
 --- folds are watched this is the moment to look: if treesitter has rebuilt
 --- them since the last look, what was closed is open, and would be
---- carried across open.
+--- carried across open. (The fold levels are not noted here as `put_back`
+--- notes them: `rebuilt` notes the new source's, once its folds are there.)
 local function rebuilding(buf)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     local w = windows[win]
-    if
-      w
-      and w.buf == buf
-      and real_window(win)
-      and w.signature
-      and w.tick == vim.api.nvim_buf_get_changedtick(buf)
-      and signature(buf, win, w.folds) ~= w.signature
-    then
+    if w and w.buf == buf and real_window(win) and rebuilt_since(buf, win, w) then
       apply(buf, win, w.folds, w.applied)
     end
   end

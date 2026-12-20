@@ -71,24 +71,24 @@ local function closed_folds(win, deep)
   -- (a fold before those inside it, whatever order they were found in;
   -- then each one written when the next lies beyond it)
   table.sort(list, folds.by_start)
-  local entries = {}
+  local written = {}
   vim.api.nvim_win_call(win, function()
     local holding = {} ---@type crease.Fold[] the folds the next one may lie inside, outermost first
-    local function done()
+    local function write_innermost()
       local fold = table.remove(holding)
-      entries[#entries + 1] = fold_entry(fold.start, fold.stop)
+      written[#written + 1] = fold_entry(fold.start, fold.stop)
     end
     for _, fold in ipairs(list) do
       while #holding > 0 and fold.start > holding[#holding].stop do
-        done()
+        write_innermost()
       end
       holding[#holding + 1] = fold
     end
     while #holding > 0 do
-      done()
+      write_innermost()
     end
   end)
-  return entries
+  return written
 end
 
 M.dir, M.state_file, M.entries, M.closed_folds = dir, state_file, entries, closed_folds
