@@ -1,9 +1,17 @@
--- Folds kept inside closed folds: closed again inside them when their
--- file is shown, whichever of them the file names first and wherever
--- their lines have got to, and kept from a window as they lie in it. On
--- indentation's folds mostly; on the stand-in server where a fold is the
--- server's alone and comes after the fold around it is closed. (With them
--- one fold kept that waits for a fold with no server about.)
+-- Folds kept inside closed folds. In the order of the suite: closed again
+-- inside them as their file is shown, whichever of them the file names
+-- first, three deep, and lines kept that are no fold left waiting
+-- (indentation's folds); a fold of the stand-in server's alone, which
+-- comes after the fold around it is closed; a line that changes hands as
+-- a fold is closed, and the folds closed before it closed once more; not
+-- while text is typed; kept from a window as they lie in it, each before
+-- the fold that holds it, a search's visited folds among them, and closed
+-- as they were left when the file is shown again; found again where the
+-- fold around them is, once lines have moved; two folds on the very same
+-- lines; a window that folds another way, looked into at no save and
+-- nothing opened in it; a save while text is typed. (Among them one fold
+-- kept that is not inside another: it waits for a fold, no server about,
+-- and is staged as the rest are.)
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$")
 local lib = dofile(here .. "/helpers/lib.lua")
 local standin = dofile(here .. "/helpers/server.lua")
@@ -12,9 +20,10 @@ lib.run(function(t)
   local ranges = require("crease.ranges")
   local folds = require("crease.window.folds")
   local persist = require("crease.persist")
+  local applying = require("crease.persist.apply")
+  local options = require("crease.window.options")
   require("crease").setup()
   local dir = vim.fn.fnamemodify(vim.env.CREASE_LOG, ":h")
-  local state ---@type string the file that holds what is kept for the file last staged
   local server = standin.new()
   vim.filetype.add({ extension = { sfx = "standinft" } })
   server.enable({ "standinft" })
@@ -29,12 +38,16 @@ lib.run(function(t)
   local function known()
     return ranges.has(0) and spans(ranges.ranges(0)) or "none"
   end
+  --- Where what is kept for a file is written.
+  local function state_of(file)
+    return vim.fn.stdpath("state") .. "/crease/" .. file:gsub("[/\\:]", "%%") .. ".json"
+  end
   --- What is kept for the file.
-  local function kept()
-    if vim.fn.filereadable(state) == 0 then
+  local function kept(file)
+    if vim.fn.filereadable(state_of(file)) == 0 then
       return "nothing"
     end
-    return spans(vim.json.decode(table.concat(vim.fn.readfile(state), "\n")))
+    return spans(vim.json.decode(table.concat(vim.fn.readfile(state_of(file)), "\n")))
   end
   --- Let the server answer, and wait for its folds.
   local function answer()
@@ -44,10 +57,6 @@ lib.run(function(t)
       return ranges.has(0)
     end, 10)
     t.wait(30)
-  end
-  local function done()
-    answer()
-    vim.cmd("bwipeout!")
   end
   --- What is closed in the window: with `deep`, inside closed folds too.
   local function closed(deep)
@@ -63,7 +72,7 @@ lib.run(function(t)
     }
   end
   --- A file of its own with this text, its folds kept as named, in that
-  --- order. What `kept` tells of is this file's from here on.
+  --- order.
   local function file_kept(name, text, named)
     local file = dir .. "/" .. name
     vim.fn.writefile(text, file)
@@ -71,41 +80,57 @@ lib.run(function(t)
     for _, r in ipairs(named) do
       saved[#saved + 1] = entry_of(text, r[1], r[2])
     end
-    state = vim.fn.stdpath("state") .. "/crease/" .. file:gsub("[/\\:]", "%%") .. ".json"
-    vim.fn.mkdir(vim.fn.fnamemodify(state, ":h"), "p")
-    vim.fn.writefile({ vim.json.encode(saved) }, state)
+    vim.fn.mkdir(vim.fn.fnamemodify(state_of(file), ":h"), "p")
+    vim.fn.writefile({ vim.json.encode(saved) }, state_of(file))
     return file
   end
   --- The same with nothing kept for it.
   local function file_new(name, text)
     local file = file_kept(name, text, {})
-    vim.fn.delete(state)
+    vim.fn.delete(state_of(file))
     return file
   end
-  --- The file shown, and its folds kept given the time to be closed again.
-  local function show_kept(file)
+  --- The file shown.
+  local function show(file)
     vim.cmd.edit(vim.fn.fnameescape(file))
+  end
+  --- And its folds kept given the time to be closed again.
+  local function show_kept(file)
+    show(file)
     t.wait(400)
+  end
+  --- The window's folds made by hand, by this command: it folds another
+  --- way than the plugin's from here on.
+  local function fold_by_hand(command)
+    vim.cmd("setlocal foldmethod=manual")
+    vim.cmd("normal! zE")
+    vim.cmd(command)
+  end
+  --- And undone: the folds made by hand deleted, the window folding the
+  --- plugin's way again.
+  local function unfold_by_hand()
+    vim.cmd("normal! zE")
+    vim.cmd("setlocal foldmethod=expr")
   end
 
   -- A fold kept inside another, the outer one named first: that one is
   -- closed first, and opened again for the inner one. (No server here:
   -- indentation folds.)
-  local lines = { "a", "\tb", "\t\tc", "\t\td", "\te", "f" }
-  local nested = file_kept("nested.txt", lines, { { 2, 5 }, { 3, 4 } })
+  local nested_text = { "a", "\tb", "\t\tc", "\t\td", "\te", "f" }
+  local nested = file_kept("nested.txt", nested_text, { { 2, 5 }, { 3, 4 } })
   show_kept(nested)
   check("kept with the outer fold first: the outer fold is closed", closed(), "2..5")
   check("and the inner one inside it: the outer one was opened for it", closed(true), "2..5 3..4")
   vim.cmd("normal! 2Gzo")
   check("the outer one opened, the inner one shows closed", closed(), "3..4")
   persist.save(0)
-  check("it is kept once, as a closed fold", kept(), "3..4")
+  check("it is kept once, as a closed fold", kept(nested), "3..4")
   vim.cmd("normal! zR")
   persist.save(0)
-  check("and opened, it is no longer kept", kept(), "nothing")
+  check("and opened, it is no longer kept", kept(nested), "nothing")
   vim.cmd("bwipeout!")
   -- written inner first, both are closed again
-  file_kept("nested.txt", lines, { { 3, 4 }, { 2, 5 } })
+  file_kept("nested.txt", nested_text, { { 3, 4 }, { 2, 5 } })
   show_kept(nested)
   vim.cmd("normal! 2Gzo")
   check("written inner first, the inner one is closed inside the outer one", closed(), "3..4")
@@ -129,21 +154,21 @@ lib.run(function(t)
   vim.cmd("bwipeout!")
   -- text kept that is found inside a closed fold, with no fold of exactly
   -- its lines: the fold around it is closed again, and that is all
-  local none = file_kept("none.txt", { "a", "\tb", "\t\tc", "\t\td", "\te", "f" }, { { 2, 5 }, { 4, 5 } })
+  local none = file_kept("none.txt", nested_text, { { 2, 5 }, { 4, 5 } })
   show_kept(none)
   check("lines kept that are no fold, inside a closed fold: that one is closed again, and nothing else", {
     closed(),
     closed(true),
   }, { "2..5", "2..5" })
   persist.save(0)
-  check("and they go on waiting", kept(), "4..5 2..5")
+  check("and they go on waiting", kept(none), "4..5 2..5")
   vim.cmd("bwipeout!")
 
   -- A fold kept that has no fold yet, closed by hand once it has one and
   -- before it is closed for its file. (Indented by four columns: no fold
   -- while 'shiftwidth' is 8.)
   local late = file_kept("late.txt", { "a", "    b", "    c", "d" }, { { 2, 3 } })
-  vim.cmd.edit(vim.fn.fnameescape(late))
+  show(late)
   assert(vim.fn.foldlevel(2) == 0, "a fold from the start")
   vim.bo.shiftwidth = 4
   vim.cmd("normal! zx")
@@ -151,14 +176,15 @@ lib.run(function(t)
   persist.save(0)
   check("a fold kept that had nothing to close, then closed by hand: kept once, as a closed fold", {
     closed(),
-    kept(),
+    kept(late),
   }, { "2..3", "2..3" })
   vim.cmd("bwipeout!")
 
   -- A fold of the server's alone, kept inside a fold that is there before
   -- the server answers: that one is closed by then, and is opened for it.
   -- (By its indentation the file has 2..5; the server names it, and 3..4
-  -- inside it.)
+  -- inside it. The stand-in's ranges count lines from 0, the folds kept
+  -- from 1.)
   server.ranges = standin.ranges({ { 1, 4 }, { 2, 3 } })
   server.held = true
   local inside = file_kept("inside.sfx", { "a", "\tb", "\tc", "\td", "\te", "f" }, { { 3, 4 }, { 2, 5 } })
@@ -175,7 +201,7 @@ lib.run(function(t)
   }, { "2..5 3..4", "2..5", "2..5 3..4" })
   vim.cmd("normal! 2Gzo")
   check("and shows closed once the outer one is opened", closed(), "3..4")
-  done()
+  vim.cmd("bwipeout!")
 
   -- Two folds of the server's kept inside one closed fold, the second with
   -- a line it shares with its neighbour (the branches of an if and its
@@ -208,12 +234,12 @@ lib.run(function(t)
     closed(),
     closed(true),
   }, { "2..14", "2..14 4..7 9..12" })
-  done()
-  -- And one closed in plain sight, then covered by the next: the branch of
-  -- an inner chain, then that chain. A branch of the chain around is
-  -- closed after them, and its claim has what holds both worked out
-  -- again: the first, hidden by then, comes out of that open, and is
-  -- closed once more as well.
+  vim.cmd("bwipeout!")
+  -- And one closed in plain sight, then covered by the next: 13..15, the
+  -- branch of an inner chain, then 11..15, that chain. 4..6, a branch of
+  -- the chain around, is closed after them, and its claim has what holds
+  -- both worked out again: 13..15, hidden by then, comes out of that open,
+  -- and is closed once more as well.
   server.ranges = standin.ranges({
     { 0, 17 },
     { 1, 3 },
@@ -252,12 +278,13 @@ lib.run(function(t)
     closed(),
     closed(true),
   }, { "4..6 11..15", "4..6 11..15 13..15" })
-  done()
+  vim.cmd("bwipeout!")
 
   -- While text is typed no fold is opened for one that it hides: a fold
   -- with no line of its own would not close again before the typing ends.
-  -- In a Neovim of its own, the keys really typed, and the closing asked
-  -- for as a file's folds are closed again.
+  -- In a Neovim of its own, the keys really typed, and `apply` called as
+  -- the closing of a file's folds calls it (the folds kept are switched
+  -- off there: the closing is the check's own).
   local restoring = lib.child({ init = 'require("crease").setup({ persist = { enabled = false } })' })
   restoring.lua(
     [[
@@ -272,6 +299,7 @@ lib.run(function(t)
     local buf, win = vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_win()
     require("crease.persist.apply").apply(buf, win, { ... }, applied)
     local closed = {}
+    -- (inside closed folds too once no text is typed: the plugin itself looks into none while it is)
     for _, fold in ipairs(require("crease.window.folds").closed(0, vim.api.nvim_get_mode().mode == "n")) do
       closed[#closed + 1] = fold.start .. ".." .. fold.stop
     end
@@ -280,13 +308,13 @@ lib.run(function(t)
   restoring.typed("i")
   check(
     "while text is typed a fold kept that a closed fold hides waits, and nothing is opened",
-    restoring.lua(asked, entry_of(lines, 3, 4)),
+    restoring.lua(asked, entry_of(nested_text, 3, 4)),
     { "i", false, "2..5" }
   )
   restoring.typed("<Esc>")
   check(
     "asked again once the typing is over, it is closed inside the fold that hides it",
-    restoring.lua(asked, entry_of(lines, 3, 4)),
+    restoring.lua(asked, entry_of(nested_text, 3, 4)),
     { "n", true, "2..5 3..4" }
   )
 
@@ -294,7 +322,7 @@ lib.run(function(t)
   -- one that holds it and the rest in the file's order; and looking for
   -- it leaves the window as it was.
   local saved = file_new("saved.txt", { "a", "\tb", "\t\tc", "\t\t\td", "\t\t\te", "\t\tf", "\tg", "h", "\ti", "\tj" })
-  vim.cmd.edit(vim.fn.fnameescape(saved))
+  show(saved)
   vim.cmd("normal! zR")
   vim.cmd("normal! 4Gzc")
   vim.cmd("normal! 3Gzc")
@@ -302,7 +330,11 @@ lib.run(function(t)
   vim.cmd("normal! 9Gzc")
   local view = vim.fn.winsaveview()
   persist.save(0)
-  check("folds closed inside closed folds are kept, each before the fold that holds it", kept(), "4..5 3..6 2..7 9..10")
+  check(
+    "folds closed inside closed folds are kept, each before the fold that holds it",
+    kept(saved),
+    "4..5 3..6 2..7 9..10"
+  )
   check("and the window is as it was: the same folds closed, the same view", {
     closed(),
     closed(true),
@@ -326,7 +358,7 @@ lib.run(function(t)
   folds.visiting = visiting
   check(
     "with folds that only count as closed among them, each is still before the fold that holds it",
-    kept(),
+    kept(saved),
     "4..5 3..6 2..7"
   )
   vim.cmd("normal! zR")
@@ -339,24 +371,24 @@ lib.run(function(t)
   local alike =
     { "a", "\tx", "\t\ty", "\t\ty", "\tz", "b", "\tw", "\t\ty", "\t\ty", "\tv", "\t\ty", "\t\ty", "\tz", "c" }
   local moved = file_new("moved.txt", alike)
-  vim.cmd.edit(vim.fn.fnameescape(moved))
+  show(moved)
   vim.cmd("normal! zR")
   vim.cmd("normal! 8Gzc")
   vim.cmd("normal! 11Gzc")
   vim.cmd("normal! 7Gzc")
   persist.save(0)
-  assert(kept() == "8..9 11..12 7..13", "not kept: " .. kept())
-  local entries = vim.fn.readfile(state)
+  assert(kept(moved) == "8..9 11..12 7..13", "not kept: " .. kept(moved))
+  local kept_before = vim.fn.readfile(state_of(moved))
   vim.cmd("bwipeout!")
   --- The file shown again with `lines` in it and the same folds kept:
   --- what is closed, and what is kept at a save then.
   local function shown_with(lines)
-    vim.fn.writefile(entries, state)
+    vim.fn.writefile(kept_before, state_of(moved))
     vim.fn.writefile(lines, moved)
     show_kept(moved)
     local found = closed(true)
     persist.save(0)
-    local again = kept()
+    local again = kept(moved)
     vim.cmd("normal! zR")
     vim.cmd("bwipeout!")
     return { found, again }
@@ -396,7 +428,7 @@ lib.run(function(t)
   persist.save(0)
   check("a fold kept inside another that still waits, lines put above: written where it lies now", {
     closed(true),
-    kept(),
+    kept(waits),
   }, { "6..9", "8..9 6..9" })
   vim.cmd("normal! zR")
   vim.cmd("bwipeout!")
@@ -404,7 +436,7 @@ lib.run(function(t)
   -- two folds on the very same lines, both closed: the look inside them
   -- as their file's folds are kept leaves both closed
   local twins = file_new("twins.txt", { "a", "\t\tb", "\t\tc", "d" })
-  vim.cmd.edit(vim.fn.fnameescape(twins))
+  show(twins)
   vim.cmd("normal! zR")
   vim.cmd("normal! 2Gzc")
   vim.cmd("normal! 2Gzc")
@@ -414,7 +446,7 @@ lib.run(function(t)
     vim.cmd("normal! 2Gzo")
     opens = opens + 1
   end
-  check("two folds on the same lines, both closed: kept as one, and both closed still", { kept(), opens }, {
+  check("two folds on the same lines, both closed: kept as one, and both closed still", { kept(twins), opens }, {
     "2..3",
     2,
   })
@@ -424,53 +456,48 @@ lib.run(function(t)
   -- fold with no line of its own (made by hand over two open ones) would
   -- not close again.
   local hand = file_new("hand.txt", { "a", "b", "c", "d", "e", "f", "g", "h", "i" })
-  vim.cmd.edit(vim.fn.fnameescape(hand))
-  vim.cmd("setlocal foldmethod=manual")
-  vim.cmd("normal! zE")
-  vim.cmd("2,4fold | 2foldopen | 5,8fold | 5foldopen | 2,8fold")
+  show(hand)
+  fold_by_hand("2,4fold | 2foldopen | 5,8fold | 5foldopen | 2,8fold")
   assert(closed() == "2..8", "not made by hand: " .. closed())
   persist.save(0)
   check("folds made by hand, one with no line of its own closed: a save leaves it closed, and keeps it", {
     closed(),
-    kept(),
+    kept(hand),
   }, { "2..8", "2..8" })
-  vim.cmd("normal! zE")
-  vim.cmd("setlocal foldmethod=expr")
+  unfold_by_hand()
   vim.cmd("bwipeout!")
   -- Nor is a closed fold opened there for a fold kept that it hides: the
-  -- fold kept waits, and the fold that hides it stays closed. (The closing
-  -- asked for as a file's folds are closed again.)
+  -- fold kept waits, and the fold that hides it stays closed. (`apply`
+  -- called as the closing of a file's folds calls it.)
   local letters = { "a", "b", "c", "d", "e", "f", "g", "h", "i" }
+  -- (2..8, a fold with no line of its own, closed over 6..7)
+  local hidden = "2,4fold | 2foldopen | 5,8fold | 5foldopen | 6,7fold | 6foldopen | 2,8fold"
   local byhand = file_new("byhand.txt", letters)
-  vim.cmd.edit(vim.fn.fnameescape(byhand))
-  vim.cmd("setlocal foldmethod=manual")
-  vim.cmd("normal! zE")
-  vim.cmd("2,4fold | 2foldopen | 5,8fold | 5foldopen | 6,7fold | 6foldopen | 2,8fold")
+  show(byhand)
+  fold_by_hand(hidden)
   assert(closed() == "2..8", "not made by hand: " .. closed())
   local reached = {}
   local buf, win = vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_win()
-  require("crease.persist.apply").apply(buf, win, { entry_of(letters, 6, 7) }, reached)
+  applying.apply(buf, win, { entry_of(letters, 6, 7) }, reached)
   check(
     "in a window that folds another way no closed fold is opened for a fold kept: it waits, the fold stays closed",
     { reached[1] == true, closed() },
     { false, "2..8" }
   )
-  vim.cmd("normal! zE")
-  vim.cmd("setlocal foldmethod=expr")
+  unfold_by_hand()
   vim.cmd("bwipeout!")
   -- And as its file is shown, the fold that hides it named first: the
   -- fold kept waits, and stays kept. (The file has no folds until they are
-  -- made by hand; they are closed again a moment later, and a window that
-  -- does fold the plugin's way is the current one by then.)
+  -- made by hand; they are closed again a moment later. A window that does
+  -- fold the plugin's way is the current one by then: the closing is done
+  -- in the file's window, whichever is current.)
   local beside = file_new("beside.txt", { "a", "\tb", "\tc", "d" })
   local shownhand = file_kept("shownhand.txt", letters, { { 2, 8 }, { 6, 7 } })
-  vim.cmd.edit(vim.fn.fnameescape(beside))
+  show(beside)
   vim.cmd("split " .. vim.fn.fnameescape(shownhand))
-  vim.cmd("setlocal foldmethod=manual")
-  vim.cmd("normal! zE")
-  vim.cmd("2,4fold | 2foldopen | 5,8fold | 5foldopen | 6,7fold | 6foldopen | 2,8fold")
+  fold_by_hand(hidden)
   vim.cmd("wincmd p")
-  assert(require("crease.window.options").ours(), "the window beside does not fold the plugin's way")
+  assert(options.ours(), "the window beside does not fold the plugin's way")
   t.wait(400)
   vim.cmd("wincmd p")
   assert(vim.fn.expand("%:t") == "shownhand.txt", "not back in the file's window: " .. vim.fn.expand("%:t"))
@@ -478,12 +505,11 @@ lib.run(function(t)
   persist.save(0)
   check(
     "the same as its file is shown: the fold that hides it is closed still, and the fold kept is kept, waiting",
-    { left, kept() },
+    { left, kept(shownhand) },
     { "2..8", "6..7 2..8" }
   )
-  vim.cmd("normal! zE")
-  vim.cmd("setlocal foldmethod=expr")
-  vim.cmd("bwipeout!")
+  unfold_by_hand()
+  vim.cmd("bwipeout!") -- (the file's buffer, then the one beside it)
   vim.cmd("bwipeout!")
 
   -- A save while text is typed opens no fold to look into it either: a
