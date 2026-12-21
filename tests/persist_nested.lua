@@ -462,7 +462,7 @@ lib.run(function(t)
   -- fold kept waits, and stays kept. (The file has no folds until they are
   -- made by hand; they are closed again a moment later, and a window that
   -- does fold the plugin's way is the current one by then.)
-  local beside = file_new("beside.txt", { "a", "	b", "	c", "d" })
+  local beside = file_new("beside.txt", { "a", "\tb", "\tc", "d" })
   local shownhand = file_kept("shownhand.txt", letters, { { 2, 8 }, { 6, 7 } })
   vim.cmd.edit(vim.fn.fnameescape(beside))
   vim.cmd("split " .. vim.fn.fnameescape(shownhand))
