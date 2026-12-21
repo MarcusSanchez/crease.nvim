@@ -5,6 +5,7 @@ local M = {}
 
 local folds = require("crease.window.folds")
 local making = require("crease.fold.make")
+local options = require("crease.window.options")
 local typing = require("crease.ranges.state").typing
 
 --- Call `fn` in the window, its folds and their levels to be seen whether
@@ -81,16 +82,19 @@ local function locate_all(saved, lines)
   return where
 end
 
---- Close the fold of exactly these lines in the current window, and say
---- whether there is one. A closed fold that hides it is opened for that,
---- and closed again after: a fold kept may lie inside one that is closed
---- before it can be. (Not while text is typed: a fold with no line of its
---- own, opened then, would not close again before the typing ends.)
+--- Close the fold of exactly these lines in the window, which is the
+--- current one, and say whether it was closed. A closed fold that hides
+--- it is opened for that, and closed again after: a fold kept may lie
+--- inside one that is closed before it can be. (Not while text is typed,
+--- nor in a window that does not fold the plugin's way: a fold with no
+--- line of its own, opened there, may not close again. The fold kept
+--- waits.)
+---@param win integer
 ---@param start integer
 ---@param stop integer
 ---@return boolean
-local function close_kept(start, stop)
-  if typing() then
+local function close_kept(win, start, stop)
+  if typing() or not options.ours(win) then
     return folds.close_exact(start, stop)
   end
   return folds.close_all({ { start = start, stop = stop } })[1]
@@ -117,7 +121,7 @@ local function apply(buf, win, saved, applied, only_pending)
           if s then
             start, stop = s, e
           end
-          if vim.fn.foldlevel(start) > 0 and close_kept(start, stop) then
+          if vim.fn.foldlevel(start) > 0 and close_kept(win, start, stop) then
             applied[i] = true
             closed[#closed + 1] = { start = start, stop = stop }
           end
@@ -131,7 +135,7 @@ local function apply(buf, win, saved, applied, only_pending)
     -- is no fold of those lines any more, and is left: `close_kept` says
     -- false.)
     for _, fold in ipairs(closed) do
-      close_kept(fold.start, fold.stop)
+      close_kept(win, fold.start, fold.stop)
     end
   end)
 end

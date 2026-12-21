@@ -437,6 +437,54 @@ lib.run(function(t)
   vim.cmd("normal! zE")
   vim.cmd("setlocal foldmethod=expr")
   vim.cmd("bwipeout!")
+  -- Nor is a closed fold opened there for a fold kept that it hides: the
+  -- fold kept waits, and the fold that hides it stays closed. (The closing
+  -- asked for as a file's folds are closed again.)
+  local letters = { "a", "b", "c", "d", "e", "f", "g", "h", "i" }
+  local byhand = file_new("byhand.txt", letters)
+  vim.cmd.edit(vim.fn.fnameescape(byhand))
+  vim.cmd("setlocal foldmethod=manual")
+  vim.cmd("normal! zE")
+  vim.cmd("2,4fold | 2foldopen | 5,8fold | 5foldopen | 6,7fold | 6foldopen | 2,8fold")
+  assert(closed() == "2..8", "not made by hand: " .. closed())
+  local reached = {}
+  local buf, win = vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_win()
+  require("crease.persist.apply").apply(buf, win, { entry_of(letters, 6, 7) }, reached)
+  check(
+    "in a window that folds another way no closed fold is opened for a fold kept: it waits, the fold stays closed",
+    { reached[1] == true, closed() },
+    { false, "2..8" }
+  )
+  vim.cmd("normal! zE")
+  vim.cmd("setlocal foldmethod=expr")
+  vim.cmd("bwipeout!")
+  -- And as its file is shown, the fold that hides it named first: the
+  -- fold kept waits, and stays kept. (The file has no folds until they are
+  -- made by hand; they are closed again a moment later, and a window that
+  -- does fold the plugin's way is the current one by then.)
+  local beside = file_new("beside.txt", { "a", "	b", "	c", "d" })
+  local shownhand = file_kept("shownhand.txt", letters, { { 2, 8 }, { 6, 7 } })
+  vim.cmd.edit(vim.fn.fnameescape(beside))
+  vim.cmd("split " .. vim.fn.fnameescape(shownhand))
+  vim.cmd("setlocal foldmethod=manual")
+  vim.cmd("normal! zE")
+  vim.cmd("2,4fold | 2foldopen | 5,8fold | 5foldopen | 6,7fold | 6foldopen | 2,8fold")
+  vim.cmd("wincmd p")
+  assert(require("crease.window.options").ours(), "the window beside does not fold the plugin's way")
+  t.wait(400)
+  vim.cmd("wincmd p")
+  assert(vim.fn.expand("%:t") == "shownhand.txt", "not back in the file's window: " .. vim.fn.expand("%:t"))
+  local left = closed()
+  persist.save(0)
+  check(
+    "the same as its file is shown: the fold that hides it is closed still, and the fold kept is kept, waiting",
+    { left, kept() },
+    { "2..8", "6..7 2..8" }
+  )
+  vim.cmd("normal! zE")
+  vim.cmd("setlocal foldmethod=expr")
+  vim.cmd("bwipeout!")
+  vim.cmd("bwipeout!")
 
   -- A save while text is typed opens no fold to look into it either: a
   -- fold with no line of its own (the chain of an if and its else) would
