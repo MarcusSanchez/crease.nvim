@@ -611,7 +611,9 @@ the lines it had, or wherever it has moved to. A fold whose text has
 changed stays open. No other lines are hidden in its place. A fold closed
 inside a closed fold is kept as well, and is closed again inside it. (A
 write made in Insert mode keeps the folds in plain sight alone; the next
-time the file is kept outside Insert mode has them all.)
+time the file is kept outside Insert mode has them all. In a window that
+folds another way the folds in plain sight alone are kept at any time, and
+no closed fold is opened to close one inside it again.)
 
 A file's folds are kept when it leaves its window or the window is closed,
 when it is written, when it is read again with `:edit!`, and when Neovim
