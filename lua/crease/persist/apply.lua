@@ -19,6 +19,7 @@ end
 --- Whether the fold's text stands at this line now. (The same text by its
 --- hash, made as `fold_entry` of crease.persist.file makes it.)
 ---@param fold crease.persist.Fold
+---@param lines string[]
 ---@param at integer
 ---@return boolean
 local function stands(fold, lines, at)
@@ -29,6 +30,7 @@ end
 --- Where the fold's text now lives: its saved lines if unchanged, else the
 --- first place the same text occurs, else nil.
 ---@param fold crease.persist.Fold
+---@param lines string[]
 ---@return integer? start
 local function locate(fold, lines)
   if stands(fold, lines, fold.start) then
@@ -59,6 +61,8 @@ local function locate_all(saved, lines)
   end
   table.sort(order, function(a, b)
     local x, y = saved[a], saved[b]
+    -- (a list of folds kept may name the same lines twice, and the sort
+    -- keeps no order of its own: those by their place in the list)
     if x.start == y.start and x.stop == y.stop then
       return a < b
     end
@@ -82,19 +86,29 @@ local function locate_all(saved, lines)
   return where
 end
 
+--- Whether a closed fold may be opened in the window: to look into it,
+--- or to close a fold kept that it hides. Not while text is typed, nor in
+--- a window that does not fold the plugin's way: the plugin closes a fold
+--- with no line of its own by `reach` of crease.ranges.windows, which does
+--- nothing while text is typed and is sure of its effect in the plugin's
+--- own windows alone. One opened there may not close again.
+---@param win integer
+---@return boolean
+local function may_open(win)
+  return not typing() and options.ours(win)
+end
+
 --- Close the fold of exactly these lines in the window, which is the
 --- current one, and say whether it was closed. A closed fold that hides
 --- it is opened for that, and closed again after: a fold kept may lie
---- inside one that is closed before it can be. (Not while text is typed,
---- nor in a window that does not fold the plugin's way: a fold with no
---- line of its own, opened there, may not close again. The fold kept
---- waits.)
+--- inside one that is closed before it can be. Where none may be opened
+--- (`may_open`), a fold kept that a closed fold hides waits.
 ---@param win integer
 ---@param start integer
 ---@param stop integer
 ---@return boolean
 local function close_kept(win, start, stop)
-  if typing() or not options.ours(win) then
+  if not may_open(win) then
     return folds.close_exact(start, stop)
   end
   return folds.close_all({ { start = start, stop = stop } })[1]
@@ -106,6 +120,7 @@ end
 --- here is closed once more at the end: see there.
 ---@param saved crease.persist.Fold[]
 ---@param applied? table<integer, boolean>
+---@param only_pending? boolean
 local function apply(buf, win, saved, applied, only_pending)
   local where = locate_all(saved, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
   applied = applied or {}
@@ -161,6 +176,6 @@ local function signature(buf, win, saved)
   return table.concat(parts, ",")
 end
 
-M.locate_all, M.apply, M.signature = locate_all, apply, signature
+M.locate_all, M.apply, M.signature, M.may_open = locate_all, apply, signature, may_open
 
 return M

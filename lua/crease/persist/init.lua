@@ -21,10 +21,9 @@ local M = {}
 local applying = require("crease.persist.apply")
 local config = require("crease.config")
 local guard = require("crease.guard")
-local options = require("crease.window.options")
 local stored = require("crease.persist.file")
-local typing = require("crease.ranges.state").typing
 local locate_all, apply, signature = applying.locate_all, applying.apply, applying.signature
+local may_open = applying.may_open
 local dir, state_file, entries, closed_folds = stored.dir, stored.state_file, stored.entries, stored.closed_folds
 
 local function real_file(buf)
@@ -78,6 +77,7 @@ end
 --- Told only while the folds are watched, and never after an edit, whose
 --- own fold changes are the user's.
 ---@param w crease.persist.Window
+---@return boolean?
 local function rebuilt_since(buf, win, w)
   return w.signature and w.tick == vim.api.nvim_buf_get_changedtick(buf) and signature(buf, win, w.folds) ~= w.signature
 end
@@ -104,10 +104,9 @@ local function kept(buf, win, w)
     put_back(buf, win, w)
   end
   -- What is closed inside a closed fold is found by opening that fold and
-  -- closing it again. Not while text is typed, nor in a window that does
-  -- not fold the plugin's way: a fold with no line of its own would not
-  -- close again there. The folds in plain sight alone are kept then.
-  local closed = closed_folds(win, not typing() and options.ours(win))
+  -- closing it again: where one may be opened (`may_open`). Elsewhere the
+  -- folds in plain sight alone are kept.
+  local closed = closed_folds(win, may_open(win))
   -- A fold kept that has found no fold to close yet (its folds are the
   -- server's, and the server has not answered) stays kept, where its text
   -- is now: leaving early does not forget it. One that is closed after
@@ -276,8 +275,8 @@ end
 --- server's first answer), and what is closed carried across. While the
 --- folds are watched this is the moment to look: if treesitter has rebuilt
 --- them since the last look, what was closed is open, and would be
---- carried across open. (The fold levels are not noted here as `put_back`
---- notes them: `rebuilt` notes the new source's, once its folds are there.)
+--- carried across open. (Unlike `put_back`, the fold levels are not noted
+--- here: `rebuilt` notes the new source's, once its folds are there.)
 local function rebuilding(buf)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     local w = windows[win]

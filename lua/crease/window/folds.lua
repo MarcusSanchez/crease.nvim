@@ -181,10 +181,10 @@ function M.closed(win, deep)
     first_at[v.start] = first_at[v.start] or v
   end
   local walk
-  --- What is closed inside the closed fold of these lines: it is opened
-  --- to look, and closed as it was. (A fold of the very same lines may be
-  --- closed inside it, and one inside that: each is opened, and closed
-  --- again after.)
+  --- List what is closed inside the closed fold of these lines (by
+  --- `walk`): it is opened to look, and closed as it was. (A fold of the
+  --- very same lines may be closed inside it, and one inside that: each is
+  --- opened, and closed again after.)
   local function look_inside(start, stop)
     local opened = 0
     repeat
@@ -359,10 +359,12 @@ function M.close_all(list)
       end
       closed[index] = close_exact(fold.start, fold.stop)
     end
-    -- (By their lines alone, and not as the look of `M.closed` closes what
-    -- it opened: closing where the lines read as closed already would
-    -- close a fold here that was open, where one of two folds on the very
-    -- same lines is closed and the list names those lines.)
+    -- (With `close_exact`, and not with `close_again` as `look_inside`
+    -- closes what it opened. A fold opened here may be closed again by
+    -- now, the list naming its lines. `close_again` takes lines that read
+    -- as closed for a fold of the same lines closed inside the one it is
+    -- to close, and would close a fold of those very lines around it,
+    -- which was open.)
     for index = #opened, 1, -1 do
       close_exact(opened[index][1], opened[index][2])
     end
