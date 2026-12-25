@@ -28,23 +28,48 @@ CONTENTS                                                     *crease-contents*
 ==============================================================================
 REQUIREMENTS                                             *crease-requirements*
 
-Neovim 0.11 or newer. On an older one `setup()` says so and sets nothing up.
+Neovim 0.11 or newer. On an older one the plugin says so and sets nothing up.
 
 ==============================================================================
 SETUP                                                           *crease-setup*
 
-Nothing happens until `setup()` is called: >lua
+The plugin starts by itself, the first time it has something to do: when a
+file is about to be read, or text comes into a new buffer. Until then one
+small file of it is loaded and no more, and nothing is set up: no key is
+mapped, no option of Vim's touched.
 
-    require("crease").setup()
+Its options are given to `setup()`, in your init: >lua
+
+    require("crease").setup({ close_imports = false })
 <
-It can be called at any time: files that are open and language servers that
-are running are taken up as they are.
+While Neovim is starting they are kept for the start, and `setup()` sets
+nothing up itself: the keys are mapped, and 'foldopen' changed, when the
+plugin starts, which is after your init has run. (A key of the plugin's
+cannot be deleted or mapped over in the init: say it in `keys`.)
+
+Called once Neovim has started, or again, `setup()` sets the plugin up with
+the options at once: files that are open and language servers that are
+running are taken up as they are. If the plugin has started by itself
+before the first `setup()` (one called from a callback, after a file was
+read), the files open by then were taken up with the defaults: their folds
+start open and their imports closed whatever the options say, and
+|:checkhealth| `crease` says so. The folds kept for them are read again
+from `persist.dir`, if that is another place now.
+
+To have the plugin start only where `setup()` is called, set
+`g:loaded_crease` before the plugin's script is read (in your init, before
+your plugin manager is set up): >lua
+
+    vim.g.loaded_crease = true
+<
+A `setup()` called while Neovim is starting still waits for the first
+file; one called later starts the plugin there and then.
 
 Run |:checkhealth| `crease` when something is not as expected, from the
 window in question. It says:
 
-- whether setup() has been called, and which options it was given other
-  than the defaults;
+- whether the plugin has started, or waits to, and which options it was
+  given other than the defaults;
 - an error raised inside the fold expression or the fold line. Neovim
   itself discards those, and a file is left without folds, or a fold
   without its line, and without a message. The plugin says so the first
@@ -54,8 +79,8 @@ window in question. It says:
   is said once, and kept. A command of the plugin's that meets one
   fails as a key of Vim's fails, each time;
 - what has become of the options of Vim's it leans on: `search` or `hor`
-  given back to 'foldopen' since setup(), what a session will do to the
-  folds, and what hiding the cursor asks of a terminal;
+  given back to 'foldopen' since the plugin started, what a session will
+  do to the folds, and what hiding the cursor asks of a terminal;
 - which default keys were left to what held them, and whether flash is
   hooked into;
 - of the window it was run from: whether it folds the plugin's way, and
@@ -162,23 +187,24 @@ With `search.visit` on, `search` is taken out of 'foldopen' too
 setup() took.
 
 Vim's fold options are local to a window, so nothing is set in advance. A
-window is taken when a file is shown in it, and when setup() runs, if it
-folds a way nobody chose for it:
+window is taken when a file is shown in it, and when the plugin starts or
+is set up anew, if it folds a way nobody chose for it:
 
 - it folds manually, which is Vim's default, or by an expression that is
   Vim's default or Neovim's own (its Lua filetype plugin gives every Lua file
   one);
 - or it folds the way your configuration told every window to (`:set
-  foldmethod=indent` in your init, say). Calling setup() asks for the
-  plugin's folds in place of those.
+  foldmethod=indent` in your init, say). Having the plugin asks for its
+  folds in place of those.
 
 A window is left alone if a way of folding was chosen for it in particular:
 diff mode, a modeline (`vim: fdm=marker`), a `:setlocal`, a filetype plugin
 that folds its own way (`g:markdown_folding`). So is a window that shows
 something other than a file: help, a terminal, a quickfix list, a directory
 listing. A new, empty buffer counts as a file to be, and its window is
-taken; if the buffer is then made into something else ('buftype' set), the
-window is given back.
+taken (that of the empty buffer Neovim starts with, once text comes into
+it: the plugin starts then); if the buffer is then made into something else
+('buftype' set), the window is given back.
 
 'foldmethod' and 'foldexpr'                                `options.foldexpr`
     Set to "expr" and to the plugin's fold expression in a window as it is
@@ -284,7 +310,7 @@ every comment is opened. Imports are closed by a level as any fold, and
 with 'foldclose' set Vim closes a comment the cursor leaves as it does
 any other. `level_comments = true` has a level close comments as Vim
 does.
-setup() maps them to those four keys (|crease-keys|). For a mapping of your
+The plugin maps them to those four keys (|crease-keys|). For a mapping of your
 own they are on `require("crease.ranges")`:
 
 `toggle({count})`       On a closed fold, opens it: {count} levels. Else
@@ -620,7 +646,7 @@ when it is written, when it is read again with `:edit!`, and when Neovim
 is left. (Not when Neovim is ended from outside, its terminal or front end
 closed or a kill: nothing is kept at that moment, and what was kept the
 last time stays.) They are closed again when the file is shown in a
-window, as soon as the window has folds to close. If setup() runs after
+window, as soon as the window has folds to close. If the plugin starts after
 files are shown (a plugin loaded late), their windows are taken up then.
 
 Where a language server folds a file, some folds are the server's alone,
@@ -715,7 +741,7 @@ put on the place in the buffer that character stands for. What acts on the
 cursor (a hover, a jump to a definition) acts on what the caret is on.
 
 The caret shows when the cursor comes onto a closed fold, and the keys that
-move along a line move it along the fold line: setup() maps them
+move along a line move it along the fold line: the plugin maps them
 (|crease-keys|), each to `require("crease.caret").motion(key)`.
 Come onto by a line move (`j`, `k`), the caret is on the column the cursor
 was heading for, as on any line. Where the cursor is put on a place of the
@@ -928,7 +954,7 @@ own, labelled at the fold and opened by the jump.
 `integrations.flash`    "auto": on once flash is loaded, whenever that is:
                         by the end of startup, or later when lazy.nvim says
                         it has loaded a plugin. true: flash is loaded for
-                        it at setup(). false: flash is on its own.
+                        it as the plugin starts. false: flash is on its own.
 
 Where flash is loaded late in some other way, call
 `require("crease.integrations.flash").setup()` after it.
@@ -941,7 +967,7 @@ missing.
 ==============================================================================
 KEYS                                                             *crease-keys*
 
-setup() maps these keys, in Normal mode and in no other:
+The plugin maps these keys, in Normal mode and in no other:
 
 `za` `zc` `zA` `zC`     The fold commands that choose a region, each with
                         its count (|crease-fold|).
@@ -997,12 +1023,12 @@ A key can be written any way Neovim reads it: `["<space>"]`, `["<Space>"]`
 and `[" "]` are one key. A key given to a fold command is no longer the
 caret's, unless the caret's table names it too.
 
-By default, setup() skips keys with global Normal mode mappings and both
+By default, the plugin skips keys with global Normal mode mappings and both
 leader keys. Run |:checkhealth| `crease` to see which keys it skipped and
 why. Naming a key explicitly in `keys` overrides an existing global mapping.
 Buffer-local mappings still take precedence in their buffers, and a global
-mapping made after setup() replaces Crease's. A later setup() removes the
-old mappings that still belong to Crease.
+mapping made after the plugin has started replaces Crease's. A later
+setup() removes the old mappings that still belong to Crease.
 
 As with any mapping, a mapped key typed ahead of a command that fails is
 dropped with it: `fzx` sent in one go, where the line has no `z`, deletes
@@ -1021,9 +1047,9 @@ Windows ~
 - A window made while autocommands were off (`:noautocmd split`) is not
   taken until a file is next shown in it. |:checkhealth| `crease` says so
   of such a window.
-- `:set foldmethod=indent` typed after setup() tells every window, and a
-  window follows it only until a file is next shown there. `:setlocal`
-  holds.
+- `:set foldmethod=indent` typed once the plugin has started tells every
+  window, and a window follows it only until a file is next shown there.
+  `:setlocal` holds.
 - A modeline that asks for fold level 0 gets 99, as a file that asks for
   none does.
 - A fold closed in a window that is not the current one (by a command run
@@ -1127,13 +1153,15 @@ Flash ~
 ==============================================================================
 FUNCTIONS                                                   *crease-functions*
 
-What setup() maps is made of these, and each can be mapped by hand. Every
+What the plugin maps is made of these, and each can be mapped by hand. Every
 other function of the plugin's modules is its own, and may change.
 
 require("crease").setup({opts})                               *crease.setup()*
-    Configure the plugin and switch it on (|crease-options|). Calling it
-    again replaces the configuration: the windows and keys an earlier call
-    took are given back where the switch for them is off by now.
+    Set the options (|crease-options|). The plugin starts by itself
+    (|crease-setup|): while Neovim is starting they are kept for the start;
+    once Neovim has started the plugin is set up with them at once. Calling
+    it again replaces the configuration: the windows and keys an earlier
+    call took are given back where the switch for them is off by now.
 
 require("crease").foldexpr({lnum})                         *crease.foldexpr()*
     The fold level of line {lnum} of the current buffer (|v:lnum| if not
@@ -1203,7 +1231,7 @@ require("crease.search").motion({key})
                                           *crease.integrations.flash.setup()*
 require("crease.integrations.flash").setup()
     Hook into flash.nvim as `integrations.flash` says (|crease-flash|).
-    setup() calls it; call it again where flash was loaded late in a way
-    nothing tells of.
+    The plugin calls it as it starts; call it again where flash was loaded
+    late in a way nothing tells of.
 
  vim:tw=78:ts=8:noet:ft=help:norl:

@@ -19,7 +19,7 @@ root=$(dirname "$here")
 # is killed. tests/selftest.sh points these at suites of its own, written to
 # go wrong.
 suites=${CREASE_TEST_SUITES:-$here}
-plain=${CREASE_TEST_PLAIN-"setup help readme layout health standin languages ranges rules folds expr claim lifecycle reread rebuild chains toggle persist persist_treesitter persist_live persist_nested sessions caret caret_typed search unfold unfold_served typed keys stock flash_wiring supplements line line_colours line_kept line_diagnostics signs cells drawn foldtext helpers"}
+plain=${CREASE_TEST_PLAIN-"setup start help readme layout health standin languages ranges rules folds expr claim lifecycle reread rebuild chains toggle persist persist_treesitter persist_live persist_nested sessions caret caret_typed search unfold unfold_served typed keys stock flash_wiring supplements line line_colours line_kept line_diagnostics signs cells drawn foldtext helpers"}
 bench=${CREASE_TEST_BENCH-"probe_go probe_rust probe_tsx probe_zig probe_c probe_cpp probe_lua probe_sh probe_python probe_json probe_yaml probe_toml probe_markdown probe_nix probe_nixd probe_proto probe_parsers live_go sources_go lifecycle_go lifecycle_rust rebuild_go toggle_go toggle_rust caret_go flash persist_rust reread_rust sessions_go supplements_parsers shapes_go shapes_rust shapes_tsx shapes_zig shapes_c shapes_cpp shapes_lua shapes_sh shapes_python shapes_json shapes_yaml shapes_toml shapes_markdown shapes_nix shapes_nixd shapes_proto"}
 if [[ -n ${CREASE_TEST_SUITES+x}${CREASE_TEST_PLAIN+x}${CREASE_TEST_BENCH+x}${CREASE_TEST_LIMIT+x}${CREASE_TEST_QUICK+x} ]]; then
   # said out loud: left in someone's environment they would change what
@@ -126,8 +126,11 @@ done
 # The plugin joins the runtimepath and the suite is loaded from Lua, with the
 # paths passed in the environment: they may hold spaces, or commas (escaped
 # for 'runtimepath', which is a comma-separated list). A suite that fails
-# to load (a syntax error) is logged and ends the run at once.
-prepend='lua vim.o.runtimepath = vim.env.CREASE_ROOT:gsub(",", "\\,") .. "," .. vim.o.runtimepath'
+# to load (a syntax error) is logged and ends the run at once. The plugin is
+# kept from starting by itself: a suite starts it when it means to, by
+# setup(), and what it opens before that is read with no plugin.
+# (tests/start.lua has it start by itself, in Neovims of its own.)
+prepend='lua vim.g.loaded_crease = true; vim.o.runtimepath = vim.env.CREASE_ROOT:gsub(",", "\\,") .. "," .. vim.o.runtimepath'
 load='lua local ok, err = pcall(dofile, vim.env.CREASE_SUITE)
   if not ok then
     local f = assert(io.open(vim.env.CREASE_LOG, "a"))

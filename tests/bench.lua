@@ -44,6 +44,11 @@ vim.o.runtimepath = table.concat(rtp, ",")
 
 vim.o.swapfile = false
 
+-- The plugin does not start by itself here: a suite starts it when it
+-- means to, by setup(), and what it opens before that is read with no
+-- plugin. (tests/start.lua has it start by itself, in Neovims of its own.)
+vim.g.loaded_crease = true
+
 -- highlighting for every filetype a parser is found for
 vim.api.nvim_create_autocmd("FileType", {
   callback = function(ev)

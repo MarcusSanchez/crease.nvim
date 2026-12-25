@@ -432,14 +432,23 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
       return { table.concat(got, " "), table.concat(want, " ") }
     end
   ]]):format(here, flash_dir, vim.inspect(sig))
+  -- (the plugin starts as a file is read: flash is set up once it has, as
+  -- the file is shown, and before Neovim has started)
+  vim.fn.writefile({ "a file" }, "started.txt")
   local session = lib.child({
+    args = { "started.txt" },
     init = init .. [[
       require("crease").setup()
-      Waiting = require("crease.integrations.flash").status
-      require("flash").setup({})
+      vim.api.nvim_create_autocmd("BufWinEnter", {
+        once = true,
+        callback = function()
+          Waiting = require("crease.integrations.flash").status
+          require("flash").setup({})
+        end,
+      })
     ]],
   })
-  check("started with flash set up in the init after the plugin: on by the end of startup", {
+  check("flash set up once the plugin has started, while Neovim is starting: on by the end of startup", {
     session.lua("return Waiting"),
     session.lua("return require('crease.integrations.flash').status"),
   }, { "flash is not loaded", "on" })
@@ -645,8 +654,10 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   session.stop()
 
   -- Flash there from the start, in four ways.
+  -- (each in a Neovim that has started: setup() starts the plugin at once there)
   local function started(lines)
-    local child = lib.child({ init = init .. lines })
+    local child = lib.child({ init = init })
+    child.lua(lines)
     local said = child.lua("return Said")
     child.stop()
     return said
@@ -717,15 +728,31 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
       Theirs = { require("flash.highlight").update, require("flash.config").get }
       Jump = require("flash.jump")._jump
       require("flash.jump")._jump = nil
-      require("crease").setup()
     ]],
   })
+  moved.lua("require('crease').setup()")
   check("a flash without the function its jump goes through: said, and flash's own functions are untouched", {
     moved.lua("return require('crease.integrations.flash').status"),
     moved.lua("return require('flash.highlight').update == Theirs[1] and require('flash.config').get == Theirs[2]"),
     moved.lua("return require('crease.line').labels == nil"),
   }, { "`flash.jump` has no `_jump`", true, true })
   moved.stop()
+
+  -- flash and setup() both in the init, a file on the command line: the
+  -- plugin starts as the file is read, and hooks into the flash it finds
+  local both = lib.child({
+    args = { "started.txt" },
+    init = init .. [[
+      require("flash").setup({})
+      require("crease").setup({ integrations = { flash = true } })
+    ]],
+  })
+  check(
+    "flash and setup() both in the init: on once the file has started the plugin",
+    both.lua("return require('crease.integrations.flash').status"),
+    "on"
+  )
+  both.stop()
 
   -- Loaded late by lazy.nvim, where the bench was given a copy of it.
   local lazy = vim.api.nvim_get_runtime_file("lua/lazy/init.lua", false)[1]
@@ -736,7 +763,6 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
   local late = lib.child({
     init = ([[
       vim.o.runtimepath = %q .. "," .. vim.o.runtimepath
-      require("crease").setup()
       require("lazy").setup({ { dir = %q, name = "flash.nvim", lazy = true, opts = {} } }, {
         performance = { rtp = { reset = false }, reset_packpath = false, cache = { enabled = false } },
         install = { missing = false },
@@ -748,6 +774,7 @@ lib.suite({ server = "gopls", dir = "go", file = "main.go" }, function(t)
       })
     ]]):format(vim.fn.fnamemodify(lazy, ":h:h:h"), flash_dir),
   })
+  late.lua("require('crease').setup()")
   local unloaded =
     { late.lua("return require('crease.integrations.flash').status"), late.lua("return package.loaded.flash == nil") }
   late.lua([[require("lazy").load({ plugins = { "flash.nvim" } })]])

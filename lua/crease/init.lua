@@ -1,9 +1,12 @@
 -- Folds that read like the code they hide: a closed fold is drawn as a
 -- line of code, the folds are the language server's, a caret walks the
 -- fold line, a search opens the folds over its matches and closes them
--- again, and what is closed is closed again the next time. Nothing happens
--- until setup() is called. What users may call is listed in the help
--- (|crease-functions|); every other function is the plugin's own.
+-- again, and what is closed is closed again the next time. It starts by
+-- itself, the first time it has something to do: a file about to be
+-- read, or text come into a new buffer (M.wait, which the plugin's
+-- script calls). setup() is for its options. What users may call is
+-- listed in the help (|crease-functions|); every other function is the
+-- plugin's own.
 --
 -- How the source is put together. Each part is one thing, a file or a
 -- directory, and every file opens on what it holds. A part asks (by
@@ -102,48 +105,185 @@
 local M = {}
 
 -- An older Neovim lacks what the plugin stands on. None of it is loaded
--- there: setup() says so, and nothing is set up.
+-- there: the plugin says so, once, and nothing is set up.
 if vim.fn.has("nvim-0.11") == 0 then
-  function M.setup()
-    vim.notify("crease.nvim needs Neovim 0.11 or newer: nothing is set up", vim.log.levels.ERROR)
+  local said = false
+  local function needs()
+    if not said then
+      said = true
+      vim.notify("crease.nvim needs Neovim 0.11 or newer: nothing is set up", vim.log.levels.ERROR)
+    end
   end
+  M.setup, M.wait = needs, needs
   return M
 end
 
-local caret = require("crease.caret")
-local config = require("crease.config")
-local flash = require("crease.integrations.flash")
-local guard = require("crease.guard")
-local keys = require("crease.keys")
-local line = require("crease.line")
-local options = require("crease.window.options")
-local persist = require("crease.persist")
-local ranges = require("crease.ranges")
-local search = require("crease.search")
-local signs = require("crease.signs")
+-- No part is asked for as this file is loaded: each is when the plugin
+-- starts, and a Neovim in which it has nothing to do yet has loaded this
+-- file alone.
 
---- Configure the plugin and switch it on. Every option is optional; see
---- |crease-options|.
+--- Whether the plugin has started, and whether it waits to. Whether the
+--- options setup() was given were refused before it had started: nothing
+--- starts by itself then. And whether the plugin started by itself with
+--- no options given (`by_default`), and was given some after that
+--- (`late`): for :checkhealth.
+local started, waiting, refused = false, false, false
+local by_default, late = false, false
+
+--- Start the plugin, or start it anew: every part set up, with the
+--- options as they are (the defaults, where none were given).
+---@param reading? integer a buffer that is being read: its window is taken when the buffer is shown
+local function start(reading)
+  started = true
+  if vim.fn.exists("#crease_start") == 1 then
+    vim.api.nvim_del_augroup_by_name("crease_start")
+  end
+  require("crease.window.options").setup(reading)
+  require("crease.ranges").setup()
+  require("crease.persist").setup()
+  require("crease.line").setup()
+  require("crease.caret").setup()
+  require("crease.search").setup()
+  require("crease.keys").setup()
+  -- (after the fold line's: a handler of the signs' leans on the fold line's running first)
+  require("crease.signs").setup()
+  require("crease.integrations.flash").setup()
+end
+
+--- Whether a buffer is a file, or what may become one (a new buffer): not
+--- help, a terminal, a prompt, a directory listing.
+---@param buf integer
+local function file(buf)
+  return vim.bo[buf].buftype == "" and vim.fn.isdirectory(vim.api.nvim_buf_get_name(buf)) == 0
+end
+
+--- Whether a window shows a file, or a new buffer with text in it.
+local function work()
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    local buf = vim.api.nvim_win_get_buf(win)
+    if file(buf) then
+      local first = vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] or ""
+      if vim.api.nvim_buf_get_name(buf) ~= "" or first ~= "" or vim.api.nvim_buf_line_count(buf) > 1 then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+--- Start the plugin by itself: at an event (`ev`), or at none. The event
+--- is told to the handlers the parts make for it as they are set up, each
+--- group of them once. A handler made inside an event's handler is not
+--- run for that event: the file whose reading starts the plugin would not
+--- be known for a file that is being read (crease.ranges).
+---@param ev? { event: string, buf: integer }
+local function begin(ev)
+  by_default = not require("crease.config").configured
+  local had = {} ---@type table<integer, true> the event's handlers there are before the start
+  for _, made in ipairs(ev and vim.api.nvim_get_autocmds({ event = ev.event }) or {}) do
+    had[made.id or 0] = true
+  end
+  local read = ev and (ev.event == "BufReadPre" or ev.event == "BufNewFile" or ev.event == "StdinReadPre")
+  start(read and ev.buf or nil)
+  if not ev then
+    return
+  end
+  local told = {} ---@type table<string, true>
+  for _, made in ipairs(vim.api.nvim_get_autocmds({ event = ev.event })) do
+    local group = made.group_name
+    if made.id and not had[made.id] and group and not told[group] then
+      told[group] = true
+      vim.api.nvim_exec_autocmds(ev.event, { group = group, buffer = ev.buf, modeline = false })
+    end
+  end
+end
+
+--- Wait for the first moment the plugin has something to do, and start
+--- it then: a file about to be read, or text come into a new buffer; or a
+--- file come into a window with neither (read by a command of somebody's
+--- own, or with autocommands off, and the next buffer shown tells).
+--- A file shown already is such a moment too, where this is called late:
+--- at the end of startup (a plugin manager that loads the plugin at an
+--- event of the file's own, which has gone by), or, where Neovim has
+--- started, a moment from now: a setup() that follows at once is first.
+--- An error in the start is kept for :checkhealth and said once
+--- (crease.guard).
+function M.wait()
+  if started or waiting or refused then
+    return
+  end
+  waiting = true
+  local function by_itself(ev)
+    require("crease.guard").try("the plugin's start", begin, ev)
+  end
+  local function shown()
+    if not started and work() then
+      by_itself()
+    end
+  end
+  local group = vim.api.nvim_create_augroup("crease_start", { clear = true })
+  vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile", "StdinReadPre", "InsertEnter", "TextChanged" }, {
+    group = group,
+    callback = function(ev)
+      if file(ev.buf) then
+        by_itself(ev)
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufWinEnter", { group = group, callback = shown })
+  if vim.v.vim_did_enter == 1 then
+    vim.schedule(shown)
+  else
+    vim.api.nvim_create_autocmd("VimEnter", { group = group, once = true, callback = shown })
+  end
+end
+
+--- Whether the plugin has started ("started"), waits to ("waiting"), or
+--- does neither: its options refused ("refused"), or nothing called
+--- (nil). And whether its first options came after it had started by
+--- itself. For :checkhealth.
+---@return "started"|"waiting"|"refused"|nil state, boolean late
+function M.state()
+  return started and "started" or waiting and "waiting" or refused and "refused" or nil, late
+end
+
+--- Set the options. Every one is optional; see |crease-options|. The
+--- plugin starts by itself (M.wait): while Neovim is starting the options
+--- are kept for that; where the plugin has started, or Neovim has, it is
+--- set up with them at once. Options that are refused change nothing, and
+--- where the plugin has not started it does not start by itself with
+--- others in their place.
 ---@param opts? table
 function M.setup(opts)
-  config.set(opts)
-  options.setup()
-  ranges.setup()
-  persist.setup()
-  line.setup()
-  caret.setup()
-  search.setup()
-  keys.setup()
-  -- (after line.setup(): a handler of the signs' leans on the fold line's running first)
-  signs.setup()
-  flash.setup()
+  local ok, err = pcall(require("crease.config").set, opts)
+  if not ok then
+    if not started then
+      refused, waiting = true, false
+      if vim.fn.exists("#crease_start") == 1 then
+        vim.api.nvim_del_augroup_by_name("crease_start")
+      end
+    end
+    error(err, 0)
+  end
+  refused = false
+  late = late or by_default
+  if started or vim.v.vim_did_enter == 1 then
+    start()
+  else
+    M.wait()
+  end
 end
+
+--- The parts the two functions below ask for, once they have: Vim calls
+--- them for every line and every closed fold it draws.
+local ranges, guard, line ---@type table?, table?, table?
 
 --- What 'foldexpr' calls: the fold level of line `lnum` (v:lnum if not
 --- given) of the current buffer.
 ---@param lnum? integer
 ---@return string
 function M.foldexpr(lnum)
+  ranges = ranges or require("crease.ranges")
   return ranges.foldexpr(lnum)
 end
 
@@ -154,6 +294,7 @@ end
 --- drawn as Vim would draw it.
 ---@return string[][]|string
 function M.foldtext()
+  guard, line = guard or require("crease.guard"), line or require("crease.line")
   local ok, drawn = guard.try("the fold line", line.text)
   if ok then
     return drawn

@@ -434,17 +434,41 @@ function M.check()
   if vim.fn.has("nvim-0.11") == 1 then
     vim.health.ok("Neovim " .. tostring(vim.version()))
   else
-    vim.health.error("Neovim 0.11 or newer is required: setup() does nothing on this one")
+    vim.health.error("Neovim 0.11 or newer is required: the plugin does nothing on this one")
     return
   end
   local config = require("crease.config")
-  if not config.configured then
-    vim.health.warn("setup() has not been called: nothing folds the plugin's way", {
-      'Call require("crease").setup() from your configuration.',
+  local state, late = require("crease").state()
+  if state == "waiting" then
+    vim.health.ok("The plugin has not started yet: it starts when a file is read, or text comes into a new buffer")
+    options(config)
+    return
+  elseif state == "refused" then
+    vim.health.error("setup() was given options it does not take: the plugin has not started", {
+      "The error setup() raised names the option. Call setup() with options it takes.",
     })
     return
+  elseif not state then
+    vim.health.warn(
+      "setup() has not been called, and the plugin was kept from starting by itself: nothing folds the plugin's way",
+      {
+        "`vim.g.loaded_crease` was set before the plugin's script was read, or the script was not read.",
+        'Call require("crease").setup(), or leave the variable alone: the plugin then starts when a file is read.',
+      }
+    )
+    return
   end
-  vim.health.ok("setup() has been called")
+  if require("crease.guard").errors["the plugin's start"] then
+    vim.health.warn("The plugin started, and not all of it: its start failed part of the way (the error is below)")
+  else
+    vim.health.ok("The plugin has started")
+  end
+  if late then
+    vim.health.warn("setup() was first called after the plugin had started by itself, with the defaults", {
+      "The files open by then were taken up with the defaults: their fold level, their imports closed.",
+      "Call setup() from your init. Or set `vim.g.loaded_crease = true` before the plugin is loaded: it then starts where setup() is called.",
+    })
+  end
   -- the errors kept (crease.guard): what Neovim would have swallowed, or
   -- would say again at every event and every key
   local guard = require("crease.guard")

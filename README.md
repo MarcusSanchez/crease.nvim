@@ -56,22 +56,28 @@ use. Off a closed fold each motion is the key itself.
 With [lazy.nvim](https://github.com/folke/lazy.nvim):
 
 ```lua
-{
-  "MarcusSanchez/crease.nvim",
-  opts = {},
-}
+{ "MarcusSanchez/crease.nvim" }
 ```
 
 With Neovim's own `vim.pack` (0.12 or newer):
 
 ```lua
 vim.pack.add({ "https://github.com/MarcusSanchez/crease.nvim" })
-require("crease").setup()
 ```
 
-With any other plugin manager: install it, and call
-`require("crease").setup()`. It can be called at any time: files that are
+With any other plugin manager: install it. That is all: Crease starts by
+itself the first time a file is read, and until then it sets nothing up.
+
+To change an option, call `require("crease").setup({ ... })` (with
+lazy.nvim, `opts = { ... }`). It can be called at any time: files that are
 open are taken up as they are.
+
+Call it from your init: Crease then starts with your options. The keys are
+mapped when it starts, after your init has run, so say in `keys` what you
+want of them instead of mapping over them there.
+
+To have Crease start only where you call `setup()`, set
+`vim.g.loaded_crease = true` before the plugin is loaded.
 
 ## Configuration
 
@@ -133,7 +139,7 @@ require("crease").setup({
 
 ## Usage
 
-Nothing new to learn. After `setup()`:
+Nothing new to learn:
 
 - `za` `zc` `zA` `zC` close and open by region, each with its count. Where
   two regions share a line (`} else {`), the line goes with the one you
@@ -157,7 +163,7 @@ match. The same applies when a search exceeds `search.limit` (1,000 matching
 lines by default). Set it to `0` to remove the line limit. See
 `:help crease-search`.
 
-By default, `setup()` leaves existing global mappings and leader keys
+By default, Crease leaves existing global mappings and leader keys
 alone. Buffer-local mappings take precedence in their buffers. To override
 an existing global mapping, name the key explicitly in `keys`.
 

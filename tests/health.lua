@@ -50,7 +50,7 @@ lib.run(function(t)
   -- before setup() ----------------------------------------------------------------------
 
   file("a.txt")
-  -- (on a Neovim older than the plugin stands on, setup() does nothing:
+  -- (on a Neovim older than the plugin stands on, the plugin does nothing:
   -- the report says that, and does not ask for setup() to be called)
   local has = vim.fn.has
   vim.fn.has = function(feature)
@@ -60,12 +60,16 @@ lib.run(function(t)
   vim.fn.has = has
   check(
     "on an older Neovim it says what is needed, and nothing of a setup() to call",
-    all(old, { "Neovim 0.11 or newer is required: setup() does nothing", "setup() has not been called" }),
+    all(old, { "Neovim 0.11 or newer is required: the plugin does nothing", "setup() has not been called" }),
     { "error", "not said" }
   )
   check(
-    "before setup() it says so, and nothing of options or windows",
-    all(report(), { "setup() has not been called", "the options given", "the window this was run from" }),
+    "kept from starting by itself and before setup(), it says so, and nothing of options or windows",
+    all(report(), {
+      "setup() has not been called, and the plugin was kept from starting by itself",
+      "the options given",
+      "the window this was run from",
+    }),
     { "warning", "not said", "not said" }
   )
 

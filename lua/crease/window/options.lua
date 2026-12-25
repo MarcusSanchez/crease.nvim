@@ -391,7 +391,8 @@ end
 --- saved). A filetype set on a buffer that is already shown brings no such
 --- moment, and its filetype plugin may have replaced the expression, or
 --- taken back a way of folding of its own: that is put right too.
-function M.setup()
+---@param reading? integer a buffer that is being read as the plugin starts: its window waits for the buffer to be shown
+function M.setup(reading)
   local group = vim.api.nvim_create_augroup("crease_options", { clear = true })
   local switches = config.options.options
   if not (switches.foldexpr or (switches.foldtext and config.options.line.enabled)) then
@@ -410,9 +411,19 @@ function M.setup()
     return
   end
   -- The windows there are. While Neovim is starting, a window may already
-  -- stand for a file it has yet to read, modeline and all: that waits.
+  -- stand for a file it has yet to read, modeline and all: that waits. So
+  -- does the window of a buffer that is being read as the plugin starts
+  -- (`reading`): it is taken when the buffer is shown, its modeline read.
   if vim.v.vim_did_enter == 1 then
-    claim(nil, "shown")
+    local there = {} ---@type table<integer, true>
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+      there[vim.api.nvim_win_get_buf(win)] = true
+    end
+    for buf in pairs(there) do
+      if buf ~= reading then
+        claim(buf, "shown")
+      end
+    end
   else
     vim.api.nvim_create_autocmd("VimEnter", {
       group = group,

@@ -6,7 +6,7 @@ local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. 
 require("crease").setup()
 vim.lsp.enable("taplo")
 lib.suite({ server = "taplo", dir = "toml", file = "config.toml", timeout = 90000 }, function(t)
-  t.check("the plugin is loaded", vim.g.loaded_crease, true)
+  t.check("the plugin is there", (pcall(require, "crease")), true)
   local file = vim.uv.fs_realpath(vim.api.nvim_buf_get_name(0))
   t.check("the file is in the run's copy of the fixtures", vim.startswith(file, t.fixtures .. "/"), true)
   t.check("the server says it folds", t.client:supports_method("textDocument/foldingRange"), true)

@@ -51,6 +51,7 @@ end
 ---@field init? string Lua source for its init.lua; the plugin is on its runtimepath already
 ---@field args? string[] the rest of its command line: the files to open
 ---@field cwd? string its working directory
+---@field by_itself? boolean the plugin's script is read in it, as in anyone's Neovim: the plugin starts by itself there
 
 ---@class tests.Child
 ---@field lua fun(code: string, ...): any run Lua in it, with the arguments as `...`; what the code returns
@@ -85,6 +86,11 @@ function M.child(opts)
   local before = ('vim.o.runtimepath = %q .. "," .. vim.o.runtimepath\nvim.o.swapfile = false'):format(
     (vim.env.CREASE_ROOT:gsub(",", "\\,"))
   )
+  -- and the plugin kept from starting by itself, unless that is what the
+  -- child is for: a suite starts it when it means to, by setup()
+  if not opts.by_itself then
+    before = before .. "\nvim.g.loaded_crease = true"
+  end
   vim.fn.writefile(vim.split(before .. "\n" .. (opts.init or ""), "\n"), init)
   local cmd = { vim.v.progpath, "--clean", "--embed", "--headless", "-u", init }
   vim.list_extend(cmd, opts.args or {})

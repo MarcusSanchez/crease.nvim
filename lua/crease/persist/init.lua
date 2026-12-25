@@ -51,6 +51,9 @@ end
 ---@field tick integer? changedtick at the restore; an edit ends the watching
 local windows = {} ---@type table<integer, crease.persist.Window>
 
+--- Where the folds were kept (`persist.dir`) as the windows were taken up.
+local from ---@type string?
+
 --- How many times a window has been entered or taken up as the current one.
 local entered = 0
 
@@ -452,6 +455,7 @@ function M.setup()
     for win in pairs(windows) do
       windows[win] = nil
     end
+    from = nil
     return
   end
   -- (an error in an autocommand as Neovim is left can stop every exit
@@ -486,8 +490,17 @@ function M.setup()
     end),
   })
   -- set up after files were shown (a plugin loaded late): their windows
-  -- are taken up now. One taken up before keeps what it has.
+  -- are taken up now. One taken up before keeps what it has, unless the
+  -- folds are kept in another place now than it was taken up from (a
+  -- setup() that names one, after the plugin has started with another):
+  -- it is taken up anew, from there, and what is kept there is closed.
+  local dir = config.options.persist.dir
+  local moved = from ~= nil and from ~= dir
+  from = dir
   for _, win in ipairs(vim.api.nvim_list_wins()) do
+    if moved then
+      windows[win] = nil
+    end
     if not windows[win] then
       guard.try(closing, M.load, vim.api.nvim_win_get_buf(win), win)
     end

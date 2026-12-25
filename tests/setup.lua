@@ -3,7 +3,11 @@ local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. 
 lib.run(function(t)
   local config = require("crease.config")
   t.check("the suite runs in a Neovim that has started", { vim.v.vim_did_enter, vim.fn.has("vim_starting") }, { 1, 0 })
-  t.check("the plugin file ran", vim.g.loaded_crease, true)
+  t.check(
+    "the plugin's file is kept from running in a suite's Neovim, and the plugin is there all the same",
+    { vim.g.loaded_crease, package.loaded.crease == nil, #vim.api.nvim_get_runtime_file("lua/crease/init.lua", false) },
+    { true, true, 1 }
+  )
   t.check("the options start as the defaults", config.options, config.defaults)
 
   -- on a Neovim older than the plugin stands on, setup() says so and does
@@ -41,8 +45,10 @@ lib.run(function(t)
     said[#said + 1] = { msg, level }
   end
   package.loaded["crease"] = nil
+  -- (and the wait the plugin's script calls says it no second time)
   local ran = pcall(function()
     require("crease").setup({ close_imports = false })
+    require("crease").wait()
   end)
   local loaded_there = loaded()
   vim.fn.has, vim.notify = has, notify
@@ -299,11 +305,11 @@ lib.run(function(t)
       end, 5)
       local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
       vim.cmd("bwipeout!")
-      return { text:find("setup() has not been called", 1, true) ~= nil, text:find("setup() has been called", 1, true) ~= nil }
+      return { text:find("setup() has not been called", 1, true) ~= nil, text:find("The plugin has started", 1, true) ~= nil }
     ]])
   end
   t.check("before setup(), :checkhealth says it has not been called", health(), { true, false })
   child.lua("require('crease').setup()")
-  t.check("and after, that it has", health(), { false, true })
+  t.check("and after, that the plugin has started", health(), { false, true })
   child.stop()
 end)
