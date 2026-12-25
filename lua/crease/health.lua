@@ -472,8 +472,10 @@ function M.check()
     )
     return
   end
-  if require("crease.guard").errors["the plugin's start"] then
-    vim.health.warn("The plugin started, and not all of it: its start failed part of the way (the error is below)")
+  if state == "failed" then
+    vim.health.warn(
+      "The plugin started, and not all of it: its start failed part of the way (the error is below, or was raised where setup() was called)"
+    )
   else
     vim.health.ok("The plugin has started")
   end

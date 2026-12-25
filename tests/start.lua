@@ -512,6 +512,45 @@ lib.run(function(t)
     says(failed, "OK The plugin has started"),
     says(failed, "staged"),
   }, { true, true, false, true })
+  -- (a setup() whose start fails too: it raises where it is called)
+  child.lua("package.loaded['crease.signs'] = nil\nRaised = pcall(require('crease').setup)")
+  check("a setup() whose start fails as well raises, and the health check still does not call it started", {
+    child.lua("return Raised"),
+    says(report(child), "not all of it"),
+    says(report(child), "OK The plugin has started"),
+  }, { false, true, false })
+  -- (what failed put right, and setup() called: every part is set up)
+  child.lua("package.preload['crease.signs'], package.loaded['crease.signs'] = nil, nil\nrequire('crease').setup()")
+  local mended = report(child)
+  check("a setup() that sets everything up after that: started, and the health check calls it so", {
+    child.lua(seen).parts,
+    says(mended, "OK The plugin has started"),
+    says(mended, "not all of it"),
+  }, { every_part, true, false })
+  child.forget({ "the plugin's start failed" })
+  child.lua("local guard = require('crease.guard')\nguard.errors, guard.counts = {}, {}")
+  child.stop()
+  -- (a setup() that comes while Neovim is still starting, after the start
+  -- that failed: for it too the plugin has started, and it starts it anew)
+  child = lib.child({
+    by_itself = true,
+    cwd = dir,
+    args = { "a.lua" },
+    init = [[
+      package.preload["crease.signs"] = function() error("staged") end
+      vim.api.nvim_create_autocmd("BufReadPost", {
+        once = true,
+        callback = function()
+          package.preload["crease.signs"], package.loaded["crease.signs"] = nil, nil
+          require("crease").setup()
+        end,
+      })
+    ]],
+  })
+  check("a setup() while Neovim starts, after a start that failed there: every part is set up by it", {
+    child.lua(seen).parts,
+    child.lua(seen).state,
+  }, { every_part, "started" })
   child.forget({ "the plugin's start failed" })
   -- (seen above, and set aside: a child is to leave with nothing caught)
   child.lua("local guard = require('crease.guard')\nguard.errors, guard.counts = {}, {}")

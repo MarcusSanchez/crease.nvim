@@ -127,21 +127,24 @@ end
 ---              told not to), and setup() has not been called
 ---   "waiting"  it starts at the first moment it has something to do
 ---              (M.wait)
----   "started"  it has started: its parts are set up, or were being when an
----              error stopped the start
+---   "started"  a start has come to its end: every part is set up
+---   "failed"   a start has not come to its end: one is under way, or
+---              an error stopped it part of the way, and what was set
+---              up before the error is. For what is done next it has
+---              started, and a setup() starts it anew
 ---   "refused"  the options given (setup()'s, or the global variable's)
 ---              were refused, and it had not started: nothing starts by
 ---              itself with others in their place, and `refusal` is the
 ---              error
 --- And `late`: it started by itself with no options given, and setup()
 --- was called after that.
-local state ---@type "waiting"|"started"|"refused"|nil
+local state ---@type "waiting"|"started"|"failed"|"refused"|nil
 local refusal ---@type string?
 local late = false
 
---- Whether the plugin has started.
+--- Whether the plugin has started, whole or in part.
 local function begun()
-  return state == "started"
+  return state == "started" or state == "failed"
 end
 
 --- The wait is over: its autocommands go.
@@ -155,7 +158,7 @@ end
 --- options as they are (the defaults, where none were given).
 ---@param reading? integer a buffer that is being read: its window is taken when the buffer is shown
 local function start(reading)
-  state = "started"
+  state = "failed"
   stop_waiting()
   require("crease.window.options").setup(reading)
   require("crease.ranges").setup()
@@ -167,6 +170,7 @@ local function start(reading)
   -- (after the fold line's: a handler of the signs' leans on the fold line's running first)
   require("crease.signs").setup()
   require("crease.integrations.flash").setup()
+  state = "started"
 end
 
 --- The events of a file about to be read. Each starts the plugin (M.wait);
@@ -293,7 +297,7 @@ end
 --- Where the plugin stands (`state`, above), whether its first options
 --- came after it had started by itself, and the error of options that
 --- were refused. For :checkhealth.
----@return "waiting"|"started"|"refused"|nil state, boolean late, string? refusal
+---@return "waiting"|"started"|"failed"|"refused"|nil state, boolean late, string? refusal
 function M.state()
   return state, late, refusal
 end
