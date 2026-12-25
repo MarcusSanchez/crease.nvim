@@ -2,5 +2,5 @@ local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*/[^/]*$
 lib.suite({}, function(t)
   t.check("the fixtures are a copy", t.fixtures ~= vim.uv.fs_realpath(vim.env.CREASE_ROOT .. "/tests/fixtures"), true)
   t.check("and the working directory", vim.uv.fs_realpath(vim.fn.getcwd()), t.fixtures)
-  t.check("the plugin is loaded", vim.g.loaded_crease, true)
+  t.check("the plugin is there", (pcall(require, "crease")), true)
 end)

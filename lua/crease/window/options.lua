@@ -61,6 +61,8 @@ local unchosen = { ["0"] = true, ["v:lua.vim.treesitter.foldexpr()"] = true }
 
 --- Whether the current window shows a file, or what may become one (a new,
 --- empty buffer): not help, a terminal, a prompt, a directory listing.
+--- (The file the plugin starts in asks the same of a buffer while it
+--- waits, with no part loaded: crease, `file`.)
 local function file()
   return vim.bo.buftype == "" and vim.fn.isdirectory(vim.api.nvim_buf_get_name(0)) == 0
 end

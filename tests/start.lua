@@ -1,14 +1,20 @@
 -- The start. The plugin starts by itself, the first time it has something
--- to do: a file about to be read, or text come into a new buffer. Its
--- options are setup()'s where that was called from the init, in either
--- order with the plugin's script, and nothing is done with the defaults
--- first; a setup() that comes after it has started sets it up anew. And
--- what keeps it from starting by itself.
+-- to do, and what keeps it from that. Each case is a Neovim of its own,
+-- started the way someone starts theirs. In most of them the plugin's
+-- script is read as in nobody's suite but this one (`by_itself`):
+-- everywhere else a suite starts the plugin when it means to, by setup().
 --
--- Each case is a Neovim of its own, started the way someone starts theirs.
--- In most of them the plugin's script is read as in nobody's suite but
--- this one (`by_itself`): everywhere else a suite starts the plugin when
--- it means to, by setup().
+-- In order: nothing called and no file (it waits; what is no file does
+-- not start it; the first file does, and is known for one being read);
+-- files that come another way (not there yet, read by a command, in a
+-- window not entered); the first file after a start with no file, where
+-- it folds its own way; a file, two, a session on the command line; text
+-- in a new buffer; setup() and the plugin's script in either order, and
+-- options refused; loaded late; kept from starting by itself; the first
+-- setup() after a start by itself (the folds kept where it says); a start
+-- that fails; the options from the global variable, taken and refused,
+-- beside setup() and with none; and the health check of a plugin that
+-- waits.
 local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 lib.run(function(t)
   local check = t.check
@@ -57,7 +63,8 @@ lib.run(function(t)
   ]]
   -- What a child says of the plugin in it: whether it has started or
   -- waits, which of its files are loaded, its keys, whether it still
-  -- waits for a moment to start, and how the window folds.
+  -- waits for a moment to start, which parts listen (by their groups), and
+  -- how the window folds.
   local seen = [[
     local loaded, keys, waits, parts = {}, 0, false, {}
     for name in pairs(package.loaded) do
@@ -146,7 +153,11 @@ lib.run(function(t)
   )
   check("and nobody else's handler heard its reading twice, whatever its group is named", child.lua("return Heard"), 1)
   child.lua("vim.cmd.edit('b.txt')")
-  check("and so is the next", { child.lua("return Known"), child.lua(seen).folds }, { { true, true }, ours })
+  check(
+    "the next file read is known for one being read too, and folds the plugin's way",
+    { child.lua("return Known"), child.lua(seen).folds },
+    { { true, true }, ours }
+  )
   child.lua("require('crease').setup({ keys = false })")
   check(
     "a setup() after it has started sets it up anew, with what it is told",
@@ -661,6 +672,20 @@ lib.run(function(t)
     child.forget({ "vim.g.crease" })
     child.stop()
   end
+  -- (Neovim has started when the first file comes: the setup() inside the
+  -- function starts the plugin there and then)
+  child = lib.child({
+    by_itself = true,
+    cwd = dir,
+    init = counting .. "vim.g.crease = function() require('crease').setup({ keys = false }) end\n",
+  })
+  child.lua("vim.cmd.edit('a.lua')")
+  check("a function there that calls setup() itself and gives nothing: started by that, and the health check says so", {
+    child.lua(seen),
+    says(report(child), "OK The plugin has started"),
+  }, { with(started, { keys = 0 }), true })
+  child.forget({ "vim.g.crease" })
+  child.stop()
   -- the variable and setup(), by who gives options
   child = lib.child({
     by_itself = true,

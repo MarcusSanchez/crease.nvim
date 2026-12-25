@@ -1,5 +1,6 @@
--- The options, with their defaults. `setup()` merges the user's over them,
--- once they are checked (crease.config.validate).
+-- The options, with their defaults. The user's are merged over them once
+-- they are checked (crease.config.validate): those given to setup(), or
+-- those of the global variable that is read where setup() gave none.
 local M = {}
 
 local validate = require("crease.config.validate").validate
@@ -158,6 +159,41 @@ function M.set(opts, from)
   M.given = vim.deepcopy(opts)
   M.configured, M.from = true, from or "setup()"
   return M.options
+end
+
+--- Whether the global variable's function is being called (a setup()
+--- called inside it does not ask for the variable again).
+local asking = false
+
+--- Take the options a global variable holds (`vim.g.crease`: a table of
+--- them, or a Lua function that gives one), where it is set. The plugin
+--- asks as it starts by itself with no options given, and setup() where
+--- it is given none. What is refused of them is raised with the
+--- variable's name in it.
+---@return boolean? taken
+function M.variable()
+  local given = vim.g.crease
+  if given == nil or asking then
+    return
+  end
+  if type(given) == "function" then
+    asking = true
+    local gave, got = pcall(given)
+    asking = false
+    if not gave then
+      error("crease: `vim.g.crease` raised an error: " .. tostring(got), 0)
+    end
+    given = got
+  end
+  if type(given) ~= "table" then
+    local what = "crease: `vim.g.crease` is to be a table of options, or a function that gives one, not a %s"
+    error(what:format(type(given)), 0)
+  end
+  local ok, err = pcall(M.set, given, "vim.g.crease")
+  if not ok then
+    error((tostring(err):gsub("^crease: `", "crease: `vim.g.crease.", 1)), 0)
+  end
+  return true
 end
 
 return M

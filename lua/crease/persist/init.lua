@@ -52,7 +52,7 @@ end
 local windows = {} ---@type table<integer, crease.persist.Window>
 
 --- Where the folds were kept (`persist.dir`) as the windows were taken up.
-local from ---@type string?
+local taken_from ---@type string?
 
 --- How many times a window has been entered or taken up as the current one.
 local entered = 0
@@ -455,7 +455,7 @@ function M.setup()
     for win in pairs(windows) do
       windows[win] = nil
     end
-    from = nil
+    taken_from = nil
     return
   end
   -- (an error in an autocommand as Neovim is left can stop every exit
@@ -495,13 +495,10 @@ function M.setup()
   -- setup() that names one, after the plugin has started with another):
   -- it is taken up anew, from there, and what is kept there is closed.
   local dir = config.options.persist.dir
-  local moved = from ~= nil and from ~= dir
-  from = dir
+  local moved = taken_from ~= nil and taken_from ~= dir
+  taken_from = dir
   for _, win in ipairs(vim.api.nvim_list_wins()) do
-    if moved then
-      windows[win] = nil
-    end
-    if not windows[win] then
+    if moved or not windows[win] then
       guard.try(closing, M.load, vim.api.nvim_win_get_buf(win), win)
     end
   end
