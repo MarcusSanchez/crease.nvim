@@ -197,16 +197,13 @@ lib.run(function(t)
   -- window is taken when it is shown, the modeline read by then: it is
   -- left its folds, closed as they come.
   for _, open in ipairs({ "split mark.txt", "tabedit mark.txt", "edit mark.txt" }) do
-    for called, init in pairs({
-      ["nothing called"] = counting,
-      ["setup() in the init"] = counting .. "require('crease').setup()\n",
-    }) do
-      child = lib.child({ by_itself = true, cwd = dir, init = init })
+    for _, called in ipairs({ { "nothing called", "" }, { "setup() in the init", "require('crease').setup()\n" } }) do
+      child = lib.child({ by_itself = true, cwd = dir, init = counting .. called[2] })
       child.lua("vim.cmd(...)", open)
       check(
         ("the first file after a start with no file (%s; %s) folds its own way and is left its folds"):format(
           open,
-          called
+          called[1]
         ),
         { child.lua(seen).state, child.lua("return { vim.wo.foldmethod, vim.wo.foldlevel, vim.fn.foldclosed(1) }") },
         { "started", { "marker", 0, 1 } }
@@ -388,11 +385,11 @@ lib.run(function(t)
   child.lua(late .. settle)
   check("loaded late with a file shown that has no text: started", child.lua(seen).state, "started")
   child.stop()
-  for what, lines in pairs({ ["one line of text"] = { "one" }, ["text below an empty first line"] = { "", "two" } }) do
+  for _, text in ipairs({ { "one line of text", { "one" } }, { "text below an empty first line", { "", "two" } } }) do
     child = lib.child({ cwd = dir, init = counting })
-    child.lua("vim.api.nvim_buf_set_lines(0, 0, -1, false, ...)", lines)
+    child.lua("vim.api.nvim_buf_set_lines(0, 0, -1, false, ...)", text[2])
     child.lua(late .. settle)
-    check("loaded late with a new buffer shown that has " .. what .. ": started", child.lua(seen).state, "started")
+    check("loaded late with a new buffer shown that has " .. text[1] .. ": started", child.lua(seen).state, "started")
     child.stop()
   end
   -- (a plugin manager that loads the plugin at an event of the file's own,
@@ -601,7 +598,7 @@ lib.run(function(t)
   child.stop()
   -- what is refused of it: said once, with the variable's name, and the
   -- plugin does not start with other options
-  for what, staged in pairs({
+  local refusals = {
     ["an option that is none"] = {
       "vim.g.crease = { line = { no_such = 1 } }",
       "crease: `vim.g.crease.line.no_such` is not an option",
@@ -618,7 +615,14 @@ lib.run(function(t)
       "vim.g.crease = function() Asked = (Asked or 0) + 1 end",
       "crease: `vim.g.crease` is to be a table of options, or a function that gives one, not a nil",
     },
+  }
+  for _, what in ipairs({
+    "an option that is none",
+    "no table",
+    "a function that raises",
+    "a function that gives nothing",
   }) do
+    local staged = refusals[what]
     child = lib.child({ by_itself = true, cwd = dir, args = { "a.lua" }, init = counting .. staged[1] .. "\n" })
     local said, health = child.messages(), report(child)
     check(
