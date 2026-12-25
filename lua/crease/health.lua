@@ -193,7 +193,9 @@ local function keys(config)
   local mapped = require("crease.keys")
   if not config.options.keys then
     vim.health.ok("No key is mapped (`keys = false`)")
-  elseif #mapped.left_alone == 0 then
+  elseif not vim.iter(mapped.left_alone):any(function(left)
+    return not left.plug
+  end) then
     if config.options.keys.caret and config.options.caret.enabled then
       vim.health.ok("No key conflicts at setup")
     else
@@ -201,7 +203,9 @@ local function keys(config)
     end
   end
   for _, left in ipairs(mapped.left_alone) do
-    if left.leader then
+    if left.plug then
+      vim.health.info(("`%s` is left alone: %s"):format(left.lhs, left.by))
+    elseif left.leader then
       -- (nobody's default, and nothing to put right)
       vim.health.info(
         ("`%s` is left alone: it is %s. To give it to the plugin all the same, name it in `keys` (|crease-keys|)"):format(

@@ -187,6 +187,16 @@ require("crease").setup({
 })
 ```
 
+Or map a key by hand to a fold command's own name, in your init. Its
+default key is then left to Vim:
+
+```lua
+vim.keymap.set("n", ",d", "<Plug>(crease-toggle)")
+```
+
+The names are `<Plug>(crease-toggle)`, `<Plug>(crease-close)`,
+`<Plug>(crease-toggle-all)` and `<Plug>(crease-close-all)`.
+
 ### LazyVim
 
 LazyVim sets a fold expression of its own for files that have a treesitter

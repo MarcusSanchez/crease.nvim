@@ -1031,6 +1031,21 @@ A key that stands for another and says `cross` too is
 `{ "W", cross = false }`, or `{ key = "W", cross = false }`, which
 `vim.g.crease` can hold.
 
+Each fold command is also a mapping by a name of its own, for a key you
+map by hand: >lua
+
+    vim.keymap.set("n", ",d", "<Plug>(crease-toggle)")
+<
+The four are `<Plug>(crease-toggle)`, `<Plug>(crease-close)`,
+`<Plug>(crease-toggle-all)` and `<Plug>(crease-close-all)`. They are there
+once the plugin has started, with `keys = false` too. A command you have
+mapped a key to this way keeps that key alone: its default key (`za` for
+the first) is not mapped, unless `keys` names it, and |:checkhealth|
+`crease` says so. That holds for a mapping every buffer has, made before
+the plugin starts (in your init): one made later, or for one buffer, leaves
+the default beside it, and `keys = { toggle = false }` takes that away. The
+caret's keys have no such names: their functions are in |crease-functions|.
+
 `keys = false` maps nothing and `keys.caret = false` none of the caret's;
 with the caret switched off its keys are not mapped either. The functions
 stay, for mappings of your own: `toggle(count)` and its three kin on

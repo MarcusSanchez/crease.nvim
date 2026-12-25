@@ -2,7 +2,9 @@
 -- region (`za`, `zc`, `zA`, `zC`), and the keys that move and change on a
 -- line are given to the caret where the cursor is on a closed fold.
 -- Everything is in Normal mode, and every key can be given another, or
--- none, from the `keys` table of setup().
+-- none, from the `keys` table of the options. Each fold command is also a
+-- mapping by a name of its own (`<Plug>(crease-toggle)`), for a key made
+-- by hand: its default key gives way to such a key.
 local M = {}
 
 local caret = require("crease.caret")
@@ -16,7 +18,8 @@ local mapped = {} ---@type table<string, string>
 
 --- The default keys that were left alone, with what holds each: a
 --- mapping of somebody's, or the key being the leader (`leader`).
----@type { lhs: string, by: string, leader: true? }[]
+--- (`plug`: a key of the user's own for the command, which is no conflict.)
+---@type { lhs: string, by: string, leader: true?, plug: true? }[]
 M.left_alone = {}
 
 local commands = {
@@ -26,6 +29,33 @@ local commands = {
   close_all = "close every region around the line",
 }
 local edits = { x = true, X = true }
+
+--- The mapping a fold command is known by, for a key made by hand:
+--- `<Plug>(crease-toggle)`, `<Plug>(crease-close-all)`.
+---@param command string
+local function plug(command)
+  return ("<Plug>(crease-%s)"):format((command:gsub("_", "-")))
+end
+
+--- What a fold command's mapping runs.
+---@param command string
+local function runs(command)
+  return ("<Cmd>lua require('crease.keys').fold(%q)<CR>"):format(command)
+end
+
+--- Whether the user has a key of their own for a fold command: a mapping
+--- every buffer has that runs the command's name. (One buffer's own
+--- mapping is not asked: the default would be gone from every other.)
+---@param now table<string, table> the mappings every buffer has, by key
+---@param command string
+local function theirs(now, command)
+  for _, m in pairs(now) do
+    if (m.rhs or ""):find(plug(command), 1, true) then
+      return true
+    end
+  end
+  return false
+end
 --- `r` and `v` are Vim's own keys wherever the cursor's line is not in a
 --- closed fold: what Vim reads after an `r` (a character by its number, a
 --- digraph, a language mapping) and a count before a `v` are Vim's to
@@ -144,6 +174,11 @@ end
 
 function M.setup()
   take_back()
+  -- (each fold command by its own name: these hold no key, and are there
+  -- with `keys = false` too)
+  for command, desc in pairs(commands) do
+    vim.keymap.set("n", plug(command), runs(command), { desc = desc })
+  end
   local keys = config.options.keys
   if not keys then
     return
@@ -160,7 +195,10 @@ function M.setup()
       local held = now[key] and what(now[key])
       local by = held or (vim.list_contains(leaders, key) and "the leader key")
       if by then
-        M.left_alone[#M.left_alone + 1] = { lhs = key, by = by, leader = not held or nil }
+        -- (a key the user gave one of the fold commands by its name is no conflict)
+        local own = now[key] and (now[key].rhs or ""):find("<Plug>(crease-", 1, true) ~= nil
+        by = own and ("your own key for " .. now[key].rhs) or by
+        M.left_alone[#M.left_alone + 1] = { lhs = key, by = by, leader = not held or nil, plug = own or nil }
         return
       end
     end
@@ -172,9 +210,17 @@ function M.setup()
   local commanded = {} ---@type table<string, true> the keys the fold commands were given
   for command, desc in pairs(commands) do
     local lhs = keys[command]
+    -- (a default gives way to a key the user has mapped to the command's
+    -- own name)
+    local gives_way = given[command] == nil and theirs(now, command)
     for _, one in ipairs(type(lhs) == "table" and lhs or { lhs or nil }) do
-      map(one, ("<Cmd>lua require('crease.keys').fold(%q)<CR>"):format(command), desc, given[command] ~= nil)
-      commanded[name(one)] = mapped[name(one)] ~= nil or nil
+      if gives_way then
+        local by = "a key of your own is mapped to " .. plug(command)
+        M.left_alone[#M.left_alone + 1] = { lhs = name(one), by = by, plug = true }
+      else
+        map(one, runs(command), desc, given[command] ~= nil)
+        commanded[name(one)] = mapped[name(one)] ~= nil or nil
+      end
     end
   end
 
