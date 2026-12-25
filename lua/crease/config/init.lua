@@ -50,7 +50,7 @@ local validate = require("crease.config.validate").validate
 ---@field flash "auto"|boolean
 
 ---@alias crease.Key string|string[]|false a key, several, or none
----@alias crease.CaretKey boolean|string|{ [1]: string?, cross: boolean? } the key itself, the key it stands for, or that with whether its motion opens the dots it meets; false for none
+---@alias crease.CaretKey boolean|string|{ [1]: string?, key: string?, cross: boolean? } the key itself, the key it stands for (first in the table, or by the name `key`), or that with whether its motion opens the dots it meets; false for none
 
 ---@class crease.Keys
 ---@field toggle crease.Key `za`: open the closed fold at the cursor, else close the region
@@ -126,19 +126,26 @@ M.defaults = {
 ---@type crease.Config
 M.options = vim.deepcopy(M.defaults)
 
---- Whether setup() has been called.
+--- Whether the options have been given: by setup(), or by the global
+--- variable.
 M.configured = false
 
---- What setup() was given, as it was given: what somebody asked for is
+--- The options given, as they were given: what somebody asked for is
 --- told from what is so by default.
 ---@type table
 M.given = {}
 
+--- What gave the options: `setup()`, or the global variable that is read
+--- where setup() was given none (`vim.g.crease`). Nil where nothing has.
+---@type string?
+M.from = nil
+
 --- Replace the options with the defaults and `opts` over them. What is no
 --- option raises an error, and changes nothing.
 ---@param opts? table
+---@param from? string what gives them, where that is not setup()
 ---@return crease.Config
-function M.set(opts)
+function M.set(opts, from)
   if opts ~= nil and type(opts) ~= "table" then
     error("crease: setup() takes a table of options, not a " .. type(opts), 0)
   end
@@ -149,7 +156,7 @@ function M.set(opts)
   end
   M.options = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts)
   M.given = vim.deepcopy(opts)
-  M.configured = true
+  M.configured, M.from = true, from or "setup()"
   return M.options
 end
 

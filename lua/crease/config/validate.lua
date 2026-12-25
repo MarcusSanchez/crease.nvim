@@ -1,4 +1,5 @@
--- The options setup() is given, checked against the defaults: the
+-- The options as they are given (to setup(), or in the global variable
+-- the plugin reads where setup() gives none), checked against the defaults: the
 -- first thing that is no option, or no value an option takes, raises an
 -- error that names it.
 local M = {}
@@ -133,7 +134,9 @@ end
 --- Raise an error for the first thing in `keys` that is no key as setup()
 --- takes one: false for no key at all; each command a key, a list of
 --- keys or false; the caret's a table from the key pressed to true, false,
---- the key it stands for, or a table of that and `cross`.
+--- the key it stands for, or a table of that and `cross` (the key first
+--- in the table, or by the name `key`: a global variable keeps no table
+--- with a place and a name in it).
 ---@param defaults table the default keys: a command is one of theirs
 local function validate_keys(keys, defaults)
   if keys == false then
@@ -155,12 +158,15 @@ local function validate_keys(keys, defaults)
           for part, value in pairs(to) do
             if
               not (
-                (part == 1 and type(value) == "string" and value ~= "")
+                ((part == 1 or part == "key") and type(value) == "string" and value ~= "")
                 or (part == "cross" and type(value) == "boolean")
               )
             then
               wrong(at, "true, false, a key, or { key, cross = true or false }", to)
             end
+          end
+          if to[1] ~= nil and to.key ~= nil then
+            wrong(at, "true, false, a key, or { key, cross = true or false }", to)
           end
         elseif not (type(to) == "boolean" or (type(to) == "string" and to ~= "")) then
           wrong(at, "true, false, a key, or { key, cross = true or false }", to)

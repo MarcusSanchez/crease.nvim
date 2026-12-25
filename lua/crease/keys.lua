@@ -105,7 +105,7 @@ end
 ---@param want { lhs: string, to: crease.CaretKey, asked: boolean }
 local function map_caret_key(map, want)
   local lhs, to = want.lhs, want.to
-  local key = name(type(to) == "string" and to or (type(to) == "table" and to[1]) or lhs)
+  local key = name(type(to) == "string" and to or (type(to) == "table" and (to[1] or to.key)) or lhs)
   local cross ---@type boolean? said for this key, or left to `caret.cross`
   if type(to) == "table" then
     cross = to.cross

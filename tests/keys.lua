@@ -84,7 +84,18 @@ lib.run(function(t)
   })
   -- the caret's: a key off, another key for a motion, a motion that does
   -- not open the dots it meets
-  crease.setup({ keys = { caret = { w = false, ["<S-h>"] = "_", e = { cross = true }, Q = { "W", cross = false } } } })
+  crease.setup({
+    keys = {
+      caret = {
+        w = false,
+        ["<S-h>"] = "_",
+        e = { cross = true },
+        Q = { "W", cross = false },
+        gQ = { key = "W", cross = false },
+        gW = { key = "W" },
+      },
+    },
+  })
   local function runs(lhs) -- what the expression gives on a closed fold
     vim.cmd("enew!")
     vim.o.shiftwidth = 4
@@ -100,12 +111,16 @@ lib.run(function(t)
     runs("<S-h>"),
     runs("e"),
     runs("Q"),
+    runs("gQ"),
+    runs("gW"),
     runs("h"),
   }, {
     nil,
     "<Cmd>lua require('crease.caret').motion(\"_\")<CR>",
     "<Cmd>lua require('crease.caret').motion(\"e\", nil, true)<CR>",
     "<Cmd>lua require('crease.caret').motion(\"W\", nil, false)<CR>",
+    "<Cmd>lua require('crease.caret').motion(\"W\", nil, false)<CR>",
+    "<Cmd>lua require('crease.caret').motion(\"W\")<CR>",
     "<Cmd>lua require('crease.caret').motion(\"h\")<CR>",
   })
   check(
@@ -485,10 +500,16 @@ lib.run(function(t)
     refused({ keys = { toggle = { "za", x = "zx" } } }),
     refused({ keys = { caret = { w = "" } } }),
     refused({ keys = { caret = { w = { "" } } } }),
+    refused({ keys = { caret = { w = { key = "" } } } }),
+    refused({ keys = { caret = { w = { key = 3 } } } }),
+    refused({ keys = { caret = { w = { "W", key = "B" } } } }),
   }, {
     "crease: `keys.toggle` is to be a key, a list of keys, or false, not a table",
     "crease: `keys.toggle` is to be a key, a list of keys, or false, not a table",
     'crease: `keys.caret["w"]` is to be true, false, a key, or { key, cross = true or false }, not ""',
+    'crease: `keys.caret["w"]` is to be true, false, a key, or { key, cross = true or false }, not a table',
+    'crease: `keys.caret["w"]` is to be true, false, a key, or { key, cross = true or false }, not a table',
+    'crease: `keys.caret["w"]` is to be true, false, a key, or { key, cross = true or false }, not a table',
     'crease: `keys.caret["w"]` is to be true, false, a key, or { key, cross = true or false }, not a table',
   })
   crease.setup()

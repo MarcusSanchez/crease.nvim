@@ -334,7 +334,7 @@ lib.run(function(t)
     child.lua(seen).state,
     child.lua(seen).parts,
     child.lua("return vim.wo.foldmethod"),
-    says(refused, "options it does not take"),
+    says(refused, "The options given were refused"),
   }, { "refused", "", "manual", true })
   child.lua("require('crease').setup()")
   check("a setup() that is taken starts it", child.lua(seen), started)
@@ -507,6 +507,211 @@ lib.run(function(t)
   child.forget({ "the plugin's start failed" })
   -- (seen above, and set aside: a child is to leave with nothing caught)
   child.lua("local guard = require('crease.guard')\nguard.errors, guard.counts = {}, {}")
+  child.stop()
+
+  -- the options from a global variable ---------------------------------------------------------
+
+  -- (`vim.g.crease`: what a variable keeps of a table of options, and
+  -- what a function gives, which is any table)
+  local from = "return require('crease.config').from"
+  child = lib.child({
+    by_itself = true,
+    cwd = dir,
+    args = { "a.lua" },
+    init = counting .. "vim.g.crease = { keys = false, options = { foldlevel = false }, close_imports = false }\n",
+  })
+  check("options in `vim.g.crease`, nothing called: started with them, no default key mapped first", {
+    child.lua(seen),
+    child.lua("return Mapped"),
+    child.lua("return vim.wo.foldlevel"),
+    child.lua("return require('crease.config').options.close_imports"),
+    child.lua(from),
+  }, { with(started, { keys = 0 }), 0, 0, false, "vim.g.crease" })
+  check(
+    "the health check says where the options came from",
+    says(report(child), "The options were read from `vim.g.crease`"),
+    true
+  )
+  child.lua("require('crease').setup({ close_imports = true })")
+  check("a setup() after that sets the plugin up anew with its own, and is no late one", {
+    child.lua(seen).keys,
+    child.lua(from),
+    says(report(child), "after the plugin had started by itself"),
+  }, { every_key, "setup()", false })
+  child.stop()
+  child = lib.child({
+    by_itself = true,
+    cwd = dir,
+    args = { "a.lua" },
+    init = [[
+      vim.g.crease = function()
+        return {
+          keys = { toggle = false, close = false, toggle_all = false, close_all = false, caret = { Q = { "W", cross = false } } },
+          persist = { skip_window = function() return true end },
+        }
+      end
+    ]],
+  })
+  check("a function there gives the options: a function among them, and a key with a name and a field", {
+    child.lua(seen).state,
+    child.lua("return vim.fn.maparg('Q', 'n', false, true).desc"),
+    child.lua("return require('crease.config').options.persist.skip_window(0)"),
+    child.lua("return vim.fn.maparg('za', 'n')"),
+  }, { "started", "crease: W along a fold line", true, "" })
+  child.stop()
+  child = lib.child({
+    by_itself = true,
+    cwd = dir,
+    args = { "a.lua" },
+    init = "vim.g.crease = { keys = { caret = { Q = { key = 'W', cross = false } } } }\n",
+  })
+  check("a key's second spelling, which a variable keeps, is the same key", {
+    child.lua("return vim.fn.maparg('Q', 'n', false, true).desc"),
+    child.lua([[
+      vim.cmd("normal! zM")
+      vim.api.nvim_win_set_cursor(0, { 1, 0 })
+      return vim.fn.maparg("Q", "n", false, true).callback()
+    ]]),
+  }, { "crease: W along a fold line", "<Cmd>lua require('crease.caret').motion(\"W\", nil, false)<CR>" })
+  child.stop()
+  child = lib.child({
+    by_itself = true,
+    cwd = dir,
+    args = { "a.lua" },
+    init = counting .. "vim.g.crease = { keys = false }\nrequire('crease').setup({ close_imports = false })\n",
+  })
+  check("the variable and setup() both: setup()'s options hold, and the health check says so", {
+    child.lua(seen),
+    child.lua(from),
+    says(report(child), "`vim.g.crease` is set too: the options given to setup() hold"),
+  }, { started, "setup()", true })
+  child.stop()
+  child = lib.child({ by_itself = true, cwd = dir, init = "vim.g.crease = { keys = false }\n" })
+  check("while the plugin waits the variable is not read yet, and the health check says it will be", {
+    child.lua(from),
+    says(report(child), "`vim.g.crease` is set: it is read as the plugin starts"),
+  }, { vim.NIL, true })
+  child.stop()
+  child = lib.child({ cwd = dir, args = { "a.lua" }, init = counting })
+  child.lua("vim.g.crease = { keys = false }\n" .. late .. settle)
+  check("loaded late, the variable set before the plugin's script is read: started with it", {
+    child.lua(seen),
+    child.lua("return Mapped"),
+  }, { with(started, { keys = 0 }), 0 })
+  child.stop()
+  -- what is refused of it: said once, with the variable's name, and the
+  -- plugin does not start with other options
+  for what, staged in pairs({
+    ["an option that is none"] = {
+      "vim.g.crease = { line = { no_such = 1 } }",
+      "crease: `vim.g.crease.line.no_such` is not an option",
+    },
+    ["no table"] = {
+      "vim.g.crease = 3",
+      "crease: `vim.g.crease` is to be a table of options, or a function that gives one, not a number",
+    },
+    ["a function that raises"] = {
+      "vim.g.crease = function() Asked = (Asked or 0) + 1 error('my own', 0) end",
+      "crease: `vim.g.crease` raised an error: my own",
+    },
+    ["a function that gives nothing"] = {
+      "vim.g.crease = function() Asked = (Asked or 0) + 1 end",
+      "crease: `vim.g.crease` is to be a table of options, or a function that gives one, not a nil",
+    },
+  }) do
+    child = lib.child({ by_itself = true, cwd = dir, args = { "a.lua" }, init = counting .. staged[1] .. "\n" })
+    local said, health = child.messages(), report(child)
+    check(
+      "`vim.g.crease` refused ("
+        .. what
+        .. "): said with its name, the plugin not started, the health check has the error",
+      {
+        says(said, staged[2]),
+        child.lua(seen).state,
+        child.lua(seen).parts,
+        says(health, "The options given were refused"),
+        says(health, staged[2]),
+      },
+      { true, "refused", "", true, true }
+    )
+    child.lua("vim.cmd.edit('b.txt')")
+    check("and the next file does not start it, nor ask the variable again (" .. what .. ")", {
+      child.lua(seen).state,
+      child.lua(seen).waits,
+      child.lua("return Asked or 1"),
+    }, { "refused", false, 1 })
+    child.forget({ "vim.g.crease" })
+    child.lua("vim.g.crease = { keys = false }\nrequire('crease').setup()")
+    local after = report(child)
+    check(
+      "the variable put right and setup() called starts it then, and the health check has no failed start ("
+        .. what
+        .. ")",
+      {
+        child.lua(seen),
+        says(after, "The plugin has started"),
+        says(after, "not all of it"),
+      },
+      { with(started, { keys = 0 }), true, false }
+    )
+    child.forget({ "vim.g.crease" })
+    child.stop()
+  end
+  -- the variable and setup(), by who gives options
+  child = lib.child({
+    by_itself = true,
+    cwd = dir,
+    args = { "a.lua" },
+    init = counting
+      .. "vim.g.crease = function() Asked = (Asked or 0) + 1 return { keys = false } end\nrequire('crease').setup({ close_imports = false })\n",
+  })
+  check("where setup() gave options the variable's function is not asked", {
+    child.lua("return Asked or 0"),
+    child.lua(seen).keys,
+  }, { 0, every_key })
+  child.stop()
+  child = lib.child({
+    by_itself = true,
+    cwd = dir,
+    args = { "a.lua" },
+    init = counting
+      .. "vim.g.crease = function() Asked = (Asked or 0) + 1 return { keys = false } end\nrequire('crease').setup({})\n",
+  })
+  check("a setup() given no option leaves the options to the variable", {
+    child.lua(seen),
+    child.lua("return Mapped"),
+    child.lua(from),
+    child.lua("return Asked"),
+  }, { with(started, { keys = 0 }), 0, "vim.g.crease", 1 })
+  child.stop()
+  child = lib.child({ cwd = dir, args = { "a.lua" }, init = counting .. "vim.g.crease = { keys = false }\n" })
+  check("the plugin kept from starting by itself, the variable set: nothing of it yet", child.lua(seen).state, "off")
+  child.lua("require('crease').setup()")
+  check("and a setup() with nothing in it starts it with the variable's options", {
+    child.lua(seen),
+    child.lua("return Mapped"),
+    child.lua(from),
+  }, { with(started, { keys = 0 }), 0, "vim.g.crease" })
+  child.stop()
+  child = lib.child({ by_itself = true, cwd = dir, args = { "a.lua" }, init = counting })
+  child.lua("vim.g.crease = { keys = false }")
+  check("the variable set after the plugin has started is not read, and the health check says so", {
+    child.lua(seen).keys,
+    says(report(child), "was set after the plugin had started: it is not read"),
+  }, { every_key, true })
+  child.stop()
+  -- (loaded late: the start put off a moment is called off by options refused meanwhile)
+  child = lib.child({ cwd = dir, args = { "a.lua" }, init = counting .. "vim.g.crease = { keys = false }\n" })
+  child.lua(late .. "Raised = pcall(require('crease').setup, { no_such = 1 })\nvim.wait(100)")
+  check(
+    "loaded late and setup() refused at once: the start a moment later does not come, with the variable's options or any",
+    {
+      child.lua("return Raised"),
+      child.lua(seen).state,
+      child.lua(seen).parts,
+    },
+    { false, "refused", "" }
+  )
   child.stop()
 
   -- with options, and waiting ----------------------------------------------------------------

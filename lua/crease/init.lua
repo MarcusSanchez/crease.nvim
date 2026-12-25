@@ -4,9 +4,9 @@
 -- again, and what is closed is closed again the next time. It starts by
 -- itself, the first time it has something to do: a file about to be
 -- read, or text come into a new buffer (M.wait, which the plugin's
--- script calls). setup() is for its options. What users may call is
--- listed in the help (|crease-functions|); every other function is the
--- plugin's own.
+-- script calls). Its options are those of a global variable, or
+-- setup()'s. What users may call is listed in the help
+-- (|crease-functions|); every other function is the plugin's own.
 --
 -- How the source is put together. Each part is one thing, a file or a
 -- directory, and every file opens on what it holds. A part asks (by
@@ -123,11 +123,11 @@ end
 -- file alone.
 
 --- Whether the plugin has started, and whether it waits to. Whether the
---- options setup() was given were refused before it had started: nothing
---- starts by itself then. And whether the plugin started by itself with
---- no options given (`by_default`), and was given some after that
---- (`late`): for :checkhealth.
-local started, waiting, refused = false, false, false
+--- options given (setup()'s, or the global variable's) were refused
+--- before it had started: nothing starts by itself then. And whether the
+--- plugin started by itself with no options given (`by_default`), and was
+--- given some after that (`late`): for :checkhealth.
+local started, waiting, refused = false, false, false ---@type boolean, boolean, string|false
 local by_default, late = false, false
 
 --- Start the plugin, or start it anew: every part set up, with the
@@ -171,6 +171,54 @@ local function work()
   return false
 end
 
+--- Options were refused before the plugin had started: it does not start
+--- by itself with others in their place, and the error is kept for
+--- :checkhealth.
+---@param err string
+local function refuse(err)
+  refused, waiting = err, false
+  if vim.fn.exists("#crease_start") == 1 then
+    vim.api.nvim_del_augroup_by_name("crease_start")
+  end
+end
+
+--- Whether the global variable's function is being called (a setup()
+--- called inside it does not ask for the variable again).
+local asking = false
+
+--- The options a global variable holds (`vim.g.crease`: a table of them,
+--- or a Lua function that gives one), taken where setup() gave none: as
+--- the plugin starts by itself, and (`anew`) where a setup() given no
+--- option leaves them to the variable. What is refused of them is raised
+--- with the variable's name in it.
+---@param anew? boolean
+---@return boolean? taken
+local function from_variable(anew)
+  local config = require("crease.config")
+  local given = vim.g.crease
+  if given == nil or asking or (config.configured and not anew) then
+    return
+  end
+  if type(given) == "function" then
+    asking = true
+    local gave, got = pcall(given)
+    asking = false
+    if not gave then
+      error("crease: `vim.g.crease` raised an error: " .. tostring(got), 0)
+    end
+    given = got
+  end
+  if type(given) ~= "table" then
+    local what = "crease: `vim.g.crease` is to be a table of options, or a function that gives one, not a %s"
+    error(what:format(type(given)), 0)
+  end
+  local ok, err = pcall(config.set, given, "vim.g.crease")
+  if not ok then
+    error((tostring(err):gsub("^crease: `", "crease: `vim.g.crease.", 1)), 0)
+  end
+  return true
+end
+
 --- Start the plugin by itself: at an event (`ev`), or at none. The event
 --- is told to the handlers the parts make for it as they are set up, each
 --- group of them once. A handler made inside an event's handler is not
@@ -178,6 +226,15 @@ end
 --- be known for a file that is being read (crease.ranges).
 ---@param ev? { event: string, buf: integer }
 local function begin(ev)
+  local ok, err = pcall(from_variable)
+  if not ok then
+    -- (said once, as an error of the plugin's own in an event would be)
+    refuse(err)
+    vim.schedule(function()
+      vim.notify(err, vim.log.levels.ERROR)
+    end)
+    return
+  end
   by_default = not require("crease.config").configured
   local had = {} ---@type table<integer, true> the event's handlers there are before the start
   for _, made in ipairs(ev and vim.api.nvim_get_autocmds({ event = ev.event }) or {}) do
@@ -217,7 +274,7 @@ function M.wait()
     require("crease.guard").try("the plugin's start", begin, ev)
   end
   local function shown()
-    if not started and work() then
+    if waiting and not started and work() then
       by_itself()
     end
   end
@@ -241,27 +298,33 @@ end
 --- Whether the plugin has started ("started"), waits to ("waiting"), or
 --- does neither: its options refused ("refused"), or nothing called
 --- (nil). And whether its first options came after it had started by
---- itself. For :checkhealth.
----@return "started"|"waiting"|"refused"|nil state, boolean late
+--- itself, and the error of options that were refused. For :checkhealth.
+---@return "started"|"waiting"|"refused"|nil state, boolean late, string? refusal
 function M.state()
-  return started and "started" or waiting and "waiting" or refused and "refused" or nil, late
+  return started and "started" or waiting and "waiting" or refused and "refused" or nil, late, refused or nil
 end
 
---- Set the options. Every one is optional; see |crease-options|. The
---- plugin starts by itself (M.wait): while Neovim is starting the options
+--- Set the options. Every one is optional; see |crease-options|. (Where
+--- this is never called, or is given none, the options are those of
+--- `vim.g.crease`, if that is set.)
+--- The plugin starts by itself (M.wait): while Neovim is starting the options
 --- are kept for that; where the plugin has started, or Neovim has, it is
 --- set up with them at once. Options that are refused change nothing, and
 --- where the plugin has not started it does not start by itself with
 --- others in their place.
 ---@param opts? table
 function M.setup(opts)
-  local ok, err = pcall(require("crease.config").set, opts)
+  -- (given no option, it leaves the options to the global variable, where
+  -- that is set)
+  local none = opts == nil or (type(opts) == "table" and next(opts) == nil)
+  local ok, err = pcall(function()
+    if not (none and from_variable(true)) then
+      require("crease.config").set(opts)
+    end
+  end)
   if not ok then
     if not started then
-      refused, waiting = true, false
-      if vim.fn.exists("#crease_start") == 1 then
-        vim.api.nvim_del_augroup_by_name("crease_start")
-      end
+      refuse(err)
     end
     error(err, 0)
   end

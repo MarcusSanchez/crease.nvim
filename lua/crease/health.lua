@@ -59,9 +59,22 @@ local function whence()
   return win ~= 0 and win ~= api.nvim_get_current_win() and api.nvim_win_is_valid(win) and win or nil
 end
 
---- What setup() was given.
-local function options(config)
-  vim.health.start("crease.nvim: the options given to setup()")
+--- What the options are, and what gave them: setup(), or the global
+--- variable read where setup() was given none.
+---@param started boolean whether the plugin has started
+local function options(config, started)
+  vim.health.start("crease.nvim: the options given")
+  if config.from == "vim.g.crease" then
+    vim.health.info("The options were read from `vim.g.crease`")
+  elseif vim.g.crease ~= nil and config.from then
+    vim.health.info("`vim.g.crease` is set too: the options given to setup() hold")
+  elseif vim.g.crease ~= nil and started then
+    vim.health.warn("`vim.g.crease` was set after the plugin had started: it is not read", {
+      "Set it in your init. Or call setup(): given no option, it reads the variable.",
+    })
+  elseif vim.g.crease ~= nil then
+    vim.health.info("`vim.g.crease` is set: it is read as the plugin starts")
+  end
   local lines = given(config.given, config.defaults, "", {})
   table.sort(lines)
   if #lines == 0 then
@@ -438,14 +451,15 @@ function M.check()
     return
   end
   local config = require("crease.config")
-  local state, late = require("crease").state()
+  local state, late, refusal = require("crease").state()
   if state == "waiting" then
     vim.health.ok("The plugin has not started yet: it starts when a file is read, or text comes into a new buffer")
-    options(config)
+    options(config, false)
     return
   elseif state == "refused" then
-    vim.health.error("setup() was given options it does not take: the plugin has not started", {
-      "The error setup() raised names the option. Call setup() with options it takes.",
+    vim.health.error("The options given were refused: the plugin has not started", {
+      refusal,
+      "Call setup() with options it takes. Or put `vim.g.crease` right, and call setup() with none or start Neovim again.",
     })
     return
   elseif not state then
@@ -483,7 +497,7 @@ function M.check()
       vim.split(err, "\n")
     )
   end
-  options(config)
+  options(config, true)
   vims(config)
   keys(config)
   flash()
