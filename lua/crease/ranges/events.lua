@@ -64,9 +64,12 @@ local function grown(buf)
 end
 
 --- Set up late, with servers already there: no LspAttach is coming for
---- the buffers they have.
+--- the buffers they have. (Where nobody has loaded Neovim's module for
+--- language servers there is no server, and the module is not loaded for
+--- the asking. Loaded, it is known to Lua by its name, or is a field of
+--- `vim` already: either says so.)
 local function attach_those_there()
-  for _, client in ipairs(vim.lsp.get_clients()) do
+  for _, client in ipairs((package.loaded["vim.lsp"] or rawget(vim, "lsp")) and vim.lsp.get_clients() or {}) do
     for buf in pairs(client.attached_buffers) do
       local st = states[buf]
       if api.nvim_buf_is_loaded(buf) and not (st and st.answers[client.id]) then

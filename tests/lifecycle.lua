@@ -833,6 +833,15 @@ lib.run(function(t)
   require("crease").setup()
   settle()
   check("set up with two servers already there, both are asked", known(), makes("abi"))
+  -- (the same where somebody has emptied the place Lua keeps Neovim's
+  -- module for servers in: the servers are there still)
+  require("crease").setup({ sources = { lsp = false } })
+  local module = package.loaded["vim.lsp"]
+  package.loaded["vim.lsp"] = nil
+  require("crease").setup()
+  package.loaded["vim.lsp"] = module
+  settle()
+  check("and they are asked where Lua no longer knows their module by its name", known(), makes("abi"))
   stop(left)
   stop(right)
 

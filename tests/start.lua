@@ -8,7 +8,8 @@
 -- not start it; the first file does, and is known for one being read);
 -- files that come another way (not there yet, read by a command, in a
 -- window not entered); the first file after a start with no file, where
--- it folds its own way; a file, two, a session on the command line; text
+-- it folds its own way; a file on the command line (Neovim's module for
+-- language servers left unloaded by it), two, a session there; text
 -- in a new buffer; setup() and the plugin's script in either order, and
 -- options refused; loaded late; kept from starting by itself; the first
 -- setup() after a start by itself (the folds kept where it says); a start
@@ -255,6 +256,11 @@ lib.run(function(t)
     child.lua("return Known"),
     child.lua("return vim.fn.foldlevel(2) > 0"),
   }, { "started", started, { true }, true })
+  check(
+    "and Neovim's module for language servers, which nobody has loaded, is not loaded by the start",
+    child.lua("return package.loaded['vim.lsp'] == nil"),
+    true
+  )
   child.stop()
 
   child = lib.child({ by_itself = true, cwd = dir, args = { "-o", "a.lua", "mark.txt" }, init = counting })
