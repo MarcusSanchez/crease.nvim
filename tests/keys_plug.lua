@@ -54,11 +54,11 @@ lib.run(function(t)
   crease.setup({ keys = false })
   check("each fold command is a mapping by a name of its own, with no key mapped too", { named(), own() }, { four, {} })
   crease.setup()
-  check("the default keys are mapped beside them, and none is left alone", { named(), own(), left() }, {
-    four,
-    { "za", "zc", "zA", "zC" },
-    {},
-  })
+  check(
+    "the default keys are mapped beside them, and none is left alone",
+    { named(), own(), left(), #keys.left_alone },
+    { four, { "za", "zc", "zA", "zC" }, {}, 0 }
+  )
 
   -- a key mapped by hand to a command's name: the command's default key
   -- gives way to it

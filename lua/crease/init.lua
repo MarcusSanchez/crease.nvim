@@ -136,8 +136,8 @@ end
 ---              were refused, and it had not started: nothing starts by
 ---              itself with others in their place, and `refusal` is the
 ---              error
---- And `late`: it started by itself with no options given, and setup()
---- was called after that.
+--- And `late`: it started by itself with no options given, and a setup()
+--- was taken after that (one that is refused does not count).
 local state ---@type "waiting"|"started"|"failed"|"refused"|nil
 local refusal ---@type string?
 local late = false
@@ -208,9 +208,10 @@ end
 --- function may call setup() itself, and give nothing.)
 ---@param err string
 local function refuse(err)
-  if not begun() then
-    state, refusal = "refused", err
+  if begun() then
+    return
   end
+  state, refusal = "refused", err
   stop_waiting()
 end
 
@@ -227,7 +228,7 @@ end
 local function begin(ev)
   local config = require("crease.config")
   if not config.configured then
-    local ok, err = pcall(config.variable)
+    local ok, err = pcall(config.set_from_variable)
     if not ok then
       refuse(err)
       vim.schedule(function()
@@ -318,16 +319,16 @@ function M.setup(opts)
   -- that is set)
   local none = opts == nil or (type(opts) == "table" and next(opts) == nil)
   local ok, err = pcall(function()
-    if not (none and config.variable()) then
+    if not (none and config.set_from_variable()) then
       config.set(opts)
     end
   end)
   if not ok then
-    if not begun() then
-      refuse(err)
-    end
+    refuse(err)
     error(err, 0)
   end
+  -- (refused before and taken now: it stands as if nothing had asked, or
+  -- M.wait, called below while Neovim is starting, would not wait)
   if state == "refused" then
     state = nil
   end

@@ -62,10 +62,10 @@ lib.run(function(t)
       end,
     })
   ]]
-  -- What a child says of the plugin in it: whether it has started or
-  -- waits, which of its files are loaded, its keys, whether it still
-  -- waits for a moment to start, which parts listen (by their groups), and
-  -- how the window folds.
+  -- What a child says of the plugin in it: where it stands (`state`:
+  -- started, waiting), which of its files are loaded, its keys, whether
+  -- the autocommands of its wait are there still (`waits`), which parts
+  -- listen (by their groups), and how the window folds.
   local seen = [[
     local loaded, keys, waits, parts = {}, 0, false, {}
     for name in pairs(package.loaded) do

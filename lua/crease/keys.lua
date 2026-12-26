@@ -16,9 +16,11 @@ local ranges = require("crease.ranges")
 --- the next setup(), if it is the plugin's still.
 local mapped = {} ---@type table<string, string>
 
---- The default keys that were left alone, with what holds each: a
---- mapping of somebody's, or the key being the leader (`leader`).
---- (`plug`: a key of the user's own for the command, which is no conflict.)
+--- The default keys that were left alone, and why (`by`): a mapping of
+--- somebody's holds the key, or it is the leader (`leader`); or (`plug`,
+--- which is no conflict) the user has mapped it, or another key, to a fold
+--- command's own name. (`by` is what holds the key; but for a default that
+--- gave way to another key it is a sentence of its own.)
 ---@type { lhs: string, by: string, leader: true?, plug: true? }[]
 M.left_alone = {}
 
@@ -29,33 +31,6 @@ local commands = {
   close_all = "close every region around the line",
 }
 local edits = { x = true, X = true }
-
---- The mapping a fold command is known by, for a key made by hand:
---- `<Plug>(crease-toggle)`, `<Plug>(crease-close-all)`.
----@param command string
-local function plug(command)
-  return ("<Plug>(crease-%s)"):format((command:gsub("_", "-")))
-end
-
---- What a fold command's mapping runs.
----@param command string
-local function runs(command)
-  return ("<Cmd>lua require('crease.keys').fold(%q)<CR>"):format(command)
-end
-
---- Whether the user has a key of their own for a fold command: a mapping
---- every buffer has that runs the command's name. (One buffer's own
---- mapping is not asked: the default would be gone from every other.)
----@param now table<string, table> the mappings every buffer has, by key
----@param command string
-local function theirs(now, command)
-  for _, m in pairs(now) do
-    if (m.rhs or ""):find(plug(command), 1, true) then
-      return true
-    end
-  end
-  return false
-end
 --- `r` and `v` are Vim's own keys wherever the cursor's line is not in a
 --- closed fold: what Vim reads after an `r` (a character by its number, a
 --- digraph, a language mapping) and a count before a `v` are Vim's to
@@ -95,6 +70,36 @@ local function held()
     all[name(m.lhs)] = m
   end
   return all
+end
+
+--- What the name of every fold command's mapping begins with.
+local by_name = "<Plug>(crease-"
+
+--- The mapping a fold command is known by, for a key made by hand:
+--- `<Plug>(crease-toggle)`, `<Plug>(crease-close-all)`.
+---@param command string
+local function plug(command)
+  return by_name .. (command:gsub("_", "-")) .. ")"
+end
+
+--- What a fold command's mapping runs.
+---@param command string
+local function runs(command)
+  return ("<Cmd>lua require('crease.keys').fold(%q)<CR>"):format(command)
+end
+
+--- Whether the user has a key of their own for a fold command: a mapping
+--- every buffer has that runs the command's name. (One buffer's own
+--- mapping is not asked: the default would be gone from every other.)
+---@param now table<string, table> the mappings every buffer has, by key
+---@param command string
+local function theirs(now, command)
+  for _, m in pairs(now) do
+    if (m.rhs or ""):find(plug(command), 1, true) then
+      return true
+    end
+  end
+  return false
 end
 
 --- What a mapping is, for a reader: its description, else what it runs.
@@ -196,7 +201,7 @@ function M.setup()
       local by = held or (vim.list_contains(leaders, key) and "the leader key")
       if by then
         -- (a key the user gave one of the fold commands by its name is no conflict)
-        local own = now[key] and (now[key].rhs or ""):find("<Plug>(crease-", 1, true) ~= nil
+        local own = now[key] and (now[key].rhs or ""):find(by_name, 1, true) ~= nil
         by = own and ("your own key for " .. now[key].rhs) or by
         M.left_alone[#M.left_alone + 1] = { lhs = key, by = by, leader = not held or nil, plug = own or nil }
         return

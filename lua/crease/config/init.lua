@@ -165,13 +165,13 @@ end
 --- called inside it does not ask for the variable again).
 local asking = false
 
---- Take the options a global variable holds (`vim.g.crease`: a table of
---- them, or a Lua function that gives one), where it is set. The plugin
+--- Set the options to those a global variable holds (`vim.g.crease`: a
+--- table of them, or a Lua function that gives one), where it is set. The plugin
 --- asks as it starts by itself with no options given, and setup() where
 --- it is given none. What is refused of them is raised with the
 --- variable's name in it.
 ---@return boolean? taken
-function M.variable()
+function M.set_from_variable()
   local given = vim.g.crease
   if given == nil or asking then
     return
