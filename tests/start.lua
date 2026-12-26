@@ -13,7 +13,9 @@
 -- in a new buffer; setup() and the plugin's script in either order (it
 -- starts the plugin where it is called, and what the init does below it
 -- comes after), and options refused; loaded late; kept from starting by itself; the first
--- setup() after a start by itself (the folds kept where it says); a start
+-- setup() after a start by itself (the folds kept where it says); the
+-- first file opened once Neovim has started (what is kept, a server's
+-- folds), and text from standard input; a start
 -- that fails; the options from the global variable, taken and refused,
 -- beside setup() and with none, and set below a setup() given nothing.
 local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
@@ -115,6 +117,10 @@ lib.run(function(t)
   end
   local function says(text, what)
     return text:find(what, 1, true) ~= nil
+  end
+  --- How many times a text says something.
+  local function times(text, what)
+    return select(2, text:gsub(vim.pesc(what), ""))
   end
   local function with(base, over)
     return vim.tbl_extend("force", base, over)
@@ -560,6 +566,77 @@ lib.run(function(t)
   }, { false, true })
   child.stop()
 
+  -- the first file opened once Neovim has started: what is kept, and what a server gives ------------
+
+  -- (the start comes as the file begins to be read, with Neovim started
+  -- already: what was closed in the file is closed again all the same,
+  -- and drawn the plugin's way. In a file no other case opens.)
+  vim.fn.writefile({ "local function f()", "  return 1", "end", "", "return f" }, dir .. "/again.lua")
+  child = lib.child({ by_itself = true, cwd = dir })
+  child.lua("vim.cmd.edit('again.lua')\nvim.cmd('1foldclose')")
+  local closed = child.lua("return vim.fn.foldclosed(2)")
+  child.stop()
+  child = lib.child({ by_itself = true, cwd = dir })
+  child.lua("vim.cmd.edit('again.lua')")
+  check("a file opened once Neovim has started, the plugin started by it: what was closed there is closed again", {
+    closed,
+    child.lua("vim.wait(1000, function() return vim.fn.foldclosed(2) ~= -1 end, 5)\nreturn vim.fn.foldclosed(2)"),
+    child.lua("return (vim.fn.foldtextresult(1):gsub('%s+$', ''))"),
+  }, { 1, 1, "local function f() ... end" })
+  child.stop()
+  -- (and a server there for it: its folds are the file's, its imports closed)
+  vim.fn.writefile({ "a {", "}", "", "", "b {", "  c {", "  }", "}" }, dir .. "/served.sfx")
+  child = lib.child({
+    by_itself = true,
+    cwd = dir,
+    init = ([[
+      vim.filetype.add({ extension = { sfx = "standinft" } })
+      local standin = dofile(%q)
+      Server = standin.new()
+      Server.ranges = standin.ranges({ { 0, 1, "imports" }, { 4, 7 }, { 5, 6 } })
+      Server.enable({ "standinft" })
+    ]]):format(vim.env.CREASE_ROOT .. "/tests/helpers/server.lua"),
+  })
+  child.lua("vim.cmd.edit('served.sfx')")
+  check(
+    "and a server's folds are the file's, its imports closed",
+    child.lua([[
+      vim.wait(2000, function() return require("crease.ranges").has(0) end, 5)
+      vim.wait(1000, function() return vim.fn.foldclosed(1) ~= -1 end, 5)
+      return { require("crease.ranges").has(0), vim.fn.foldlevel(6), vim.fn.foldclosed(1) }
+    ]]),
+    { true, 2, 1 }
+  )
+  child.stop()
+  -- (a file from standard input, which a child of the library's cannot be
+  -- given: a Neovim of its own, the plugin on its runtime path)
+  vim.fn.writefile(
+    { ("vim.o.runtimepath = %q .. ',' .. vim.o.runtimepath"):format(vim.env.CREASE_ROOT) },
+    dir .. "/stdin-init.lua"
+  )
+  vim.fn.writefile({
+    "local seen = { (require('crease').state()), vim.wo.foldmethod, vim.wo.foldlevel, vim.fn.foldclosed(1) }",
+    ("vim.fn.writefile({ vim.json.encode(seen) }, %q)"):format(dir .. "/stdin-seen"),
+    "vim.cmd('qall!')",
+  }, dir .. "/stdin-after.lua")
+  local piped = vim
+    .system({
+      vim.v.progpath,
+      "--clean",
+      "--headless",
+      "-u",
+      dir .. "/stdin-init.lua",
+      "-c",
+      "luafile " .. dir .. "/stdin-after.lua",
+      "-",
+    }, { stdin = "top {{{\ninner\n}}}\nvim: fdm=marker\n", text = true })
+    :wait(10000)
+  check(
+    "text from standard input starts it, and is left the folds of its own",
+    { vim.fn.filereadable(dir .. "/stdin-seen") == 1 and vim.fn.readfile(dir .. "/stdin-seen")[1], piped.stderr },
+    { '["started","marker",0,1]', "" }
+  )
+
   -- a start that fails -----------------------------------------------------------------------
 
   child = lib.child({
@@ -570,11 +647,11 @@ lib.run(function(t)
   })
   local failed = report(child)
   check("a start that fails part of the way is said once, and the health check does not call it started", {
-    says(child.messages(), "the plugin's start failed"),
+    times(child.messages(), "the plugin's start failed"),
     says(failed, "not all of it"),
     says(failed, "OK The plugin has started"),
     says(failed, "staged"),
-  }, { true, true, false, true })
+  }, { 1, true, false, true })
   -- (options refused then change nothing: the start that failed is what it was)
   child.lua("Refused = pcall(require('crease').setup, { no_such = 1 })")
   check("options refused after a start that failed leave it as it was: the health check does not call it refused", {
@@ -749,15 +826,15 @@ lib.run(function(t)
     check(
       "`vim.g.crease` refused ("
         .. what
-        .. "): said with its name, the plugin not started, the health check has the error",
+        .. "): said once, with its name, the plugin not started, the health check has the error",
       {
-        says(said, staged[2]),
+        times(said, staged[2]),
         child.lua(seen).state,
         child.lua(seen).parts,
         says(health, "The options given were refused"),
         says(health, staged[2]),
       },
-      { true, "refused", "", true, true }
+      { 1, "refused", "", true, true }
     )
     child.lua("vim.cmd.edit('b.txt')")
     check("and the next file does not start it, nor ask the variable again (" .. what .. ")", {

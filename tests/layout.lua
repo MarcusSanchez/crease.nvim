@@ -162,4 +162,23 @@ lib.run(function(t)
     contributing:find("lua/crease/init.lua", 1, true) ~= nil,
     true
   )
+
+  -- the suites: a file of one that the runner does not list is never run,
+  -- and nothing says so (a name listed with no file is the runner's error)
+  local runner = "\n" .. table.concat(vim.fn.readfile(root .. "/tests/run.sh"), "\n")
+  local listed, unlisted = {}, {}
+  for _, tier in ipairs({ "PLAIN", "BENCH" }) do
+    local names = runner:match("\n" .. tier:lower() .. "=%${CREASE_TEST_" .. tier .. '%-"([^"]*)"') or ""
+    for name in names:gmatch("%S+") do
+      listed[name] = true
+    end
+  end
+  for _, file in ipairs(vim.fn.glob(root .. "/tests/*.lua", false, true)) do
+    local name = vim.fn.fnamemodify(file, ":t:r")
+    -- (bench.lua is the init of the suites that need servers, and no suite)
+    if name ~= "bench" and not listed[name] then
+      unlisted[#unlisted + 1] = name
+    end
+  end
+  check("every suite's file is in one of the runner's two lists", { next(listed) ~= nil, unlisted }, { true, {} })
 end)
