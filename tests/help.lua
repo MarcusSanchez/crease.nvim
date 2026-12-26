@@ -260,4 +260,23 @@ lib.run(function(t)
     end
   end
   check("every default key is in its list of keys", unlisted, {})
+
+  -- the fold commands' mappings by a name of their own: those the help gives
+  -- are those there are, all of them (a wrong one does nothing when it
+  -- is pressed, and says nothing)
+  crease.setup()
+  local mapped, written = {}, {}
+  for _, m in ipairs(vim.api.nvim_get_keymap("n")) do
+    if m.lhs:find("^<Plug>%(crease") then
+      mapped[#mapped + 1] = m.lhs
+    end
+  end
+  for name in text:gmatch("<Plug>%(crease[^)]*%)") do
+    if not vim.list_contains(written, name) then
+      written[#written + 1] = name
+    end
+  end
+  table.sort(mapped)
+  table.sort(written)
+  check("the names it gives of the fold commands' mappings are those there are, all of them", written, mapped)
 end)
