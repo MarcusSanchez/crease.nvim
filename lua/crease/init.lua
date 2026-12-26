@@ -45,6 +45,18 @@
 -- imports, closed as a file opens, and what was closed in a file read
 -- again).
 --
+-- The way of a start: the plugin's script (the one file under plugin/)
+-- has this file wait (M.wait). At the first file or text the options of the global
+-- variable are taken and each part is set up, which for most is to make
+-- its handlers. A file that is being read then is known for one in two
+-- ways: crease.window.options is given its buffer, and leaves its window
+-- until it is shown; and the event is told again to the handlers just
+-- made (crease.ranges needs it). The window is taken as the file is
+-- shown. A setup() does not wait: it sets every part up where it is
+-- called, with its options, and anew where the plugin has started. No
+-- part asks for this file but health.lua, which says how the plugin
+-- stands.
+--
 -- The way of a fold: a server's answer (crease.ranges.server) is
 -- normalised (crease.ranges.normalise) and kept for its buffer
 -- (crease.ranges.state), with the fold levels worked out from it. The
@@ -93,7 +105,8 @@
 -- line: a bracket, a closing word, a tag and their like. A fold line is
 -- read as cells, one for each character; the caret's home is the place
 -- a fold command goes back to; a visit is the folds a search has open
--- while the cursor is in them.
+-- while the cursor is in them. What setup() was given, or told, is the
+-- options that were given: by setup(), or by the global variable.
 --
 -- Vim reaches some functions by a string (an option's `v:lua`, the `lua`
 -- of a mapping, of keys fed or of a command): a search for who calls one
@@ -204,8 +217,10 @@ end
 
 --- Options were refused: where the plugin has not started it does not
 --- start by itself with others in their place, and the error is kept for
---- :checkhealth. (It may have started meanwhile: the global variable's
---- function may call setup() itself, and give nothing.)
+--- :checkhealth. Where it has started nothing is changed, and it goes on
+--- with the options it has: a setup() given a wrong option once the plugin
+--- runs; or the global variable's function, which called setup() itself
+--- and gave nothing.
 ---@param err string
 local function refuse(err)
   if begun() then
@@ -239,7 +254,7 @@ local function begin(ev)
   end
   local had = {} ---@type table<integer, true> the event's handlers there are before the start
   for _, made in ipairs(ev and vim.api.nvim_get_autocmds({ event = ev.event }) or {}) do
-    had[made.id or 0] = true
+    had[made.id or 0] = true -- (one made by a command of Vimscript's has no id)
   end
   start(ev and read_events[ev.event] and ev.buf or nil)
   if not ev then

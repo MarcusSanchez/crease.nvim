@@ -90,6 +90,23 @@ lib.run(function(t)
     excused > 0,
     ahead,
   }, { true, {} })
+  -- the file the plugin starts in asks for every part, and is asked for by
+  -- one alone, which says how the plugin stands: a part that asked for it
+  -- as it is loaded would make a circle. (A text given to Vim for an
+  -- option names that file too: it is Vim that asks then.)
+  local asking = {}
+  for _, file in ipairs(files) do
+    local within = file:sub(#source + 2)
+    if within ~= "init.lua" then
+      for _, line in ipairs(vim.fn.readfile(file)) do
+        local text = (code(line):gsub("v:lua%.require", ""))
+        if text:find("require[%s(,]*[\"']crease[\"']") and not vim.list_contains(asking, within) then
+          asking[#asking + 1] = within
+        end
+      end
+    end
+  end
+  check("no part asks for the file the plugin starts in, but the health check", asking, { "health.lua" })
 
   -- what it names --------------------------------------------------------------------------
 

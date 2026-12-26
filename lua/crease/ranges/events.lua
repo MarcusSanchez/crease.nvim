@@ -67,7 +67,8 @@ end
 --- the buffers they have. (Where nobody has loaded Neovim's module for
 --- language servers there is no server, and the module is not loaded for
 --- the asking. Loaded, it is known to Lua by its name, or is a field of
---- `vim` already: either says so.)
+--- `vim` already. Both are asked: asked for by its name alone it is no
+--- field yet, and somebody may empty the name with servers still there.)
 local function attach_those_there()
   for _, client in ipairs((package.loaded["vim.lsp"] or rawget(vim, "lsp")) and vim.lsp.get_clients() or {}) do
     for buf in pairs(client.attached_buffers) do
