@@ -68,14 +68,17 @@ vim.pack.add({ "https://github.com/MarcusSanchez/crease.nvim" })
 With any other plugin manager: install it. That is all: Crease starts by
 itself the first time a file is read, and until then it sets nothing up.
 
-To change an option, set `vim.g.crease = { ... }` in your init, or call
-`require("crease").setup({ ... })` there (with lazy.nvim, `opts = { ... }`):
-Crease then starts with your options. Where both give options, `setup()`'s
-hold. The keys are mapped when it starts, after your init has run, so say in
-`keys` what you want of them instead of mapping over them there.
+To change an option, set `vim.g.crease = { ... }` in your init: Crease
+starts by itself all the same, with your options.
 
-`setup()` can also be called later, at any time: files that are open are
+Or call `require("crease").setup({ ... })` (with lazy.nvim,
+`opts = { ... }`). That starts Crease where it is called, as it always has:
+all of it is loaded there and then. Where both give options, `setup()`'s
+hold. It can be called at any time, and again: files that are open are
 taken up as they are.
+
+If you have lazy.nvim load Crease on a key or an event of your own, give it
+`opts = {}` too, so that it starts as it is loaded.
 
 To have Crease start only where you call `setup()`, set
 `vim.g.loaded_crease = true` before the plugin is loaded.

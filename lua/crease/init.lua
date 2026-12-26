@@ -4,8 +4,8 @@
 -- again, and what is closed is closed again the next time. It starts by
 -- itself, the first time it has something to do: a file about to be
 -- read, or text come into a new buffer (M.wait, which the plugin's
--- script calls). Its options are those of a global variable, or
--- setup()'s. What users may call is listed in the help
+-- script calls), with the options of a global variable; or where
+-- setup() is called, with setup()'s. What users may call is listed in the help
 -- (|crease-functions|); every other function is the plugin's own.
 --
 -- How the source is put together. Each part is one thing, a file or a
@@ -303,12 +303,12 @@ function M.state()
   return state, late, refusal
 end
 
---- Set the options. Every one is optional; see |crease-options|. (Where
---- this is never called, or is given none, the options are those of
---- `vim.g.crease`, if that is set.)
---- The plugin starts by itself (M.wait): while Neovim is starting the
---- options are kept for that; where the plugin has started, or Neovim has,
---- it is set up with them at once. Options that are refused change nothing,
+--- Set the options, and start the plugin with them, there and then:
+--- every part is set up, and anew where the plugin has started already (by
+--- itself, or by an earlier call). Every option is optional; see
+--- |crease-options|. Given none, the options are those of `vim.g.crease`,
+--- if that is set. (Where this is never called the plugin starts by itself,
+--- with the variable's: M.wait.) Options that are refused change nothing,
 --- and where the plugin has not started it does not start by itself with
 --- others in their place.
 ---@param opts? table
@@ -318,8 +318,10 @@ function M.setup(opts)
   -- (given no option, it leaves the options to the global variable, where
   -- that is set)
   local none = opts == nil or (type(opts) == "table" and next(opts) == nil)
+  local took = false ---@type boolean? the variable's options were taken
   local ok, err = pcall(function()
-    if not (none and config.set_from_variable()) then
+    took = none and config.set_from_variable()
+    if not took then
       config.set(opts)
     end
   end)
@@ -327,21 +329,13 @@ function M.setup(opts)
     refuse(err)
     error(err, 0)
   end
-  -- (refused before and taken now: it stands as if nothing had asked, or
-  -- M.wait, called below while Neovim is starting, would not wait)
-  if state == "refused" then
-    state = nil
-  end
   refusal = nil
-  -- (the first options, after a start by itself with none: said to
-  -- :checkhealth. Asked here: the variable's function may have had the
-  -- plugin start, by a file it opened)
-  late = late or (unset and begun())
-  if begun() or vim.v.vim_did_enter == 1 then
-    start()
-  else
-    M.wait()
-  end
+  -- (options given for the first time, after a start by itself with none:
+  -- said to :checkhealth. Asked here: the variable's function may have had
+  -- the plugin start, by a file it opened. A call that gives none changes
+  -- nothing of what that start had)
+  late = late or (unset and begun() and (took or not none)) or false
+  start()
 end
 
 --- The parts the two functions below ask for, once they have: Vim calls

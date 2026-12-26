@@ -66,7 +66,7 @@ local function options(config, started)
   vim.health.start("crease.nvim: the options given")
   if config.from == "vim.g.crease" then
     vim.health.info("The options were read from `vim.g.crease`")
-  elseif vim.g.crease ~= nil and config.from then
+  elseif vim.g.crease ~= nil and config.from and next(config.given) ~= nil then
     vim.health.info("`vim.g.crease` is set too: the options given to setup() hold")
   elseif vim.g.crease ~= nil and started then
     vim.health.warn("`vim.g.crease` was set after the plugin had started: it is not read", {

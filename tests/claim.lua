@@ -46,12 +46,10 @@ lib.run(function(t)
   child.stop()
 
   child = lib.child({ cwd = dir, init = setup })
-  local empty = child.lua(folding).now
-  child.typed("ione<Esc>")
   check(
-    "setup() in the init, no file: the empty window Neovim starts with is taken when text comes into it",
-    { empty, child.lua(folding).now },
-    { "manual | 0 | 0", plugins }
+    "setup() in the init, no file: the empty window Neovim starts with is taken too",
+    child.lua(folding).now,
+    plugins
   )
   child.stop()
 

@@ -10,12 +10,12 @@
 -- window not entered); the first file after a start with no file, where
 -- it folds its own way; a file on the command line (Neovim's module for
 -- language servers left unloaded by it), two, a session there; text
--- in a new buffer; setup() and the plugin's script in either order, and
--- options refused; loaded late; kept from starting by itself; the first
+-- in a new buffer; setup() and the plugin's script in either order (it
+-- starts the plugin where it is called, and what the init does below it
+-- comes after), and options refused; loaded late; kept from starting by itself; the first
 -- setup() after a start by itself (the folds kept where it says); a start
 -- that fails; the options from the global variable, taken and refused,
--- beside setup() and with none; and the health check of a plugin that
--- waits.
+-- beside setup() and with none, and set below a setup() given nothing.
 local lib = dofile(debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") .. "/helpers/lib.lua")
 lib.run(function(t)
   local check = t.check
@@ -209,19 +209,16 @@ lib.run(function(t)
   -- window is taken when it is shown, the modeline read by then: it is
   -- left its folds, closed as they come.
   for _, open in ipairs({ "split mark.txt", "tabedit mark.txt", "edit mark.txt" }) do
-    for _, called in ipairs({ { "nothing called", "" }, { "setup() in the init", "require('crease').setup()\n" } }) do
-      child = lib.child({ by_itself = true, cwd = dir, init = counting .. called[2] })
-      child.lua("vim.cmd(...)", open)
-      check(
-        ("the first file after a start with no file (%s; %s) folds its own way and is left its folds"):format(
-          open,
-          called[1]
-        ),
-        { child.lua(seen).state, child.lua("return { vim.wo.foldmethod, vim.wo.foldlevel, vim.fn.foldclosed(1) }") },
-        { "started", { "marker", 0, 1 } }
-      )
-      child.stop()
-    end
+    child = lib.child({ by_itself = true, cwd = dir, init = counting })
+    child.lua("vim.cmd(...)", open)
+    check(
+      ("the first file after a start with no file (%s; nothing called) folds its own way and is left its folds"):format(
+        open
+      ),
+      { child.lua(seen).state, child.lua("return { vim.wo.foldmethod, vim.wo.foldlevel, vim.fn.foldclosed(1) }") },
+      { "started", { "marker", 0, 1 } }
+    )
+    child.stop()
   end
 
   -- (with no plugin of Neovim's own to list it, a directory is a buffer
@@ -300,10 +297,26 @@ lib.run(function(t)
 
   local quiet = "require('crease').setup({ keys = false, options = { foldlevel = false } })\n"
   child = lib.child({ by_itself = true, cwd = dir, init = counting .. quiet })
-  check("setup() in the init, no file: the options are checked and kept, it waits, and no part is loaded", {
+  check("setup() in the init, no file: it starts there and then, with its options, every part set up", {
     child.lua(seen),
     child.lua("return require('crease.config').given.keys"),
-  }, { with(waiting, { loaded = "crease crease.config crease.config.validate" }), false })
+  }, { with(started, { keys = 0 }), false })
+  child.stop()
+  -- (what the init does below setup() comes after the plugin's own, as it
+  -- always has: a fold level set there as a file is shown stands)
+  vim.fn.writefile({ "local function f()", "  return 1", "end", "", "return f" }, dir .. "/below.lua")
+  child = lib.child({
+    by_itself = true,
+    cwd = dir,
+    args = { "below.lua" },
+    init = "require('crease').setup()\n"
+      .. "vim.api.nvim_create_autocmd('BufWinEnter', { callback = function() vim.cmd('setlocal foldlevel=0') end })\n",
+  })
+  check(
+    "a handler made below setup() in the init runs after the plugin's own: the fold level it sets stands",
+    child.lua("return { vim.wo.foldlevel, vim.fn.foldclosed(2) ~= -1 }"),
+    { 0, true }
+  )
   child.stop()
   child = lib.child({ by_itself = true, cwd = dir, args = { "a.lua" }, init = counting .. quiet })
   check(
@@ -359,10 +372,21 @@ lib.run(function(t)
     args = { "a.lua" },
     init = counting .. "pcall(require('crease').setup, { no_such = 1 })\n" .. quiet,
   })
-  check("options refused and then options taken, both in the init: started by the file, with those", {
+  check("options refused and then options taken, both in the init: started by the second call, with those", {
     child.lua(seen),
     child.lua("return Mapped"),
   }, { with(started, { keys = 0 }), 0 })
+  child.stop()
+  child = lib.child({
+    by_itself = true,
+    cwd = dir,
+    args = { "a.lua" },
+    init = counting .. quiet .. "Second = pcall(require('crease').setup, { no_such = 1 })\n",
+  })
+  check("options taken and then options refused, both in the init: it goes on with the first", {
+    child.lua("return Second"),
+    child.lua(seen),
+  }, { false, with(started, { keys = 0 }) })
   child.stop()
 
   -- loaded late: by a plugin manager, at an event or a key --------------------------------------
@@ -421,23 +445,46 @@ lib.run(function(t)
         callback = function()
           vim.g.loaded_crease = nil
           vim.cmd.runtime("plugin/crease.lua")
+          InEvent = require("crease").state()
+        end,
+      })
+    ]],
+  })
+  check(
+    "loaded at a file's own event while Neovim starts, nothing called: it waits, and has started by the end of startup",
+    {
+      child.lua("return InEvent"),
+      child.lua(seen),
+    },
+    { "waiting", started }
+  )
+  child.stop()
+  child = lib.child({
+    cwd = dir,
+    args = { "a.lua" },
+    init = counting .. [[
+      vim.api.nvim_create_autocmd("BufEnter", {
+        once = true,
+        callback = function()
+          vim.g.loaded_crease = nil
+          vim.cmd.runtime("plugin/crease.lua")
           require("crease").setup({ keys = false })
           InEvent = require("crease").state()
         end,
       })
     ]],
   })
-  check("loaded at a file's own event while Neovim starts: started by the end of startup, with its options", {
+  check("loaded there with setup() after the script: started by that, there and then, no default key mapped", {
     child.lua("return InEvent"),
     child.lua(seen),
     child.lua("return Mapped"),
-  }, { "waiting", with(started, { keys = 0 }), 0 })
+  }, { "started", with(started, { keys = 0 }), 0 })
   child.stop()
 
   -- kept from starting by itself ---------------------------------------------------------------
 
   child = lib.child({ cwd = dir, args = { "a.lua" }, init = counting .. "require('crease').setup()\n" })
-  check("the script kept from running and setup() in the init: started by the file, as by itself", {
+  check("the script kept from running and setup() in the init: started by setup(), the file known for one being read", {
     child.lua(seen),
     child.lua("return Known"),
   }, { started, { true } })
@@ -496,11 +543,21 @@ lib.run(function(t)
   child.stop()
   child = lib.child({ cwd = dir, args = { "kept.lua" } })
   child.lua("require('crease').setup()\nrequire('crease').setup({ close_imports = false })")
+  local second = report(child)
   check("a second setup() is no such thing: the health check has no word of the defaults", {
     says(twice, "after the plugin had started by itself"),
-    says(report(child), "after the plugin had started by itself"),
+    says(second, "after the plugin had started by itself"),
     says(twice, "The plugin has started"),
-  }, { false, false, true })
+    says(second, "The plugin has started"),
+  }, { false, false, true, true })
+  child.stop()
+  child = lib.child({ by_itself = true, cwd = dir, args = { "kept.lua" } })
+  child.lua("require('crease').setup()")
+  local nothing = report(child)
+  check("nor is a first setup() that gives no option: the defaults the start had are its own", {
+    says(nothing, "after the plugin had started by itself"),
+    says(nothing, "The plugin has started"),
+  }, { false, true })
   child.stop()
 
   -- a start that fails -----------------------------------------------------------------------
@@ -518,6 +575,14 @@ lib.run(function(t)
     says(failed, "OK The plugin has started"),
     says(failed, "staged"),
   }, { true, true, false, true })
+  -- (options refused then change nothing: the start that failed is what it was)
+  child.lua("Refused = pcall(require('crease').setup, { no_such = 1 })")
+  check("options refused after a start that failed leave it as it was: the health check does not call it refused", {
+    child.lua("return Refused"),
+    child.lua("return (require('crease').state())"),
+    says(report(child), "The options given were refused"),
+    says(report(child), "not all of it"),
+  }, { false, "failed", false, true })
   -- (a setup() whose start fails too: it raises where it is called)
   child.lua("package.loaded['crease.signs'] = nil\nRaised = pcall(require('crease').setup)")
   check("a setup() whose start fails as well raises, and the health check still does not call it started", {
@@ -788,13 +853,24 @@ lib.run(function(t)
   )
   child.stop()
 
-  -- with options, and waiting ----------------------------------------------------------------
+  -- the variable set below a setup() that was given nothing ---------------------------------------
 
-  child = lib.child({ by_itself = true, cwd = dir, init = "require('crease').setup({ close_imports = false })\n" })
-  local given = report(child)
-  check("the health check of a plugin that waits says which options it was given", {
-    says(given, "has not started yet"),
-    says(given, "close_imports"),
-  }, { true, true })
+  child = lib.child({
+    by_itself = true,
+    cwd = dir,
+    args = { "a.lua" },
+    init = "require('crease').setup()\nvim.g.crease = { close_imports = false }\n",
+  })
+  local below = report(child)
+  check(
+    "the variable set below a setup() given nothing is not read, and the health check says that, not that setup()'s hold",
+    {
+      child.lua("return require('crease.config').options.close_imports"),
+      says(below, "was set after the plugin had started"),
+      says(below, "the options given to setup() hold"),
+    },
+    { true, true, false }
+  )
+  child.forget({ "vim.g.crease" })
   child.stop()
 end)
