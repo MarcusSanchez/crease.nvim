@@ -65,6 +65,10 @@ With Neovim's own `vim.pack` (0.12 or newer):
 vim.pack.add({ "https://github.com/MarcusSanchez/crease.nvim" })
 ```
 
+With a manager that installs from
+[luarocks](https://luarocks.org/modules/marcussanchez/crease.nvim), it is
+`crease.nvim` there (rocks.nvim: `:Rocks install crease.nvim`).
+
 With any other plugin manager: install it. That is all: Crease starts by
 itself the first time a file is read, and until then it sets nothing up.
 
